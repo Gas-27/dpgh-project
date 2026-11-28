@@ -248,15 +248,17 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
     const uid = auth.user?.id;
     if (!uid) { setWalletBalance(null); return; }
     const normalizedOwnerType = ownerType === "customer" ? "customer" : ownerType;
-    const table = normalizedOwnerType === "agent" ? "agent_stores" : normalizedOwnerType === "subagent" ? "subagent_stores" : normalizedOwnerType === "subsubagent" ? "sub_subagent_stores" : "customers";
     let balance: number | null = null;
     if (ownerId && normalizedOwnerType !== "customer") {
       if (normalizedOwnerType === "agent") {
         const { data: agentBalance } = await (supabase as any).rpc("get_my_wallet_balance", { p_owner_type: "agent", p_owner_id: ownerId });
         if (agentBalance !== null && agentBalance !== undefined) balance = Number(agentBalance);
       } else {
-        const { data: ownerStore } = await supabase.from(table).select("wallet_balance").eq("id", ownerId).maybeSingle();
-        if (ownerStore) balance = Number(ownerStore.wallet_balance ?? 0);
+        const { data: ownerPrivate } = await (supabase as any).rpc("get_my_store_private", {
+          p_kind: normalizedOwnerType === "subagent" ? "subagent" : "sub_subagent",
+          p_store_id: ownerId,
+        });
+        if (ownerPrivate) balance = Number(ownerPrivate.wallet_balance ?? 0);
       }
     }
     if (balance === null) {
