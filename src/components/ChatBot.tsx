@@ -509,7 +509,7 @@ function ReportForm({ order, onSubmit, onCancel }: ReportFormProps) {
     try {
       const { error } = await publicSupabase.storage
         .from('complaint-screenshots')
-        .upload(path, file, { contentType: file.type, upsert: true });
+        .upload(path, file, { contentType: file.type, upsert: false });
       if (error) { console.error('[ChatBot] screenshot upload:', error.message); return null; }
       const { data } = publicSupabase.storage.from('complaint-screenshots').getPublicUrl(path);
       return data.publicUrl ?? null;

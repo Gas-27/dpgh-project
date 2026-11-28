@@ -13,6 +13,7 @@ import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { PWAInstallPrompt } from "@/components/PWAInstallPrompt";
+import { PWAIdentity } from "@/components/PWAIdentity";
 import NotificationPrompt from "@/components/NotificationPrompt";
 import ChatBot from "@/components/ChatBot";
 import RouteSeoGuard from "@/components/RouteSeoGuard";
@@ -271,18 +272,6 @@ const App = () => {
   const hostname = window.location.hostname.toLowerCase();
 
   useEffect(() => {
-    const isJustBuy = hostname === "justbuygh.com" || hostname === "www.justbuygh.com";
-    const icon = isJustBuy ? "/justbuygh-icon.png" : "/icons/icon-512x512.png";
-    const manifest = isJustBuy ? "/manifest-justbuygh.json" : "/manifest.json";
-    const brand = "JustBuyGH";
-
-    document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="apple-touch-icon"]').forEach((link) => {
-      link.href = icon;
-    });
-    const manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-    if (manifestLink) manifestLink.href = manifest;
-    const appleTitle = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
-    if (appleTitle) appleTitle.content = brand;
     document.title = "Buy MTN, Telecel & AirtelTigo Data Bundles Instantly";
   }, [hostname]);
 
@@ -301,11 +290,12 @@ return (
       <TooltipProvider>
           <Toaster />
         <Sonner />
-        <PWAInstallPrompt />
         <NotificationPrompt />
         <GameHubDialog />
         <TournamentStartNotifier />
         <BrowserRouter>
+          <PWAInstallPrompt />
+          <PWAIdentity />
           <RouteSeoGuard />
           <PaymentVerifier />
           <AuthProvider>

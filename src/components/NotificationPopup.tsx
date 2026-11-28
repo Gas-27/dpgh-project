@@ -68,10 +68,16 @@ const getMeta = (text: string) => {
 const NotificationPopup = ({ surface = "all" }: { surface?: string }) => {
   const { user, roles } = useAuth();
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [tickerItems, setTickerItems] = useState<Notification[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
 
   useEffect(() => {
-    const fetchNotifications = async () => {
+    let cancelled = false;
+
+    const isActive = (n: { expires_at?: string | null }) =>
+      !n.expires_at || new Date(n.expires_at).getTime() > Date.now();
+
+    const fetchNotifications = async (refreshPopupQueue: boolean) => {
       const userRole = roles.includes("admin")
         ? "admin"
         : roles.includes("sub_subagent") || roles.includes("subsubagent")
@@ -105,16 +111,32 @@ const NotificationPopup = ({ surface = "all" }: { surface?: string }) => {
         .or(roleFilter)
         .order("created_at", { ascending: false });
 
-      const unseen = (notifs ?? []).filter(
-        (n: any) => surfaceMatches(n.target_surfaces, surface) &&
-          (n.display_limit === 0 || (dismissedCounts.get(n.id) ?? 0) < (n.display_limit ?? 1))
-      );
+      if (cancelled) return;
 
-      setNotifications(unseen);
-      setCurrentIndex(0);
+      // The rolling ticker shows every live notification until it expires or is deleted.
+      const live = (notifs ?? []).filter(
+        (n: any) => surfaceMatches(n.target_surfaces, surface) && isActive(n)
+      );
+      setTickerItems(live);
+
+      // The popup only shows notifications this user has not dismissed yet.
+      if (refreshPopupQueue) {
+        const unseen = live.filter(
+          (n: any) => n.display_limit === 0 || (dismissedCounts.get(n.id) ?? 0) < (n.display_limit ?? 1)
+        );
+        setNotifications(unseen);
+        setCurrentIndex(0);
+      }
     };
 
-    fetchNotifications();
+    fetchNotifications(true);
+    // Re-check so expired or deleted notifications leave the ticker without a page refresh.
+    const interval = window.setInterval(() => fetchNotifications(false), 60000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
   }, [user, roles, surface]);
 
   const dismiss = () => {
@@ -146,20 +168,23 @@ const NotificationPopup = ({ surface = "all" }: { surface?: string }) => {
     })();
   };
 
-  if (notifications.length === 0) return null;
+  if (notifications.length === 0 && tickerItems.length === 0) return null;
 
-  const tickerMessage = notifications
+  const tickerMessage = tickerItems
     .map((notification) => `${notification.title}: ${notification.message}`)
     .join("  •  ");
   const notif = notifications[currentIndex];
-  const meta = getMeta(notif.message);
-  const Icon = meta.icon;
+  const meta = notif ? getMeta(notif.message) : null;
+  const Icon = meta?.icon;
 
   return (
     <>
-      <div className="fixed inset-x-0 top-16 z-[40] px-3 pt-3">
-        <AnnouncementTicker message={tickerMessage} />
-      </div>
+      {tickerItems.length > 0 && (
+        <div className="fixed inset-x-0 top-16 z-[40] px-3 pt-3">
+          <AnnouncementTicker message={tickerMessage} />
+        </div>
+      )}
+      {notif && meta && Icon && (
       <Dialog open={true} onOpenChange={(open) => { if (!open) dismiss(); }}>
       <DialogContent className="sm:max-w-md p-0 overflow-hidden rounded-3xl border-0 shadow-2xl">
 
@@ -224,6 +249,7 @@ const NotificationPopup = ({ surface = "all" }: { surface?: string }) => {
         </div>
       </DialogContent>
       </Dialog>
+      )}
     </>
   );
 };
