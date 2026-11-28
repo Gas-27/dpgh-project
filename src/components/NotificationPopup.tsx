@@ -180,7 +180,7 @@ const NotificationPopup = ({ surface = "all" }: { surface?: string }) => {
   return (
     <>
       {tickerItems.length > 0 && (
-        <div className="fixed inset-x-0 top-16 z-[40] px-3 pt-3">
+        <div className="fixed inset-x-0 top-16 z-[45] px-3 pt-3">
           <AnnouncementTicker message={tickerMessage} />
         </div>
       )}

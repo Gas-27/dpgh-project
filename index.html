@@ -67,6 +67,28 @@
     <meta name="msapplication-TileColor" content="#00d4ff" />
     <meta name="msapplication-TileImage" content="/icons/icon-144x144.png" />
     <meta name="msapplication-config" content="none" />
+    <script>
+      // Runs before the browser reads the manifest so "Add to Home Screen" gets the right name.
+      // Keep in sync with resolvePWAIdentity in src/lib/pwaIdentity.ts.
+      (function () {
+        var host = location.hostname.toLowerCase();
+        var path = location.pathname.replace(/\/+$/, "") || "/";
+        var mainHosts = ["dataplug.store", "www.dataplug.store", "justbuygh.com", "www.justbuygh.com", "datastores.shop", "www.datastores.shop", "localhost", "127.0.0.1"];
+        var isMain = mainHosts.indexOf(host) > -1 || /\.(vercel\.app|vercel\.sh|vercel\.run|vusercontent\.net)$/.test(host);
+        var isAgentSub = /\.datastores\.shop$/.test(host) && host !== "www.datastores.shop";
+        var isStoreHost = isAgentSub || !isMain;
+        var dataPrefixes = ["/__custom", "/subagent-dashboard", "/sub-subagent-dashboard", "/dashboard", "/agent-dashboard"];
+        var useData;
+        if (path === "/agent" || path === "/user-dashboard") useData = false;
+        else if (dataPrefixes.some(function (p) { return path === p || path.indexOf(p + "/") === 0; })) useData = true;
+        else useData = isStoreHost;
+        var name = useData ? "Data" : "JustBuyGH";
+        var manifest = document.querySelector('link[rel="manifest"]');
+        if (manifest) manifest.setAttribute("href", useData ? "/manifest-data.json" : "/manifest-justbuygh.json");
+        document.querySelector('meta[name="apple-mobile-web-app-title"]').setAttribute("content", name);
+        document.querySelector('meta[name="application-name"][content="JustBuyGH"]').setAttribute("content", name);
+      })();
+    </script>
 
     <!-- ICONS & FAVICON -->
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
