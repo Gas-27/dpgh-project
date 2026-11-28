@@ -1,0 +1,6 @@
+-- Applied directly in Supabase on 2026-11-28.
+-- public.credit_private_share_subscription now credits the seller store ONLY its profit
+-- (store selling price minus the higher of the admin price and the store's base_price)
+-- through wallet_apply_internal, and a 13-argument compatibility overload was added
+-- for use by paystack-webhook.
+-- This file is intentionally comment-only; the change already exists in the database.
