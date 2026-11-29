@@ -2410,14 +2410,15 @@ const handleSaveStore = async () => {
       // Cost = what subagent pays agent
       const sell = Number(order.base_price) || 0;
       const cost = agentCost;
-      return { sell, cost, profit: sell - cost };
+      return { sell, cost, profit: cost > 0 ? sell - cost : 0 };
     }
     const storedSell = order.selling_price ?? null;
     const storedCost = order.base_price ?? null;
     const storedProfit = order.profit ?? null;
     const sell = (storedSell && storedSell > 0) ? Number(storedSell) : Number(order.amount || 0);
     const cost = (storedCost && storedCost > 0) ? Number(storedCost) : agentCost;
-    const profit = (storedProfit !== null && storedProfit !== 0) ? Number(storedProfit) : (sell - cost);
+    const storedCostValue = storedCost && storedCost > 0 ? Number(storedCost) : 0;
+    const profit = (storedProfit !== null && storedProfit !== 0) ? Number(storedProfit) : (storedCostValue > 0 ? sell - storedCostValue : 0);
     return { sell, cost, profit };
   };
 
@@ -2836,15 +2837,14 @@ const fallbackBaseCost = Number(order.agent_base_price ?? order.base_cost ?? (or
                               const subagentPaysAgent = fallbackBaseCost;
                               sellPrice = subSubagentPaidSubagent;
                               baseCost = subagentPaysAgent;
-                              profit = sellPrice - baseCost;
+                              profit = baseCost > 0 ? sellPrice - baseCost : 0;
                             } else {
                               const storedSellPrice = order.selling_price ?? null;
                               const storedBaseCost = order.base_price ?? null;
                               const storedProfit = order.profit ?? null;
-                              const fallbackProfit = order.amount - fallbackBaseCost;
                               sellPrice = (storedSellPrice && storedSellPrice > 0) ? storedSellPrice : order.amount;
                               baseCost = (storedBaseCost && storedBaseCost > 0) ? storedBaseCost : fallbackBaseCost;
-                              profit = (storedProfit !== null && storedProfit !== 0) ? storedProfit : fallbackProfit;
+                              profit = (storedProfit !== null && storedProfit !== 0) ? storedProfit : (baseCost > 0 ? sellPrice - baseCost : 0);
                             }
 
                             // Determine the order source: a sub-subagent store, or the subagent's own store (Direct)
@@ -3067,10 +3067,9 @@ onClick={handleBuyContinue}
                           const storedBaseCost = order.base_price ?? null;
                           const storedProfit = order.profit ?? null;
                           const fallbackBaseCost = order.package_id ? (basePrices[order.package_id] || 0) : 0;
-                          const fallbackProfit = order.amount - fallbackBaseCost;
                           const sellPrice = (storedSellPrice && storedSellPrice > 0) ? storedSellPrice : order.amount;
                           const baseCost = (storedBaseCost && storedBaseCost > 0) ? storedBaseCost : fallbackBaseCost;
-                          const profit = (storedProfit !== null && storedProfit !== 0) ? storedProfit : fallbackProfit;
+                          const profit = (storedProfit !== null && storedProfit !== 0) ? storedProfit : (baseCost > 0 ? sellPrice - baseCost : 0);
                           return (
                             <TableRow key={order.id}>
                               <TableCell className="font-mono text-sm">{order.customer_number || "—"}</TableCell>

@@ -97,6 +97,7 @@ import { SpinToWinCard } from "@/components/SpinToWinCard";
 import SmsHistory from "@/components/SmsHistory";
 import DeliveryProgressCard from "@/components/DeliveryProgressCard";
 import NetworkTabs from "@/components/NetworkTabs";
+import { getOrderProfit } from "@/lib/orderProfit";
 import { getNetworkLabel, getPackageDisplayName, isSpecialNetwork, isMashupNetwork, filterVisiblePackages, MASHUP_MTN_ONLY_MESSAGE, getMashupDefaultStorePrice, getMashupMaxStorePrice, isLockedPricingNetwork, getLockedMaxProfit } from "@/lib/networkConfig";
 import { isMtnNumber } from "@/lib/phoneUtils";
 import ScheduleDataPurchase from "@/components/ScheduleDataPurchase";
@@ -767,11 +768,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
       } else {
         // Fallback for old orders without stored prices
         directRevenue += Number(order.amount);
-        const pkg = packages.find(p => p.id === order.package_id);
-        if (pkg) {
-          const agentCost = agentCustomBasePriceMap[order.package_id] || pkg.agent_price;
-          directProfit += (Number(order.amount) - agentCost);
-        }
+        directProfit += getOrderProfit(order);
       }
     }
     
@@ -2560,12 +2557,13 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
 
       revenue += Number(order.selling_price ?? order.amount ?? 0);
       if (source === "storefront") {
-        const base = order.agent_base_price ?? order.base_price ?? 0;
-        profit += Number(order.agent_profit) || Number(order.profit) || (Number(order.selling_price ?? order.amount ?? 0) - Number(base));
+        profit += getOrderProfit(order, { profitFields: ["agent_profit", "profit"], baseFields: ["agent_base_price", "base_price"] });
       } else {
-        const sourceProfit = Number(order.agent_subagent_profit ?? order.subagent_profit ?? order.sub_subagent_profit ?? order.subsubagent_profit ?? order.agent_profit ?? order.profit);
-        const sourceBase = Number(order.agent_base_price ?? order.base_price ?? order.cost_price ?? 0);
-        profit += sourceProfit || (Number(order.selling_price ?? order.amount ?? 0) - sourceBase);
+        profit += getOrderProfit(order, {
+          profitFields: ["agent_subagent_profit", "subagent_profit", "sub_subagent_profit", "subsubagent_profit", "agent_profit", "profit"],
+          baseFields: ["agent_base_price", "base_price", "cost_price"],
+          firstNonNull: true,
+        });
       }
     }
     return { revenue, profit, spent };
@@ -2589,17 +2587,7 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
     const completedOrders = dateFilteredOrders.filter(o => (o.status === "completed" || o.status === "paid") && o.payment_method !== "wallet" && o.status !== "refunded");
     for (const order of completedOrders) {
       if ((order as any).merged_from_user_at) continue;
-      const orderRevenue = order.selling_price && order.selling_price > 0 
-        ? Number(order.selling_price) 
-        : Number(order.amount);
-      
-      if (order.profit !== null && order.profit !== undefined && order.profit !== 0) {
-        storefrontProfit += Number(order.profit);
-      } else {
-        const pkg = packages.find(p => p.id === order.package_id);
-        const baseCost = order.base_price || pkg?.agent_price || 0;
-        storefrontProfit += orderRevenue - baseCost;
-      }
+      storefrontProfit += getOrderProfit(order);
     }
     
     // Subagent registration fees - calculated from subagent stores with registration_fee_amount
@@ -2949,7 +2937,7 @@ return (
                           
                           sellPrice = (storedSellPrice && storedSellPrice > 0) ? storedSellPrice : Number(order.amount);
                           baseCost = (storedBaseCost && storedBaseCost > 0) ? storedBaseCost : adminBasePrice;
-                          profit = (storedProfit !== null && storedProfit !== 0) ? storedProfit : (sellPrice - baseCost);
+                          profit = (storedProfit !== null && storedProfit !== 0) ? storedProfit : (baseCost > 0 ? sellPrice - baseCost : 0);
                         }
                         
                         // Determine if this is an API order (check source field)

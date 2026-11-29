@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { getOrderProfit } from "@/lib/orderProfit";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -68,9 +69,7 @@ export default function SubagentsList({ agentStoreId, subagents, onRefresh }: Su
       const customerOrders = orders.filter((o: any) => o.payment_method !== "wallet");
       const totalProfit = customerOrders.reduce((sum: number, order: any) => {
         if (order.status !== "completed" && order.status !== "paid") return sum;
-        if (order.profit) return sum + Number(order.profit);
-        const baseCost = order.base_price || 0;
-        return sum + (Number(order.selling_price || order.amount) - baseCost);
+        return sum + getOrderProfit(order);
       }, 0);
       const walletPurchases = orders.filter((o: any) => o.payment_method === "wallet").reduce((sum: number, o: any) => sum + Number(o.amount || 0), 0);
       const totalTopups = topups.reduce((sum: number, t: any) => sum + Number(t.amount || 0), 0);

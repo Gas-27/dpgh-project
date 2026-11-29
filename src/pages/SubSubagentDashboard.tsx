@@ -2206,7 +2206,7 @@ return (
                             const baseCost = isFreeDataClaim ? 0 : (currentCostFromAgent > 0 ? currentCostFromAgent : (storedCostFromAgent && storedCostFromAgent > 0 ? storedCostFromAgent : 0));
 
                             const sellPrice = isFreeDataClaim ? 0 : ((storedSellPrice && storedSellPrice > 0) ? storedSellPrice : order.amount);
-                            const profit = isFreeDataClaim ? 0 : ((storedProfit !== null && storedProfit !== 0) ? storedProfit : (sellPrice - baseCost));
+                            const profit = isFreeDataClaim ? 0 : ((storedProfit !== null && storedProfit !== 0) ? storedProfit : (baseCost > 0 ? sellPrice - baseCost : 0));
                             
                             return (
                               <TableRow key={order.id}>
@@ -2404,7 +2404,7 @@ onClick={handleBuyContinue}
                           
                           // Fallback calculation for old orders
                           const fallbackBaseCost = Number(order.agent_base_price ?? order.base_cost ?? (order.package_id ? basePrices[order.package_id] : 0)) || 0;
-                          const fallbackProfit = order.amount - fallbackBaseCost;
+                          const fallbackProfit = fallbackBaseCost > 0 ? order.amount - fallbackBaseCost : 0;
                           
                           // Use stored values if they exist and are non-zero
                           const sellPrice = (storedSellPrice && storedSellPrice > 0) ? storedSellPrice : order.amount;
