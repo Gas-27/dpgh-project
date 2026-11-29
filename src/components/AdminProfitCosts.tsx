@@ -19,6 +19,7 @@ import {
 } from "@/lib/adminProfit";
 
 const ALL_PROVIDERS = "*";
+const SMS_PROVIDER_COST_KEY = "sms_cost_per_page";
 
 const toText = (value: number | null | undefined): string =>
   value === null || value === undefined ? "" : String(value);
@@ -80,6 +81,7 @@ export default function AdminProfitCosts() {
   }, [initial]);
 
   const changedSettings = Object.keys(settingEdits).filter((key) => settingEdits[key] !== initial.settings[key]);
+  const smsProviderCost = data?.settings.find((setting) => setting.key === SMS_PROVIDER_COST_KEY);
   const changedData = Object.keys(dataEdits).filter((key) => dataEdits[key] !== initial.dataCosts[key]);
   const changedBoost = Object.keys(boostEdits).filter((key) => boostEdits[key] !== initial.boost[key]);
   const changedSubs = Object.keys(subEdits).filter((key) => subEdits[key] !== initial.subs[key]);
@@ -185,6 +187,36 @@ export default function AdminProfitCosts() {
     await refetch();
   };
 
+  const saveSmsProviderCost = async () => {
+    const parsed = parseCost(settingEdits[SMS_PROVIDER_COST_KEY] ?? "", false);
+    if (!parsed.ok || parsed.value === null) {
+      toast({
+        title: "Check the provider cost",
+        description: "Enter a number of 0 or more.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setSaving("settings");
+    try {
+      const { error: saveError } = await profitRpc("admin_set_profit_setting", {
+        p_key: SMS_PROVIDER_COST_KEY,
+        p_value: parsed.value,
+      });
+      if (saveError) {
+        toast({ title: "Could not save TxtConnect cost", description: saveError.message, variant: "destructive" });
+        return;
+      }
+      setSettingEdits((current) => ({ ...current, [SMS_PROVIDER_COST_KEY]: String(parsed.value) }));
+      toast({ title: "TxtConnect cost saved", description: "Bulk SMS profit will use this provider cost per page." });
+      void queryClient.invalidateQueries({ queryKey: ["admin-profit-report"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin-profit-extras"] });
+      await refetch();
+    } finally {
+      setSaving(null);
+    }
+  };
+
   const save = async (section: Section | "all") => {
     setSaving(section);
     try {
@@ -250,6 +282,40 @@ export default function AdminProfitCosts() {
 
       <AdminProfitExtraCosts />
 
+      {smsProviderCost && (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+            <div className="space-y-1">
+              <CardTitle className="text-base">TxtConnect SMS provider cost</CardTitle>
+              <p className="text-xs text-muted-foreground">Enter what TxtConnect charges you per SMS page. This cost is used to calculate Bulk SMS profit.</p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void saveSmsProviderCost()}
+              disabled={saving !== null || settingEdits[SMS_PROVIDER_COST_KEY] === initial.settings[SMS_PROVIDER_COST_KEY]}
+            >
+              {saving === "settings" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+              Save provider cost
+            </Button>
+          </CardHeader>
+          <CardContent>
+            <div className="max-w-sm space-y-1">
+              <Label htmlFor="txtconnect-cost-per-page">{smsProviderCost.label}</Label>
+              <Input
+                id="txtconnect-cost-per-page"
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="any"
+                value={settingEdits[SMS_PROVIDER_COST_KEY] ?? ""}
+                onChange={(event) => setSettingEdits((current) => ({ ...current, [SMS_PROVIDER_COST_KEY]: event.target.value }))}
+              />
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
           <CardTitle className="text-base">General settings</CardTitle>
@@ -265,7 +331,7 @@ export default function AdminProfitCosts() {
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {data.settings.map((setting) => (
+            {data.settings.filter((setting) => setting.key !== SMS_PROVIDER_COST_KEY).map((setting) => (
               <div key={setting.key} className="space-y-1">
                 <Label htmlFor={`setting-${setting.key}`} className="text-sm">
                   {setting.label}

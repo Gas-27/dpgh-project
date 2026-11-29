@@ -29,7 +29,6 @@ interface SmsChannel {
 
 interface ExtrasReport {
   agent_registrations: Money;
-  subagent_registrations: Money;
   afa: Money;
   domains: Money;
   spin: Money;
@@ -127,24 +126,23 @@ export default function AdminProfitExtras({ period, from, to }: { period: Profit
 
   const prices = data.sms_prices ?? {};
   const providerPage = num(data.sms.cost_per_page);
+  const smsTotal = data.sms.channels.reduce((sum, row) => sum + num(row.profit), 0);
   const smsRows = [
     { channel: "dashboard", recipient: prices.dashboard_recipient, page: prices.dashboard_page },
     { channel: "packages", recipient: prices.packages_recipient, page: prices.packages_page },
     { channel: "storefront", recipient: prices.storefront_recipient, page: prices.storefront_page },
     { channel: "api", recipient: prices.api_recipient, page: prices.api_page },
   ];
-  const smsTotal = data.sms.channels.reduce((sum, row) => sum + num(row.profit), 0);
-
   return (
     <div className="space-y-4">
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-base">Other income (not in the total above)</CardTitle>
-          <p className={`text-2xl font-bold ${profitTone(data.total_profit + smsTotal)}`}>
-            {formatMoney(data.total_profit + smsTotal)}
+          <CardTitle className="text-base">Additional profit included in Total profit above</CardTitle>
+          <p className={`text-2xl font-bold ${profitTone(data.total_profit)}`}>
+            {formatMoney(data.total_profit)}
           </p>
           <p className="text-xs text-muted-foreground">
-            Agent and sub-agent registrations, AFA, domains, spin payments, product payments, promo codes and Bulk SMS.
+            Agent registrations, AFA, completed domain purchases, spin payments and product payments. Bulk SMS is already included in the main profit total; sub-agent registration payments are passed to the registering agent and excluded.
             Paystack fee used: {num(data.paystack_fee_percent)}% of the price you set (the Paystack charge added on top is not your price).
           </p>
         </CardHeader>
@@ -156,13 +154,8 @@ export default function AdminProfitExtras({ period, from, to }: { period: Profit
           data={data.agent_registrations}
           note={`Registration fee: ${formatMoney(data.agent_registrations.unit_fee)}. The amount paid is almost entirely profit.`}
         />
-        <MoneyCard
-          title="Sub-agent registrations"
-          data={data.subagent_registrations}
-          note={`Registration fee: ${formatMoney(data.subagent_registrations.unit_fee)}.`}
-        />
         <MoneyCard title="AFA registrations" data={data.afa} note="Set the provider cost per AFA registration in Cost prices." />
-        <MoneyCard title="Domain purchases" data={data.domains} note="Paid from the store wallet, so no Paystack fee. Set the registrar cost in Cost prices." />
+        <MoneyCard title="Completed domain purchases" data={data.domains} note="Pending purchases are excluded. Set your registrar cost per completed domain in Cost prices." />
         <MoneyCard title="Spin to win payments" data={data.spin} note="Money paid to spin. Free data won is counted under Free data given away." />
         <MoneyCard title="Product payments" data={data.products} note="Posts, boosts and every weekly or monthly dashboard or storefront plan.">
           {data.products.by_kind.length > 0 && (
@@ -260,11 +253,10 @@ export default function AdminProfitExtras({ period, from, to }: { period: Profit
                 <span className="text-xs text-muted-foreground">{formatCount(data.promo_codes.count)} codes</span>
               </div>
               <p className="text-2xl font-bold">{formatCount(data.promo_codes.gb)} GB</p>
-              <p className="text-xs text-muted-foreground">People generated these to share with their customers.</p>
+              <p className="text-xs text-muted-foreground">Issued codes are shown for reference only; no cash revenue is recorded for creating a code.</p>
             </CardHeader>
             <CardContent className="space-y-1.5 text-sm">
               <Row label="Claimed" value={formatCount(data.promo_codes.claimed)} />
-              <Row label="Amount paid for codes" value={formatMoney(data.promo_codes.revenue)} />
               {data.promo_codes.by_network.map((row) => (
                 <div key={row.network ?? "unknown"} className="flex items-center justify-between gap-2 text-xs">
                   <span className="uppercase text-muted-foreground">{row.network ?? "unknown"} ({formatCount(row.count)})</span>
@@ -318,9 +310,9 @@ export function AdminProfitExtraCosts() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Registration, AFA and domain costs</CardTitle>
+        <CardTitle className="text-base">Provider costs: agent registration, AFA and domains</CardTitle>
         <p className="text-xs text-muted-foreground">
-          What you pay your provider for each one. Leave empty if there is no cost, so the whole amount counts as profit.
+          Enter your provider&apos;s cost per paid agent registration, AFA registration, or completed domain. Leave a cost blank only when there is no provider charge.
         </p>
       </CardHeader>
       <CardContent className="space-y-3">

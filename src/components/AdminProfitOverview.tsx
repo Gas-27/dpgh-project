@@ -107,6 +107,16 @@ export default function AdminProfitOverview() {
         p_to: period === "custom" ? appliedRange.to : null,
       }),
   });
+  const extrasTotalQuery = useQuery({
+    queryKey: ["admin-profit-extras", period, appliedRange.from, appliedRange.to],
+    enabled: customReady,
+    queryFn: () =>
+      profitRpcOrThrow<{ total_profit: number }>("admin_profit_extras", {
+        p_period: period,
+        p_from: period === "custom" ? appliedRange.from : null,
+        p_to: period === "custom" ? appliedRange.to : null,
+      }),
+  });
 
   const applyCustom = () => {
     if (!customFrom || !customTo) return;
@@ -184,16 +194,33 @@ export default function AdminProfitOverview() {
             <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4 md:p-6">
               <div>
                 <p className="text-sm text-muted-foreground">Total profit</p>
-                <p className={`text-3xl font-bold md:text-4xl ${profitTone(data.total_profit)}`}>
-                  {formatMoney(data.total_profit)}
+                <p className={`text-3xl font-bold md:text-4xl ${profitTone(num(data.total_profit) + num(extrasTotalQuery.data?.total_profit))}`}>
+                  {extrasTotalQuery.data
+                    ? formatMoney(num(data.total_profit) + num(extrasTotalQuery.data.total_profit))
+                    : extrasTotalQuery.isLoading
+                      ? "Calculating…"
+                      : "Unavailable"}
                 </p>
+                {extrasTotalQuery.error && (
+                  <p role="alert" className="mt-1 text-xs text-destructive">
+                    Could not include additional profit: {(extrasTotalQuery.error as Error).message}
+                  </p>
+                )}
                 <p className="mt-1 text-xs text-muted-foreground">{formatRange(data.from, data.to)}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Refunded orders are excluded: {formatCount(data.refunds?.total_orders)} refunded in this period.
                 </p>
               </div>
-              <Button size="sm" variant="outline" onClick={() => void refetch()} disabled={isFetching}>
-                {isFetching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  void refetch();
+                  void extrasTotalQuery.refetch();
+                }}
+                disabled={isFetching || extrasTotalQuery.isFetching}
+              >
+                {isFetching || extrasTotalQuery.isFetching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
                 Refresh
               </Button>
             </CardContent>
