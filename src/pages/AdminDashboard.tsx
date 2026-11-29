@@ -15,6 +15,7 @@ import { APIPricingTab } from "@/components/APIPricingTab";
 import { useOptimizedRealtime } from "@/hooks/useOptimizedRealtime";
 import { useDatabaseSearch } from "@/hooks/useDatabaseSearch";
 import { usePaginatedData } from "@/hooks/usePaginatedData";
+import { toPublicStoreSelect } from "@/utils/storeUtils";
 import { getAPIErrorLogs, markErrorAsResolved, deleteAPIError, retryFailedOrder, retryAllFailedOrders } from "@/hooks/useAPIErrorLogging";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -437,7 +438,7 @@ const AdminDashboard = () => {
     try {
       let query: any = table === "agent_stores"
         ? (supabase as any).rpc("get_agent_stores_private").select(select)
-        : supabase.from(table).select(select);
+        : supabase.from(table).select(toPublicStoreSelect(table, select));
       if (orderBy) {
         query = query.order(orderBy.column, { ascending: orderBy.ascending });
       }

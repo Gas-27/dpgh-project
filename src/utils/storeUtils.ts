@@ -1,4 +1,5 @@
 import { DOMAINS } from "@/config/domains";
+import { SUBAGENT_STOREFRONT_COLUMNS } from "@/lib/storePrivateDetails";
 
 /**
  * Utility to find a store from ANY input (subdomain, path parameter, etc)
@@ -50,14 +51,36 @@ export const slugify = (name: string): string => {
 export const PUBLIC_SUB_SUBAGENT_STORE_COLUMNS =
   "id, subagent_store_id, agent_store_id, store_name, store_name_slug, url_slug, full_store_url, custom_domain, custom_domain_status, store_headline, theme_config, whatsapp_number, support_number, whatsapp_group, whatsapp_group_link, show_whatsapp_group_icon, approved, suspended, allow_registration, show_ussd_on_storefront, afa_bundle_price, created_at, user_id";
 
+const PUBLIC_AGENT_STORE_COLUMNS =
+  "id, user_id, store_name, store_name_slug, url_slug, full_store_url, approved, created_at, parent_agent_id, theme_config, store_headline, tutorial_video_url, whatsapp_number, whatsapp_group, support_number, phone_number, topup_reference, show_whatsapp_group_icon, show_ussd_on_storefront, allow_registration, allow_subagent_registration, subagent_commission_rate, subagent_fee_enabled, subagent_fee_amount, afa_bundle_price, afa_profit, afa_subagent_base_price, custom_domain, custom_domain_status";
+
+const PUBLIC_COLUMNS_BY_STORE_TABLE: Record<string, string> = {
+  agent_stores: PUBLIC_AGENT_STORE_COLUMNS,
+  subagent_stores: SUBAGENT_STOREFRONT_COLUMNS,
+  sub_subagent_stores: PUBLIC_SUB_SUBAGENT_STORE_COLUMNS,
+};
+
+/**
+ * Never send "*" to a store table: those tables hold wallet, MoMo and email columns
+ * that browsers must not read. A bare "*" (or a leading "*" before an embed such as
+ * "*, agent_stores(store_name)") is replaced with that table's public column list.
+ */
+export const toPublicStoreSelect = (table: string, selectStr?: string | null): string => {
+  const publicColumns = PUBLIC_COLUMNS_BY_STORE_TABLE[table];
+  if (!publicColumns) return selectStr || "*";
+  const trimmed = (selectStr ?? "").trim();
+  if (!trimmed || trimmed === "*") return publicColumns;
+  const embedded = trimmed.match(/^\*\s*,\s*([\s\S]+)$/);
+  if (embedded) return `${publicColumns}, ${embedded[1]}`;
+  return trimmed;
+};
+
 export const fetchAllStores = async (
   supabase: any,
   table: string,
   selectStr: string = "*"
 ): Promise<StoreData[]> => {
-  const publicAgentColumns =
-    "id, user_id, store_name, store_name_slug, url_slug, full_store_url, approved, created_at, parent_agent_id, theme_config, store_headline, tutorial_video_url, whatsapp_number, whatsapp_group, support_number, phone_number, topup_reference, show_whatsapp_group_icon, show_ussd_on_storefront, allow_registration, allow_subagent_registration, subagent_commission_rate, subagent_fee_enabled, subagent_fee_amount, afa_bundle_price, afa_profit, afa_subagent_base_price, custom_domain, custom_domain_status";
-  if (table === "agent_stores" && selectStr === "*") selectStr = publicAgentColumns;
+  selectStr = toPublicStoreSelect(table, selectStr);
   const pageSize = 1000;
   let allRows: StoreData[] = [];
   let from = 0;
