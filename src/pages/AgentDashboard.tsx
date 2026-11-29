@@ -1733,6 +1733,9 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
         amount: ap, 
         package_id: buyPkg.id, 
         agent_store_id: store.id, 
+        selling_price: ap,
+        base_price: Number(buyPkg.agent_price),
+        profit: 0,
         status: "paid", 
         fulfillment_status: "pending", 
         payment_method: "wallet"

@@ -942,6 +942,30 @@ const AdminDashboard = () => {
   const saveSpecialMTNPricing = async () => {
     setSavingSpecialMTN(true);
     try {
+      const { data: mashupPackages, error: packageError } = await supabase
+        .from("data_packages")
+        .select("id, bundle_id, size_gb")
+        .in("network", ["mashup", "mtn_mashup"])
+        .order("size_gb");
+
+      if (packageError) throw packageError;
+
+      const currentMashupPackages = Array.from(new Map(
+        (mashupPackages ?? [])
+          .filter((pkg) => MASHUP_BUNDLE_IDS.includes(Number(pkg.bundle_id)))
+          .map((pkg) => [Number(pkg.bundle_id), pkg])
+      ).values());
+      if (currentMashupPackages.length < 4) {
+        throw new Error("Could not find all four active MTN Mashup packages to update.");
+      }
+
+      const tierValues = [
+        { userPrice: parseFloat(specialMTNPricing.tier1_user_price), agentPrice: parseFloat(specialMTNPricing.tier1_agent_price), enabled: specialMTNEnabled.tier1 },
+        { userPrice: parseFloat(specialMTNPricing.tier2_user_price), agentPrice: parseFloat(specialMTNPricing.tier2_agent_price), enabled: specialMTNEnabled.tier2 },
+        { userPrice: parseFloat(specialMTNPricing.tier3_user_price), agentPrice: parseFloat(specialMTNPricing.tier3_agent_price), enabled: specialMTNEnabled.tier3 },
+        { userPrice: parseFloat(specialMTNPricing.tier4_user_price), agentPrice: parseFloat(specialMTNPricing.tier4_agent_price), enabled: specialMTNEnabled.tier4 },
+      ];
+
       const { error } = await supabase
         .from("afa_settings")
         .update({
@@ -962,6 +986,14 @@ const AdminDashboard = () => {
       
       if (error) {
         throw error;
+      }
+
+      for (const [index, tier] of tierValues.entries()) {
+        const { error: tierError } = await supabase
+          .from("data_packages")
+          .update({ price: tier.userPrice, agent_price: tier.agentPrice, active: tier.enabled })
+          .eq("bundle_id", currentMashupPackages[index].bundle_id);
+        if (tierError) throw tierError;
       }
       
       toast({ title: "Special MTN Mashup pricing saved!" });
