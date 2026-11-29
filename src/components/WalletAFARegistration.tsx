@@ -20,15 +20,16 @@ interface WalletAFARegistrationProps {
   onSuccess?: () => void;
 }
 
+const FIXED_OCCUPATION = 'Farmer';
+const FIXED_CROP = 'Maize';
+
 const emptyForm = {
   customer_name: '',
   customer_phone: '',
   customer_id: '',
   date_of_birth: '',
   town: '',
-  occupation: '',
   region: '',
-  crop: '',
 };
 
 export default function WalletAFARegistration({ kind, storeId, walletBalance, onSuccess }: WalletAFARegistrationProps) {
@@ -69,9 +70,9 @@ export default function WalletAFARegistration({ kind, storeId, walletBalance, on
       p_customer_id: form.customer_id,
       p_date_of_birth: form.date_of_birth || null,
       p_town: form.town,
-      p_occupation: form.occupation,
+      p_occupation: FIXED_OCCUPATION,
       p_region: form.region,
-      p_crop: form.crop,
+      p_crop: FIXED_CROP,
     });
     setSubmitting(false);
 
@@ -159,14 +160,6 @@ export default function WalletAFARegistration({ kind, storeId, walletBalance, on
             <div className="space-y-2">
               <Label htmlFor="afa-town">Town</Label>
               <Input id="afa-town" value={form.town} onChange={(e) => update('town', e.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="afa-occ">Occupation</Label>
-              <Input id="afa-occ" value={form.occupation} onChange={(e) => update('occupation', e.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="afa-crop">Crop produce</Label>
-              <Input id="afa-crop" value={form.crop} onChange={(e) => update('crop', e.target.value)} />
             </div>
             <div className="md:col-span-2">
               {insufficient && (

@@ -38,7 +38,7 @@ function parseCost(text: string, allowEmpty: boolean): ParsedValue {
   return { ok: true, value };
 }
 
-type Section = "settings" | "data" | "boost";
+type Section = "settings" | "data" | "boost" | "subs";
 
 export default function AdminProfitCosts() {
   const { toast } = useToast();
@@ -46,6 +46,7 @@ export default function AdminProfitCosts() {
   const [settingEdits, setSettingEdits] = useState<Record<string, string>>({});
   const [dataEdits, setDataEdits] = useState<Record<string, string>>({});
   const [boostEdits, setBoostEdits] = useState<Record<string, string>>({});
+  const [subEdits, setSubEdits] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState<Section | "all" | null>(null);
 
   const { data, isLoading, error, refetch } = useQuery({
@@ -65,18 +66,22 @@ export default function AdminProfitCosts() {
       }
     }
     for (const service of data?.boost_services ?? []) boost[String(service.service_id)] = toText(service.cost_override);
-    return { settings, dataCosts, boost };
+    const subs: Record<string, string> = {};
+    for (const service of data?.subscription_services ?? []) subs[service.service_id] = toText(service.cost);
+    return { settings, dataCosts, boost, subs };
   }, [data]);
 
   useEffect(() => {
     setSettingEdits(initial.settings);
     setDataEdits(initial.dataCosts);
     setBoostEdits(initial.boost);
+    setSubEdits(initial.subs);
   }, [initial]);
 
   const changedSettings = Object.keys(settingEdits).filter((key) => settingEdits[key] !== initial.settings[key]);
   const changedData = Object.keys(dataEdits).filter((key) => dataEdits[key] !== initial.dataCosts[key]);
   const changedBoost = Object.keys(boostEdits).filter((key) => boostEdits[key] !== initial.boost[key]);
+  const changedSubs = Object.keys(subEdits).filter((key) => subEdits[key] !== initial.subs[key]);
 
   const runSave = async (sections: Section[]) => {
     const jobs: { label: string; run: () => Promise<{ error: { message: string } | null }> }[] = [];
@@ -131,6 +136,23 @@ export default function AdminProfitCosts() {
       }
     }
 
+    if (sections.includes("subs")) {
+      for (const key of changedSubs) {
+        const parsed = parseCost(subEdits[key] ?? "", true);
+        const service = data?.subscription_services.find((item) => item.service_id === key);
+        const label = service?.name ?? key;
+        if (!parsed.ok) {
+          invalid.push(label);
+          continue;
+        }
+        const value = parsed.value;
+        jobs.push({
+          label,
+          run: () => profitRpc("admin_set_subscription_cost", { p_service_id: key, p_cost: value }),
+        });
+      }
+    }
+
     if (invalid.length > 0) {
       toast({
         title: "Check these values",
@@ -165,7 +187,7 @@ export default function AdminProfitCosts() {
   const save = async (section: Section | "all") => {
     setSaving(section);
     try {
-      await runSave(section === "all" ? ["settings", "data", "boost"] : [section]);
+      await runSave(section === "all" ? ["settings", "data", "boost", "subs"] : [section]);
     } finally {
       setSaving(null);
     }
@@ -211,7 +233,7 @@ export default function AdminProfitCosts() {
     );
   }
 
-  const totalChanged = changedSettings.length + changedData.length + changedBoost.length;
+  const totalChanged = changedSettings.length + changedData.length + changedBoost.length + changedSubs.length;
 
   return (
     <div className="space-y-4">
@@ -431,6 +453,85 @@ export default function AdminProfitCosts() {
                             value={boostEdits[id] ?? ""}
                             onChange={(e) => setBoostEdits((prev) => ({ ...prev, [id]: e.target.value }))}
                           />
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+          <CardTitle className="text-base">Subscription costs (private and public share)</CardTitle>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void save("subs")}
+            disabled={saving !== null || changedSubs.length === 0}
+          >
+            {saving === "subs" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+            Save subscription costs{changedSubs.length > 0 ? ` (${changedSubs.length})` : ""}
+          </Button>
+        </CardHeader>
+        <CardContent>
+          <p className="mb-3 text-sm text-muted-foreground">
+            Enter what you pay for one sale of each service. Services switched off still appear here so their past
+            sales keep an accurate profit.
+          </p>
+          {(data.subscription_services ?? []).length === 0 ? (
+            <p className="text-sm text-muted-foreground">No subscription services found.</p>
+          ) : (
+            <div className="overflow-x-auto rounded-md border border-border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Service</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead className="text-right">Selling price</TableHead>
+                    <TableHead>My cost per sale</TableHead>
+                    <TableHead className="text-right">Profit per sale</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.subscription_services.map((service) => {
+                    const parsed = parseCost(subEdits[service.service_id] ?? "", true);
+                    const cost = parsed.ok ? parsed.value : null;
+                    const margin = cost === null || service.price === null ? null : num(service.price) - cost;
+                    return (
+                      <TableRow key={service.service_id} className={service.active ? "" : "opacity-60"}>
+                        <TableCell className="min-w-40 font-medium">
+                          {service.name}
+                          {!service.active && <span className="ml-1 text-xs text-muted-foreground">(off)</span>}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          {service.service_type === "private_shared" ? "Private share" : "Public share"}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-right">
+                          {service.price === null ? "-" : formatMoney(service.price)}
+                        </TableCell>
+                        <TableCell>
+                          <Input
+                            aria-label={`${service.name} cost per sale`}
+                            className="w-28"
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="any"
+                            placeholder="0.00"
+                            value={subEdits[service.service_id] ?? ""}
+                            onChange={(e) => setSubEdits((prev) => ({ ...prev, [service.service_id]: e.target.value }))}
+                          />
+                        </TableCell>
+                        <TableCell
+                          className={`whitespace-nowrap text-right font-medium ${
+                            margin !== null && margin < 0 ? "text-destructive" : ""
+                          }`}
+                        >
+                          {margin === null ? "-" : formatMoney(margin)}
                         </TableCell>
                       </TableRow>
                     );

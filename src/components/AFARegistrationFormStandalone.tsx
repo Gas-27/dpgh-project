@@ -44,7 +44,7 @@ export default function AFARegistrationFormStandalone({
     town: '',
     occupation: '',
     region: '',
-    crop: 'Yam', // Fixed to Yam only
+    crop: 'Maize',
   });
 
   const GHANA_REGIONS = [

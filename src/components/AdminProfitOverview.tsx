@@ -187,6 +187,9 @@ export default function AdminProfitOverview() {
                   {formatMoney(data.total_profit)}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">{formatRange(data.from, data.to)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Refunded orders are excluded: {formatCount(data.refunds?.total_orders)} refunded in this period.
+                </p>
               </div>
               <Button size="sm" variant="outline" onClick={() => void refetch()} disabled={isFetching}>
                 {isFetching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
@@ -224,6 +227,31 @@ export default function AdminProfitOverview() {
                 <p>
                   {formatCount(data.social_boost.missing_cost)} Social Boost orders have no cost set, so their profit
                   is overstated. Set your costs in the Cost prices tab.
+                </p>
+              </Warning>
+            )}
+            {num(data.subscriptions?.missing_cost) > 0 && (
+              <Warning>
+                <p>
+                  {formatCount(data.subscriptions.missing_cost)} subscription sales have no cost price set, so their
+                  profit is overstated. Set each service cost in the Cost prices tab.
+                </p>
+                <ul className="list-disc space-y-0.5 pl-5">
+                  {data.subscriptions.by_service
+                    .filter((service) => num(service.missing_cost) > 0)
+                    .map((service) => (
+                      <li key={service.service_id}>
+                        {service.name} - {formatCount(service.missing_cost)} sales
+                      </li>
+                    ))}
+                </ul>
+              </Warning>
+            )}
+            {num(data.api?.missing_cost) > 0 && (
+              <Warning>
+                <p>
+                  {formatCount(data.api.missing_cost)} API orders have no provider cost set, so API profit is
+                  overstated. Set the costs in the Cost prices tab.
                 </p>
               </Warning>
             )}
@@ -295,6 +323,102 @@ export default function AdminProfitOverview() {
                 { label: "Cost", value: formatMoney(data.social_boost.cost) },
               ]}
             />
+
+            <ServiceCard
+              title="Subscriptions"
+              count={`${formatCount(data.subscriptions.sales)} sales`}
+              profit={data.subscriptions.profit}
+              rows={[
+                { label: "Private share sales", value: formatCount(data.subscriptions.private_sales) },
+                {
+                  label: "Private share profit",
+                  value: formatMoney(data.subscriptions.private_profit),
+                  tone: profitTone(data.subscriptions.private_profit),
+                },
+                { label: "Public share sales", value: formatCount(data.subscriptions.public_sales) },
+                {
+                  label: "Public share profit",
+                  value: formatMoney(data.subscriptions.public_profit),
+                  tone: profitTone(data.subscriptions.public_profit),
+                },
+                { label: "Revenue (kept)", value: formatMoney(data.subscriptions.revenue) },
+                { label: "Cost", value: formatMoney(data.subscriptions.cost) },
+              ]}
+            >
+              {data.subscriptions.by_service.length > 0 && (
+                <div className="mt-2 space-y-1 border-t border-border pt-2">
+                  {data.subscriptions.by_service.map((service) => (
+                    <div key={`${service.service_id}-${service.kind}`} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-muted-foreground">
+                        {service.name} ({service.kind}, {formatCount(service.sales)})
+                      </span>
+                      <span className={`font-medium ${profitTone(service.profit)}`}>{formatMoney(service.profit)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </ServiceCard>
+
+            <ServiceCard
+              title="API users"
+              count={`${formatCount(data.api.orders)} orders`}
+              profit={data.api.profit}
+              rows={[
+                { label: "Sales", value: formatMoney(data.api.sales) },
+                { label: "Revenue (kept)", value: formatMoney(data.api.revenue) },
+                { label: "Cost", value: formatMoney(data.api.cost) },
+              ]}
+            >
+              {data.api.by_network.length > 0 && (
+                <div className="mt-2 space-y-1 border-t border-border pt-2">
+                  {data.api.by_network.map((row) => (
+                    <div key={row.network ?? "unknown"} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="uppercase text-muted-foreground">
+                        {row.network ?? "unknown"} ({formatCount(row.orders)})
+                      </span>
+                      <span className={`font-medium ${profitTone(row.profit)}`}>{formatMoney(row.profit)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="pt-1 text-xs text-muted-foreground">Already included in the Data profit above.</p>
+            </ServiceCard>
+
+            <ServiceCard
+              title="Game Hub"
+              count={`${formatCount(data.gamehub.transactions)} entries`}
+              profit={data.gamehub.profit}
+              rows={[
+                { label: "Entry fees and purchases", value: formatMoney(data.gamehub.revenue) },
+                { label: "Cost", value: formatMoney(data.gamehub.cost) },
+              ]}
+            >
+              {Object.entries(data.gamehub.by_kind ?? {}).length > 0 && (
+                <div className="mt-2 space-y-1 border-t border-border pt-2">
+                  {Object.entries(data.gamehub.by_kind).map(([kind, amount]) => (
+                    <div key={kind} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-muted-foreground">{kind.replace(/^gamehub_/, "").replace(/_/g, " ")}</span>
+                      <span className="font-medium">{formatMoney(amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </ServiceCard>
+
+            <ServiceCard
+              title="Refunded (excluded)"
+              count={`${formatCount(data.refunds.total_orders)} orders`}
+              profit={0}
+              rows={[
+                { label: "Data orders", value: formatCount(data.refunds.data_orders) },
+                { label: "Data refunded amount", value: formatMoney(data.refunds.data_amount) },
+                { label: "API orders", value: formatCount(data.refunds.api_orders) },
+                { label: "Social Boost orders", value: formatCount(data.refunds.boost_orders) },
+                { label: "Subscriptions", value: formatCount(data.refunds.subscriptions) },
+              ]}
+            >
+              <p className="pt-1 text-xs text-muted-foreground">These never count towards profit.</p>
+            </ServiceCard>
 
             <ServiceCard
               title="Free data given away"
