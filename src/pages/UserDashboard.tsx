@@ -74,6 +74,7 @@ import PublicProductsSection from "@/components/PublicProductsSection";
 import PromoCodesPanel from "@/components/PromoCodesPanel";
 import OrderNumberApprovalForm from "@/components/OrderNumberApprovalForm";
 import AfaApiDocs from "@/components/AfaApiDocs";
+import WebhookSettings from "@/components/WebhookSettings";
 import ApiDocNav from "@/components/ApiDocNav";
 import { CHEAP_DATA_NAV, SOCIAL_BOOST_NAV } from "@/lib/apiDocNavItems";
 import { isNumberSubmittedForApproval } from "@/lib/numberApprovalCheck";
@@ -205,6 +206,8 @@ const UserDashboard = () => {
   const [topupReference, setTopupReference] = useState<string>("");
   const [showApiWalletTopup, setShowApiWalletTopup] = useState(false);
   const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa">("cheap-data");
+  const apiDocsRef = useRef<HTMLDivElement>(null);
+  const [downloadingDocs, setDownloadingDocs] = useState(false);
   const [orderFilter, setOrderFilter] = useState<"all" | "today" | "yesterday" | "week" | "month" | "custom">("all");
   const [totalOrders, setTotalOrders] = useState(0);
   const [topupHistory, setTopupHistory] = useState<any[]>([]);
@@ -2236,6 +2239,7 @@ case "api-key":
                 </p>
               </div>
               <ProgressKeyField progressKey={progressKey} />
+              <WebhookSettings hasApiKey={!isRevokedApiKey(apiKey)} />
               <Button onClick={generateApiKey} disabled={generatingApiKey} className="w-full">
                 {generatingApiKey ? "Generating..." : "Regenerate Key"}
               </Button>
@@ -2343,6 +2347,49 @@ case "api-key":
     </div>
   );
 
+const API_DOC_TABS: { id: typeof apiDocTab; label: string }[] = [
+  { id: "cheap-data", label: "Cheap Data" },
+  { id: "social-boost", label: "Social Boost" },
+  { id: "data-airtime", label: "Data & Airtime" },
+  { id: "utilities", label: "Utilities" },
+  { id: "bulk-sms", label: "Bulk SMS" },
+  { id: "afa", label: "AFA API" },
+];
+
+const saveTextFile = (filename: string, text: string) => {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+};
+
+const downloadApiDocs = async (scope: "current" | "all") => {
+  if (downloadingDocs) return;
+  setDownloadingDocs(true);
+  const original = apiDocTab;
+  try {
+    const targets = scope === "all" ? API_DOC_TABS : API_DOC_TABS.filter((tab) => tab.id === original);
+    const sections: string[] = [];
+    for (const tab of targets) {
+      if (tab.id !== apiDocTab || scope === "all") {
+        setApiDocTab(tab.id);
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      }
+      const text = apiDocsRef.current?.innerText?.trim() ?? "";
+      sections.push(`${"=".repeat(60)}\n${tab.label.toUpperCase()} API DOCUMENTATION\n${"=".repeat(60)}\n\n${text}`);
+    }
+    const name = scope === "all" ? "justbuy-api-docs-all" : `justbuy-api-docs-${targets[0].id}`;
+    saveTextFile(`${name}.txt`, sections.join("\n\n\n"));
+  } finally {
+    setApiDocTab(original);
+    setDownloadingDocs(false);
+  }
+};
+
 const renderApiDocs = () => (
   <div className="space-y-6">
   <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-1 sm:grid-cols-4">
@@ -2353,6 +2400,18 @@ const renderApiDocs = () => (
             <Button type="button" variant={apiDocTab === "bulk-sms" ? "secondary" : "ghost"} className={apiDocTab === "bulk-sms" ? "bg-background" : ""} onClick={() => setApiDocTab("bulk-sms")}>Bulk SMS</Button>
     <Button type="button" variant={apiDocTab === "afa" ? "secondary" : "ghost"} className={apiDocTab === "afa" ? "bg-background" : ""} onClick={() => setApiDocTab("afa")}>AFA API</Button>
   </div>
+  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3">
+    <span className="text-sm text-muted-foreground">Download documentation:</span>
+    <Button type="button" size="sm" variant="outline" disabled={downloadingDocs} onClick={() => void downloadApiDocs("current")}>
+      <Download className="mr-2 h-4 w-4" />
+      {API_DOC_TABS.find((tab) => tab.id === apiDocTab)?.label} only
+    </Button>
+    <Button type="button" size="sm" disabled={downloadingDocs} onClick={() => void downloadApiDocs("all")}>
+      {downloadingDocs ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+      {downloadingDocs ? "Preparing..." : "All documentation"}
+    </Button>
+  </div>
+  <div ref={apiDocsRef} className="space-y-6">
   {apiDocTab === "afa" && <AfaApiDocs />}
   {apiDocTab === "data-airtime" && <PartnerServicesApiDocs variant="data-airtime" />}
   {apiDocTab === "utilities" && <PartnerServicesApiDocs variant="utilities" />}
@@ -2471,6 +2530,7 @@ const renderApiDocs = () => (
         </Card>
       </div>
       </>}
+  </div>
     </div>
   );
 

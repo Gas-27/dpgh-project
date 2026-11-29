@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import AdminProfitExtras from "@/components/AdminProfitExtras";
 import {
   PROFIT_PERIODS,
   formatCount,
@@ -432,6 +433,8 @@ export default function AdminProfitOverview() {
               <p className="pt-1 text-xs text-muted-foreground">Game Hub claims and spin wheel rewards.</p>
             </ServiceCard>
           </div>
+
+          <AdminProfitExtras period={period} from={appliedRange.from} to={appliedRange.to} />
 
           <Card>
             <CardHeader className="pb-2">

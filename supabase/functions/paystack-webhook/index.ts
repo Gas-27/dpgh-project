@@ -410,8 +410,19 @@ Deno.serve(async (req) => {
       const message = String(metadata?.message || "").trim();
       const apiKey = Deno.env.get("TXT_CONNECT_API") || Deno.env.get("TXTCONNECT_API_KEY") || Deno.env.get("API_KEY");
       if (!recipients.length || !senderId || !message || !apiKey) return new Response(JSON.stringify({ error: "SMS payment metadata is incomplete" }), { status: 400, headers: corsHeaders });
-      const cleanRecipients = recipients.map((value: string) => { const digits = String(value).replace(/\\D/g, ""); return digits.startsWith("0") ? `233${digits.slice(1)}` : digits.startsWith("233") ? digits : ""; }).filter(Boolean);
-      const { error: claimError } = await supabaseClient.from("sms_messages").insert({ paystack_reference: reference, user_id: metadata?.user_id || null, owner_type: "customer", owner_id: metadata?.owner_id || null, recipients: cleanRecipients, sender_id: senderId, message, total_charge: Number(metadata?.base_amount || 0), unit_price: 0, status: "processing", sent_count: 0, failed_count: 0 });
+      const toIntl = (value: string) => { const digits = String(value).replace(/\D/g, ""); return digits.startsWith("0") ? `233${digits.slice(1)}` : digits.startsWith("233") ? digits : ""; };
+      let cleanRecipients = recipients.map(toIntl).filter(Boolean);
+      const generateCount = Number(metadata?.generate_count || 0);
+      if (generateCount > 0) {
+        const { data: generated, error: generateError } = await supabaseClient.rpc("generate_sms_numbers_for_payment", { p_count: generateCount, p_network: String(metadata?.generate_network || "mixed"), p_reference: reference });
+        if (generateError) {
+          console.error("[SMS] Number generation failed:", generateError);
+          return new Response(JSON.stringify({ error: "Could not generate numbers" }), { status: 500, headers: corsHeaders });
+        }
+        const generatedList = Array.isArray(generated?.numbers) ? generated.numbers.map(toIntl).filter(Boolean) : [];
+        cleanRecipients = Array.from(new Set([...cleanRecipients, ...generatedList]));
+      }
+      const { error: claimError } = await supabaseClient.from("sms_messages").insert({ paystack_reference: reference, user_id: metadata?.user_id || null, owner_type: "customer", owner_id: metadata?.owner_id || null, recipients: cleanRecipients, sender_id: senderId, message, total_charge: Number(metadata?.base_amount || 0), unit_price: 0, status: "processing", sent_count: 0, failed_count: 0, sales_channel: metadata?.sales_channel === "storefront" ? "storefront" : "packages" });
       if (claimError) {
         const { data: existing } = await supabaseClient.from("sms_messages").select("status,sent_count,failed_count").eq("paystack_reference", reference).maybeSingle();
         if (existing) return new Response(JSON.stringify({ success: true, already_processed: true, sent: existing.sent_count || 0, failed: existing.failed_count || 0, status: existing.status }), { status: 200, headers: corsHeaders });
