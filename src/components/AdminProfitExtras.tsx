@@ -185,7 +185,7 @@ export default function AdminProfitExtras({ period, from, to }: { period: Profit
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Bulk SMS by channel</CardTitle>
             <p className={`text-2xl font-bold ${profitTone(smsTotal)}`}>{formatMoney(smsTotal)}</p>
-            <p className="text-xs text-muted-foreground">Profit. Provider cost: {formatMoney(providerPage)} per SMS page.</p>
+            <p className="text-xs text-muted-foreground">Profit after TxtConnect&apos;s provider cost of {formatMoney(providerPage)} per SMS page. Set that provider rate in Cost prices → General settings.</p>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             <div className="overflow-x-auto">
@@ -195,7 +195,7 @@ export default function AdminProfitExtras({ period, from, to }: { period: Profit
                     <th className="py-1 pr-2 font-medium">Channel</th>
                     <th className="py-1 pr-2 font-medium">You charge / recipient</th>
                     <th className="py-1 pr-2 font-medium">You charge / page</th>
-                    <th className="py-1 font-medium">Provider / page</th>
+                    <th className="py-1 font-medium">TxtConnect cost / page</th>
                   </tr>
                 </thead>
                 <tbody>
