@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AdminProfitExtraCosts } from "@/components/AdminProfitExtras";
+import AdminSpaceshipPricing from "@/components/AdminSpaceshipPricing";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -281,13 +282,14 @@ export default function AdminProfitCosts() {
       </div>
 
       <AdminProfitExtraCosts />
+      <AdminSpaceshipPricing costsOnly />
 
       {smsProviderCost && (
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
             <div className="space-y-1">
-              <CardTitle className="text-base">TxtConnect SMS provider cost</CardTitle>
-              <p className="text-xs text-muted-foreground">Enter what TxtConnect charges you per SMS page. This cost is used to calculate Bulk SMS profit.</p>
+              <CardTitle className="text-base">TxtConnect cost per recipient</CardTitle>
+              <p className="text-xs text-muted-foreground">Enter TxtConnect&apos;s charge for one recipient per SMS page. The profit report multiplies this by recipients and pages sent.</p>
             </div>
             <Button
               size="sm"
