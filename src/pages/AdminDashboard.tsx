@@ -48,6 +48,7 @@ import AdminStorePricesManager from "@/components/AdminStorePricesManager";
 import AdminSocialBoostProviders from "@/components/AdminSocialBoostProviders";
 import PromoCodesPanel from "@/components/PromoCodesPanel";
 import AdminSocialBoostOrders from "@/components/AdminSocialBoostOrders";
+import AdminKorbaPurchases from "@/components/AdminKorbaPurchases";
 import { Link } from "react-router-dom";
 import ComplaintsManager from "@/components/ComplaintsManager";
 import ReportCenter from "@/components/ReportCenter";
@@ -2994,6 +2995,7 @@ const AdminDashboard = () => {
               <TabsTrigger value="withdrawal-controls" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap">Withdrawal Controls</TabsTrigger>
               <TabsTrigger value="gamehub-tournaments" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Trophy className="h-3 w-3 md:h-4 md:w-4" /> Game Hub Tournaments</TabsTrigger>
 <TabsTrigger value="social-boost-orders" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap">Boost Orders</TabsTrigger>
+<TabsTrigger value="korba-purchases" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><ShoppingCart className="h-3 w-3 md:h-4 md:w-4" /> Korba Purchases</TabsTrigger>
             <TabsTrigger value="order_approvals" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><ClipboardList className="h-3 w-3 md:h-4 md:w-4" /> Approvals</TabsTrigger>
             <TabsTrigger value="blocked_numbers" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><ShieldAlert className="h-3 w-3 md:h-4 md:w-4" /> Blocked Numbers</TabsTrigger>
             <TabsTrigger value="waiting_numbers" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Eye className="h-3 w-3 md:h-4 md:w-4" /> Waiting numbers</TabsTrigger>
@@ -3055,6 +3057,7 @@ const AdminDashboard = () => {
             <TabsContent value="gamehub-tournaments" className="space-y-6"><AdminGameTournaments /><AdminSnakeContests /></TabsContent>
             <TabsContent value="withdrawal-controls" className="space-y-6"><AdminWithdrawalControls /></TabsContent>
 <TabsContent value="social-boost-orders" className="space-y-6"><AdminSocialBoostOrders /></TabsContent>
+<TabsContent value="korba-purchases" className="space-y-6"><AdminKorbaPurchases /></TabsContent>
 
   {/* STORE PRICES TAB */}
   {canSee("prices") && (
