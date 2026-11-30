@@ -278,7 +278,7 @@ Sharing:
   {
     icon: "i", title: "Withdraw", content: `Cash out your wallet balance to your MoMo account.
 
-• Minimum: GHC 10.00.
+• Minimum: GHC 20.00.
 • Processed within 24 hours.
 • Only one pending withdrawal at a time.
 • Your MoMo details are shown for confirmation before submitting.
@@ -1903,7 +1903,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     if (hasPendingWithdrawal) { toast({ title: "Pending withdrawal exists", variant: "destructive" }); return; }
     
     const amt = parseFloat(withdrawAmount);
-    if (!amt || amt < 15) { toast({ title: "Minimum withdrawal is GHC 15.00", variant: "destructive" }); return; }
+    if (!amt || amt < 20) { toast({ title: "Minimum withdrawal is GHC 20.00", variant: "destructive" }); return; }
     
     const availableBalance = withdrawSource === "subagent_commission" 
       ? Number(store.subagent_commission_balance ?? 0) 
@@ -4099,7 +4099,7 @@ handleMobileNumberChange(digits);
                         <p className="text-xs text-red-300 mt-1">Once a withdrawal is sent, it CANNOT be reversed. Please double-check the recipient details before confirming. You are responsible for any funds sent to the wrong account.</p>
                       </div>
 
-                      <p className="text-xs text-muted-foreground text-center">Minimum: GHC 15.00 | Processed Instantly</p>
+                      <p className="text-xs text-muted-foreground text-center">Minimum: GHC 20.00 | Processed Instantly</p>
                     </div>
                   </>
                 )}

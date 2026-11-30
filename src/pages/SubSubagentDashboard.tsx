@@ -144,7 +144,7 @@ const MANUAL_SECTIONS = [
   { icon: "🛒", title: "Buy Data", content: `Purchase data bundles at your agent's base price to resell in your store.\n\n• Select network (MTN, AirtelTigo, Telecel)\n• Choose package size\n• Enter customer number\n• Confirm purchase` },
   { icon: "💰", title: "Store Prices", content: `Set your selling prices for each data package.\n\n• Cost from Agent = what your agent charges you\n• Your Selling Price = what customers pay you\n• Profit = Your Selling Price - Cost from Agent\n\nUse markup to increase all prices by a percentage.` },
   { icon: "📦", title: "Orders", content: `View all customer orders.\n\n• Track order status (pending, completed, failed)\n• See customer details and amounts\n• Monitor your sales history` },
-  { icon: "💸", title: "Withdraw", content: `Cash out your wallet balance to your MoMo account.\n\n• Minimum withdrawal: GHC 10.00\n• Only one pending withdrawal at a time\n• Processed within 24 hours` },
+  { icon: "💸", title: "Withdraw", content: `Cash out your wallet balance to your MoMo account.\n\n• Minimum withdrawal: GHC 20.00\n• Only one pending withdrawal at a time\n• Processed within 24 hours` },
   { icon: "🎨", title: "Flyer Generator", content: `Create promotional flyers for your store.\n\n• Customize colors and design\n• Add your store name and contact\n• Download or share to WhatsApp` },
   { icon: "🎨", title: "Appearance", content: `Customize your store appearance.\n\n• Change primary color\n• Update store banner\n• Modify theme settings` },
   { icon: "⚙️", title: "Settings", content: `Manage your store information.\n\n• Store Name\n• WhatsApp Number\n• Support Number` },
@@ -1194,7 +1194,7 @@ const handleSaveStore = async () => {
     }
     const amount = parseFloat(withdrawAmount);
 
-    if (amount < 10) { toast({ title: "Error", description: "Minimum withdrawal is GHC 10.00", variant: "destructive" }); return; }
+    if (amount < 20) { toast({ title: "Error", description: "Minimum withdrawal is GHC 20.00", variant: "destructive" }); return; }
     if (hasPendingWithdrawal) { toast({ title: "Error", description: "You have a withdrawal in progress. Wait until it completes.", variant: "destructive" }); return; }
     if (amount > availableWalletBalance) { toast({ title: "Error", description: "Insufficient wallet balance", variant: "destructive" }); return; }
     if (!createNewRecipient && !selectedRecipient) { toast({ title: "Select a recipient", variant: "destructive" }); return; }
@@ -2711,7 +2711,7 @@ handleMobileNumberChange(digits);
                       <p className="text-xs text-red-400 font-semibold mb-1">IMPORTANT WARNING</p>
                       <p className="text-xs text-red-300">Once a withdrawal is sent, it CANNOT be reversed. Please double-check the recipient details before confirming.</p>
                     </div>
-                    <p className="text-xs text-muted-foreground text-center">Minimum: GHC 10.00 | Processed Instantly</p>
+                    <p className="text-xs text-muted-foreground text-center">Minimum: GHC 20.00 | Processed Instantly</p>
                   </div>
                 )}
               </CardContent>

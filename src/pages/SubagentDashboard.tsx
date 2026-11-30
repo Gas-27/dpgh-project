@@ -149,7 +149,7 @@ const MANUAL_SECTIONS = [
   { icon: "\u{1F4E6}", title: "Bulk Orders", content: `Send data to multiple recipients at once using your wallet.\n\nHow to use:\n1. SELECT NETWORK \u2013 Choose MTN, Telecel, or AirtelTigo.\n2. RECIPIENTS \u2013 Upload a CSV/Excel file OR type manually.\n   Format: phone number followed by GB size, one per line\n   Example: 0241234567 2 (sends 2GB to that number)\n3. GLOBAL PACKAGE (Optional) \u2013 Set a default GB size for all recipients.\n4. Review the summary showing total recipients, total GB, and total cost.\n5. Click "Pay with Wallet" to process all orders at once.\n\nTips:\n\u2022 CSV/Excel files should have phone in Column A, GB sizes in Column B.\n\u2022 Results table shows success/failure for each recipient.` },
   { icon: "\u{1F4B0}", title: "Store Prices", content: `Set your selling prices for each data package.\n\n\u2022 Cost from Agent = what your agent charges you\n\u2022 Your Selling Price = what customers pay you\n\u2022 Profit = Your Selling Price - Cost from Agent\n\nUse markup to increase all prices by a percentage.` },
   { icon: "\u{1F4E6}", title: "Orders", content: `View all customer orders.\n\n\u2022 Track order status (pending, completed, failed)\n\u2022 See customer details and amounts\n\u2022 Monitor your sales history` },
-  { icon: "\u{1F4B8}", title: "Withdraw", content: `Cash out your wallet balance to your MoMo account.\n\n\u2022 Minimum withdrawal: GHC 10.00\n\u2022 Only one pending withdrawal at a time\n\u2022 Processed within 24 hours` },
+  { icon: "\u{1F4B8}", title: "Withdraw", content: `Cash out your wallet balance to your MoMo account.\n\n\u2022 Minimum withdrawal: GHC 20.00\n\u2022 Only one pending withdrawal at a time\n\u2022 Processed within 24 hours` },
   { icon: "\u{1F3A8}", title: "Flyer Generator", content: `Create promotional flyers for your store.\n\n\u2022 Customize colors and design\n\u2022 Add your store name and contact\n\u2022 Download or share to WhatsApp` },
   { icon: "\u{1F3A8}", title: "Appearance", content: `Customize your store appearance.\n\n\u2022 Change primary color\n\u2022 Update store banner\n\u2022 Modify theme settings` },
   { icon: "\u2699\uFE0F", title: "Settings", content: `Manage your store information.\n\n\u2022 Store Name\n\u2022 WhatsApp Number\n\u2022 Support Number` },
@@ -1584,8 +1584,8 @@ const handleSaveStore = async () => {
     const amount = parseFloat(withdrawAmount);
     
     // Validate minimum withdrawal
-    if (amount < 15) {
-      toast({ title: "Error", description: "Minimum withdrawal is GHC 15.00", variant: "destructive" });
+    if (amount < 20) {
+      toast({ title: "Error", description: "Minimum withdrawal is GHC 20.00", variant: "destructive" });
       return;
     }
     
@@ -3555,7 +3555,7 @@ handleMobileNumberChange(digits);
                   </p>
                 </div>
 
-                <p className="text-xs text-muted-foreground text-center">Minimum: GHC 15.00 | Processed Instantly</p>
+                <p className="text-xs text-muted-foreground text-center">Minimum: GHC 20.00 | Processed Instantly</p>
               </div>
             )}
           </CardContent>
