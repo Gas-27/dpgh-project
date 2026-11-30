@@ -42,7 +42,19 @@ export interface ProfitReport {
     cost: number;
     profit: number;
     missing_cost: number;
+    awaiting_delivery?: number;
+    refund_paystack_fees?: number;
   };
+  withdrawals?: {
+    withdrawals: number;
+    amount_withdrawn: number;
+    amount_sent: number;
+    revenue: number;
+    cost: number;
+    profit: number;
+    transfer_fee_each: number;
+    loss_making_withdrawals: number;
+  } | null;
   free_data: {
     orders: number;
     gb: number;
@@ -127,6 +139,7 @@ export interface ProfitReport {
     boost_orders: number;
     subscriptions: number;
     total_orders: number;
+    paystack_fees_lost?: number;
   };
   data_daily: { day: string; orders: number; revenue: number; cost: number }[];
   data_packages_missing_cost: {

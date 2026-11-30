@@ -45,6 +45,7 @@ interface Row {
   label: string;
   value: string;
   tone?: string;
+  note?: string;
 }
 
 function ServiceCard({ title, count, rows, profit, children }: {
@@ -67,7 +68,10 @@ function ServiceCard({ title, count, rows, profit, children }: {
       <CardContent className="space-y-1.5 text-sm">
         {rows.map((row) => (
           <div key={row.label} className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground">{row.label}</span>
+            <span className="text-muted-foreground">
+              {row.label}
+              {row.note && <span className="block text-xs">{row.note}</span>}
+            </span>
             <span className={`font-medium ${row.tone ?? ""}`}>{row.value}</span>
           </div>
         ))}
@@ -209,6 +213,8 @@ export default function AdminProfitOverview() {
                 <p className="mt-1 text-xs text-muted-foreground">{formatRange(data.from, data.to)}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Refunded orders are excluded: {formatCount(data.refunds?.total_orders)} refunded in this period.
+                  {num(data.refunds?.paystack_fees_lost) > 0 &&
+                    ` · ${formatMoney(data.refunds?.paystack_fees_lost)} Paystack fees lost`}
                 </p>
               </div>
               <Button
@@ -301,6 +307,18 @@ export default function AdminProfitOverview() {
                 { label: "Revenue (kept)", value: formatMoney(data.data.revenue) },
                 { label: "Reseller commission", value: formatMoney(data.data.reseller_commission) },
                 { label: "Paystack fees", value: formatMoney(data.data.paystack_fees) },
+                ...(data.data.refund_paystack_fees != null
+                  ? [{ label: "Paystack fees lost on refunds", value: formatMoney(data.data.refund_paystack_fees) }]
+                  : []),
+                ...(data.data.awaiting_delivery != null
+                  ? [
+                      {
+                        label: "Awaiting delivery",
+                        value: `${formatCount(data.data.awaiting_delivery)} orders`,
+                        note: "counted until refunded/cancelled",
+                      },
+                    ]
+                  : []),
                 { label: "Cost", value: formatMoney(data.data.cost) },
               ]}
             />
@@ -326,6 +344,29 @@ export default function AdminProfitOverview() {
                     </div>
                   ))}
                 </div>
+              )}
+            </ServiceCard>
+
+            <ServiceCard
+              title="Withdrawals"
+              count={`${formatCount(data.withdrawals?.withdrawals)} withdrawals`}
+              profit={num(data.withdrawals?.profit)}
+              rows={[
+                { label: "Amount withdrawn", value: formatMoney(data.withdrawals?.amount_withdrawn) },
+                { label: "Amount sent", value: formatMoney(data.withdrawals?.amount_sent) },
+                { label: "Fees charged", value: formatMoney(data.withdrawals?.revenue) },
+                {
+                  label: "Paystack transfer fees",
+                  value: formatMoney(data.withdrawals?.cost),
+                  note: `${formatMoney(data.withdrawals?.transfer_fee_each)} each`,
+                },
+              ]}
+            >
+              {num(data.withdrawals?.loss_making_withdrawals) > 0 && (
+                <p className="pt-1 text-xs text-amber-600 dark:text-amber-400">
+                  {formatCount(data.withdrawals?.loss_making_withdrawals)} withdrawals were below GH₵20, so the fee was
+                  less than Paystack&apos;s GH₵1.
+                </p>
               )}
             </ServiceCard>
 
