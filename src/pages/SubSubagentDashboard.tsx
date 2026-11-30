@@ -16,6 +16,9 @@ import { verifyHubtelMsisdn } from "@/services/hubtelService";
 import { useAuth } from "@/hooks/useAuth";
 import { OrderStatusBadge } from "@/components/OrderStatusBadge";
 import { RefundStatusCell } from "@/components/RefundStatusCell";
+import { StoreRefundInfoBox } from "@/components/StoreRefundInfoBox";
+import { StoreRefundOrderDetails } from "@/components/StoreRefundOrderDetails";
+import { StoreSocialBoostRefunds } from "@/components/StoreSocialBoostRefunds";
 import { useStorefrontRefunds } from "@/hooks/useStorefrontRefunds";
 import { Navigate, Link, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -3322,6 +3325,7 @@ handleMobileNumberChange(digits);
 
           {/* =================== REFUNDS TAB =================== */}
           <TabsContent value="refunds" className="mt-0 space-y-6">
+            <StoreRefundInfoBox />
             <Card className="border-orange-500/30 bg-orange-500/5">
               <CardContent className="p-4">
                 <p className="text-sm text-orange-400">
@@ -3369,6 +3373,7 @@ handleMobileNumberChange(digits);
                             <TableHead>Amount</TableHead>
                             <TableHead>Status</TableHead>
                             <TableHead>Customer Refund</TableHead>
+                            <TableHead>Details</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -3395,6 +3400,9 @@ handleMobileNumberChange(digits);
                                   </Button>
                                 ) : <span className="text-xs text-green-400">Refund submitted</span>}
                               </TableCell>
+                              <TableCell>
+                                <StoreRefundOrderDetails order={order} ownStoreOrder />
+                              </TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
@@ -3404,6 +3412,7 @@ handleMobileNumberChange(digits);
                 </>
               );
             })()}
+            <StoreSocialBoostRefunds storeId={subagentStore?.id} />
           </TabsContent>
 
           {/* ─────────── AFA REGISTRATION PRICING ─────────── */}

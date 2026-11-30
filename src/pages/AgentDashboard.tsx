@@ -26,6 +26,9 @@ import { getOrderSource, ORDER_SOURCE_LABELS, type OrderSourceFilterKey } from "
 import { SourceInfoDialog, type SourceInfo } from "@/components/SourceInfoDialog";
 import PackageStatusIndicator from "@/components/PackageStatusIndicator";
 import { RefundStatusCell } from "@/components/RefundStatusCell";
+import { StoreRefundInfoBox } from "@/components/StoreRefundInfoBox";
+import { StoreRefundOrderDetails } from "@/components/StoreRefundOrderDetails";
+import { StoreSocialBoostRefunds } from "@/components/StoreSocialBoostRefunds";
 import { useStorefrontRefunds } from "@/hooks/useStorefrontRefunds";
 import { Navigate, Link, useNavigate } from "react-router-dom";
 import { DOMAINS } from "@/config/domains";
@@ -3055,6 +3058,7 @@ return (
 
           {/* ============================= REFUNDS ============================= */}
           <TabsContent value="refunds" className="space-y-6 mt-0">
+            <StoreRefundInfoBox />
             <Card className="border-blue-500/30 bg-blue-500/5">
               <CardContent className="p-4 space-y-3">
                 <p className="text-sm font-semibold text-blue-400">How Refunds Work</p>
@@ -3176,6 +3180,8 @@ return (
                             <TableHead>Subagent</TableHead>
                             <TableHead>Sub-Subagent</TableHead>
                             <TableHead>Status</TableHead>
+                            <TableHead>Refund</TableHead>
+                            <TableHead>Details</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -3287,6 +3293,9 @@ return (
                                   <span className="text-muted-foreground text-xs">Store-owner flow</span>
                                 )}
                               </TableCell>
+                              <TableCell>
+                                <StoreRefundOrderDetails order={order} ownStoreOrder={!isSubagentOrder && !isSubSubagentOrder} />
+                              </TableCell>
                             </TableRow>
                             );
                           })}
@@ -3297,6 +3306,7 @@ return (
                 </>
               );
             })()}
+            <StoreSocialBoostRefunds storeId={store?.id} />
           </TabsContent>
 
           {/* ============================= STORE PRICES ============================= */}

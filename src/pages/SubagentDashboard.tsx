@@ -19,6 +19,9 @@ import { OrderStatusBadge } from "@/components/OrderStatusBadge";
 import { SourceInfoDialog, type SourceInfo } from "@/components/SourceInfoDialog";
 import PackageStatusIndicator from "@/components/PackageStatusIndicator";
 import { RefundStatusCell } from "@/components/RefundStatusCell";
+import { StoreRefundInfoBox } from "@/components/StoreRefundInfoBox";
+import { StoreRefundOrderDetails } from "@/components/StoreRefundOrderDetails";
+import { StoreSocialBoostRefunds } from "@/components/StoreSocialBoostRefunds";
 import { useStorefrontRefunds } from "@/hooks/useStorefrontRefunds";
 import { Navigate, Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -3116,6 +3119,7 @@ onClick={handleBuyContinue}
 
           {/* REFUNDS TAB */}
           <TabsContent value="refunds" className="mt-0 space-y-6">
+            <StoreRefundInfoBox />
             <Card className="border-blue-500/30 bg-blue-500/5">
               <CardContent className="p-4 space-y-1">
                 <p className="text-sm text-blue-400">
@@ -3200,6 +3204,8 @@ onClick={handleBuyContinue}
                             <TableHead>Amount</TableHead>
                             <TableHead>Source</TableHead>
                             <TableHead>Status</TableHead>
+                            <TableHead>Refund</TableHead>
+                            <TableHead>Details</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -3262,6 +3268,9 @@ onClick={handleBuyContinue}
                                     </Button>
                                   ) : !isSubSub ? <span className="text-xs text-green-400">Refund submitted</span> : <span className="text-xs text-muted-foreground">Forward to sub-subagent</span>}
                                 </TableCell>
+                                <TableCell>
+                                  <StoreRefundOrderDetails order={order} ownStoreOrder={!isSubSub} />
+                                </TableCell>
                               </TableRow>
                             );
                           })}
@@ -3272,6 +3281,7 @@ onClick={handleBuyContinue}
                 </>
               );
             })()}
+            <StoreSocialBoostRefunds storeId={subagentStore?.id} />
           </TabsContent>
 
           {/* WITHDRAW TAB */}
