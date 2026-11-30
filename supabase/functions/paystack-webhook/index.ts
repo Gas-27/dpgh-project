@@ -404,6 +404,23 @@ Deno.serve(async (req) => {
     // =====================================
     // PUBLIC SMS PAYMENT HANDLER
     // =====================================
+    if (paymentType === "sms_number_pack") {
+      const { error: packError } = await supabaseClient.rpc("generate_sms_numbers_for_payment", {
+        p_count: Number(metadata?.generate_count || 0),
+        p_network: String(metadata?.generate_network || "mixed"),
+        p_reference: reference,
+      });
+      if (packError) {
+        console.error("[NUMBER PACK] Generation failed:", packError);
+        return new Response(JSON.stringify({ error: "Could not generate numbers" }), { status: 500, headers: corsHeaders });
+      }
+      await supabaseClient
+        .from("generated_sms_numbers")
+        .update({ sales_channel: metadata?.sales_channel === "storefront" ? "storefront" : "packages" })
+        .eq("owner_type", `payment:${reference}`);
+      return new Response(JSON.stringify({ success: true, reference }), { status: 200, headers: corsHeaders });
+    }
+
     if (paymentType === "sms_campaign") {
       const recipients = Array.isArray(metadata?.recipients) ? metadata.recipients : [];
       const senderId = String(metadata?.sender_id || "").trim();

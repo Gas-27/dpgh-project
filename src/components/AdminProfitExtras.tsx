@@ -36,6 +36,14 @@ interface ExtrasReport {
   promo_codes: { count: number; gb: number; claimed: number; revenue: number; by_network: { network: string | null; count: number; gb: number }[] };
   sms: { channels: SmsChannel[]; cost_per_page: number };
   sms_prices: Record<string, number>;
+  number_generation?: {
+    channels: { channel: string; packs: number; numbers: number; revenue: number; paystack_fees: number; profit: number }[];
+    revenue: number;
+    paystack_fees: number;
+    packs: number;
+    numbers: number;
+    profit: number;
+  };
   api_services: { service: string; orders: number; sales: number; profit: number }[];
   total_profit: number;
   paystack_fee_percent: number;
@@ -124,6 +132,7 @@ export default function AdminProfitExtras({ period, from, to }: { period: Profit
     );
   }
 
+  const numberGen = data.number_generation ?? { channels: [], revenue: 0, paystack_fees: 0, packs: 0, numbers: 0, profit: 0 };
   const prices = data.sms_prices ?? {};
   const providerPage = num(data.sms.cost_per_page);
   const smsTotal = data.sms.channels.reduce((sum, row) => sum + num(row.profit), 0);
@@ -172,6 +181,32 @@ export default function AdminProfitExtras({ period, from, to }: { period: Profit
           )}
         </MoneyCard>
       </div>
+
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">Ad number packs</CardTitle>
+          <p className={`text-2xl font-bold ${profitTone(numberGen.profit)}`}>{formatMoney(numberGen.profit)}</p>
+          <p className="text-xs text-muted-foreground">
+            Revenue from generated-number packs (GH₵ 1.50 / 3.00 / 6.00 for 250 / 500 / 1,000 numbers). Numbers cost nothing to make, so profit is revenue minus the Paystack fee on public Paystack sales. Wallet purchases in dashboards carry no Paystack fee. Already included in Total profit above.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          <Row label={`Revenue (${formatCount(numberGen.packs)} packs, ${formatCount(numberGen.numbers)} numbers)`} value={formatMoney(numberGen.revenue)} />
+          <Row label="Paystack fees" value={formatMoney(numberGen.paystack_fees)} />
+          {numberGen.channels.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No number packs sold in this period.</p>
+          ) : (
+            <div className="space-y-2 border-t border-border pt-2">
+              {numberGen.channels.map((row) => (
+                <div key={row.channel} className="space-y-1">
+                  <Row label={`${CHANNEL_LABELS[row.channel] ?? row.channel} (${formatCount(row.packs)} packs, ${formatCount(row.numbers)} numbers)`} value={formatMoney(row.profit)} tone={profitTone(row.profit)} />
+                  <p className="text-xs text-muted-foreground">Paid {formatMoney(row.revenue)} - Paystack fee {formatMoney(row.paystack_fees)}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>

@@ -21,6 +21,7 @@ import { Check, ChevronDown, Clock, KeyRound, Loader2, Send, Sparkles, Upload, U
 import { Switch } from "@/components/ui/switch";
 import OrderContactPicker from "@/components/OrderContactPicker";
 import SmsNumberGenerator from "@/components/SmsNumberGenerator";
+import PublicNumberPackBuyer from "@/components/PublicNumberPackBuyer";
 import BulkSmsHowToVideo from "@/components/BulkSmsHowToVideo";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
 
@@ -55,11 +56,6 @@ const callSmsService = async (body: Record<string, unknown>, accessToken: string
 
 const PAGE_SIZE = 160;
 const MAX_BATCH_PAUSE_SECONDS = 9;
-const GENERATED_PACKAGES = [
-  { count: 250, price: 3 },
-  { count: 500, price: 6 },
-  { count: 1000, price: 12 },
-] as const;
 
 /**
  * Smart Ghana phone number normalizer.
@@ -187,8 +183,6 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
   const [generationType, setGenerationType] = useState("promotion");
   const [aiBrief, setAiBrief] = useState("");
   const [generating, setGenerating] = useState(false);
-  const [publicGenCount, setPublicGenCount] = useState(0);
-  const [publicGenNetwork, setPublicGenNetwork] = useState<"mixed" | "mtn" | "telecel">("mixed");
 
   const existingSenderIds = useMemo(() => senders.map((row) => row.sender_id.replace(/\s+/g, " ").toUpperCase()), [senders]);
   const senderChecks = useMemo(() => senderIdRules(custom, existingSenderIds), [custom, existingSenderIds]);
@@ -198,10 +192,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
   const pages = useMemo(() => Math.max(1, Math.ceil(messageUnits / PAGE_SIZE)), [messageUnits]);
   const charsOnPage = messageUnits % PAGE_SIZE === 0 && messageUnits > 0 ? PAGE_SIZE : messageUnits % PAGE_SIZE;
   const remaining = PAGE_SIZE - charsOnPage;
-  const generatedPackage = GENERATED_PACKAGES.find((item) => item.count === publicGenCount) ?? null;
-  const generatedCost = publicMode && generatedPackage ? generatedPackage.price : 0;
-  const generatedRecipients = publicMode && generatedPackage ? generatedPackage.count : 0;
-  const totalCost = contactPrice * (numbers.length + generatedRecipients) + pagePrice * pages + generatedCost;
+  const totalCost = contactPrice * numbers.length + pagePrice * pages;
   const ussdMessage = SHOW_USSD && ussdAccessCode ? `USSD: *365*778#\nAccess Code: ${ussdAccessCode}` : "";
   const addUssdToMessage = () => {
     if (!ussdMessage) {
@@ -488,7 +479,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
     : withUssdDetails;
     if (publicMode) {
       const email = `sms-${numbers[0]}@dataplug.store`;
-      const { data: payment, error: paymentError } = await supabase.functions.invoke("initialize-payment", { body: { phone: numbers[0], amount: totalCost, callback_url: `${window.location.origin}${window.location.pathname}?payment=verifying&sms_payment=success`, metadata: { type: "sms_campaign", recipients: numbers, sender_id: senderId, message: outgoingMessage, owner_type: "customer", owner_id: null, generate_count: generatedRecipients, generate_network: publicGenNetwork, sales_channel: providedStoreUrl ? "storefront" : "packages" } } });
+      const { data: payment, error: paymentError } = await supabase.functions.invoke("initialize-payment", { body: { phone: numbers[0], amount: totalCost, callback_url: `${window.location.origin}${window.location.pathname}?payment=verifying&sms_payment=success`, metadata: { type: "sms_campaign", recipients: numbers, sender_id: senderId, message: outgoingMessage, owner_type: "customer", owner_id: null, sales_channel: providedStoreUrl ? "storefront" : "packages" } } });
       setLoading(false);
       let paymentDetails = payment?.error || paymentError?.message || "Could not start Paystack payment.";
       if (paymentError?.context) { try { const body = await paymentError.context.clone().json(); paymentDetails = body?.error || paymentDetails; } catch { /* keep the generic message */ } }
@@ -720,30 +711,13 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
       return Array.from(new Set([...existing, ...generated])).join(",");
     })}
   />}
-  {publicMode && <div className="space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-3">
-    <p className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />Generate fresh numbers for your ad</p>
-    <p className="text-xs text-muted-foreground text-pretty">We generate brand-new 10-digit Ghana MTN and Telecel numbers and add them to your campaign. The generation fee is added to your total at checkout, and the numbers are created after payment.</p>
-    <div className="grid gap-3 sm:grid-cols-2">
-      <div className="space-y-1">
-        <Label htmlFor="public-gen-package">Package</Label>
-        <select id="public-gen-package" value={publicGenCount} onChange={(event) => setPublicGenCount(Number(event.target.value))} className="w-full rounded-md border bg-background px-2 py-2 text-sm">
-          <option value={0}>No generated numbers</option>
-          {GENERATED_PACKAGES.map((item) => <option key={item.count} value={item.count}>{item.count} numbers - GHS {item.price.toFixed(2)}</option>)}
-        </select>
-      </div>
-      <div className="space-y-1">
-        <Label htmlFor="public-gen-network">Network</Label>
-        <select id="public-gen-network" value={publicGenNetwork} onChange={(event) => setPublicGenNetwork(event.target.value as "mixed" | "mtn" | "telecel")} disabled={!publicGenCount} className="w-full rounded-md border bg-background px-2 py-2 text-sm">
-          <option value="mixed">MTN + Telecel</option>
-          <option value="mtn">MTN only</option>
-          <option value="telecel">Telecel only</option>
-        </select>
-      </div>
-    </div>
-    {publicGenCount > 0 && <p className="rounded-md border border-primary/30 bg-background/60 p-2 text-xs font-medium text-foreground text-pretty">
-      {publicGenCount} generated numbers (GHS {generatedCost.toFixed(2)}) will be added to your total. Please also add your own number to the recipients list below so you receive the SMS as well and can confirm it was sent.
-    </p>}
-  </div>}
+  {publicMode && <PublicNumberPackBuyer
+    salesChannel={providedStoreUrl ? "storefront" : "packages"}
+    onUse={(generated) => setRecipients((current) => {
+      const existing = current.split(/[\s,;]+/).map((item) => item.trim()).filter(Boolean);
+      return Array.from(new Set([...existing, ...generated])).join(",");
+    })}
+  />}
   <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label>Recipients ({numbers.length})</Label>
