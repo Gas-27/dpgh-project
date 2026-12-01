@@ -446,7 +446,7 @@ const UserDashboard = () => {
   // Orders guardrail: keep columns explicit and bound every read; never use select('*') or an unbounded full-table query here.
   const { data: ordersData, error: ordersError, count: ordersCount } = await supabase
   .from("orders")
-  .select("id, customer_id, user_id, customer_number, package_id, network, size_gb, size_gb_text, amount, selling_price, status, order_status, fulfillment_status, payment_method, source, provider_reference, provider_order_id, created_at, updated_at", { count: "exact" })
+  .select("id, customer_id, user_id, customer_number, package_id, network, size_gb, size_gb_text, amount, selling_price, status, order_status, fulfillment_status, payment_method, source, provider_reference, provider_order_id, created_at, updated_at", { count: "estimated" })
   .or(`customer_id.eq.${effectiveUserId},user_id.eq.${effectiveUserId}`)
   .order("created_at", { ascending: false })
   .limit(1000);

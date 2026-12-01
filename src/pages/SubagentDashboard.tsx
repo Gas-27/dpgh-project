@@ -592,7 +592,7 @@ const SubagentDashboard = () => {
           subSubagentsResult,
           recipientsResult
         ] = await Promise.all([
-          supabase.from("orders").select("*", { count: "exact" }).eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
+          supabase.from("orders").select("*").eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
           supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", store.id).eq("requester_type", "subagent").order("created_at", { ascending: false }),
           supabase.from("data_packages").select("*, view_count").order("size_gb"),
           supabase.from("subagent_package_prices").select("package_id, base_price").eq("agent_store_id", store.agent_store_id).is("subagent_store_id", null).order("created_at", { ascending: false }),
@@ -777,7 +777,7 @@ const SubagentDashboard = () => {
           subSubagentsResult,
           recipientsResult
         ] = await Promise.all([
-          supabase.from("orders").select("*", { count: "exact" }).eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
+          supabase.from("orders").select("*").eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
           supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", store.id).eq("requester_type", "subagent").order("created_at", { ascending: false }),
           supabase.from("data_packages").select("*, view_count").order("size_gb"),
           supabase.from("subagent_package_prices").select("package_id, base_price").eq("agent_store_id", store.agent_store_id).is("subagent_store_id", null).order("created_at", { ascending: false }),
@@ -2008,8 +2008,8 @@ const handleSaveStore = async () => {
     // New MTN beneficiary check — only for mtn and mtn_express packages
     const isMTNPackage = buyingPkg.network === "mtn" || buyingPkg.network === "mtn_express";
     if (isMTNPackage && !acknowledgedNewNumber.current) {
-      const { count } = await supabase.from("orders").select("id", { count: "exact", head: true }).eq("customer_number", buyCustomerNumber.trim());
-      if ((count ?? 0) === 0 && !(await isNumberSubmittedForApproval(buyCustomerNumber))) {
+      const { data: existingNumberOrders } = await supabase.from("orders").select("id").eq("customer_number", buyCustomerNumber.trim()).limit(1);
+      if ((existingNumberOrders?.length ?? 0) === 0 && !(await isNumberSubmittedForApproval(buyCustomerNumber))) {
         setShowNewNumberWarning(true);
         return;
       }

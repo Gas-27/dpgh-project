@@ -1003,9 +1003,9 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
         // Fetch normal agent store orders with subagent info
         supabase.from("orders").select("*, subagent_stores(store_name), sub_subagent_stores(store_name)").eq("agent_store_id", sd.id).order("created_at", { ascending: false }).range(0, 999),
         // Fetch API orders made by this api_user (orders where source=api and user_id is the api_user's identity)
-        apiUserData ? supabase.from("orders").select("*", { count: "exact" }).eq("source", "api").or(`user_id.eq.${apiUserData.identity_id},user_id.eq.${apiUserData.id},customer_id.eq.${effectiveUserId}`).order("created_at", { ascending: false }).range(0, 999) : Promise.resolve({ data: [], count: 0, error: null }),
+        apiUserData ? supabase.from("orders").select("*").eq("source", "api").or(`user_id.eq.${apiUserData.identity_id},user_id.eq.${apiUserData.id},customer_id.eq.${effectiveUserId}`).order("created_at", { ascending: false }).range(0, 999) : Promise.resolve({ data: [], count: 0, error: null }),
         // Fetch personal purchases made from the Packages/UserDashboard page (customer_id = auth user, no agent_store_id)
-        supabase.from("orders").select("*", { count: "exact" }).eq("customer_id", effectiveUserId).is("agent_store_id", null).order("created_at", { ascending: false }).range(0, 999),
+        supabase.from("orders").select("*").eq("customer_id", effectiveUserId).is("agent_store_id", null).order("created_at", { ascending: false }).range(0, 999),
         supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", sd.id).order("created_at", { ascending: false }),
         supabase.from("subagent_stores").select(SUBAGENT_PUBLIC_COLUMNS).eq("agent_store_id", sd.id).order("created_at", { ascending: false }),
         supabase.from("agent_custom_base_prices").select("package_id, custom_base_price").eq("agent_store_id", sd.id),
@@ -1140,7 +1140,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     if (subagentIds.length > 0) {
       const { count } = await supabase
         .from("orders")
-        .select("id", { count: "exact", head: true })
+        .select("id", { count: "estimated", head: true })
         .in("subagent_store_id", subagentIds);
       setSubagentOrdersCount(count || 0);
     } else {
@@ -2716,7 +2716,7 @@ return (
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <Card className="border-border"><CardContent className="p-6 text-center"><p className="text-muted-foreground text-sm">{dateFilter !== "all" ? "Orders (Filtered)" : "Total Orders"}</p><p className="font-display text-2xl font-bold mt-1 text-foreground">{totalOrders}</p></CardContent></Card>
+              <Card className="border-border"><CardContent className="p-6 text-center"><p className="text-muted-foreground text-sm">{dateFilter !== "all" ? "Orders (Filtered)" : "Total Orders"}</p><p className="font-display text-2xl font-bold mt-1 text-foreground">{dateFilter === "all" ? "~" : ""}{totalOrders}</p></CardContent></Card>
               <Card className="border-border"><CardContent className="p-6 text-center"><p className="text-muted-foreground text-sm">{dateFilter !== "all" ? "Revenue (Filtered)" : "Revenue"}</p><p className="font-display text-2xl font-bold mt-1 text-green-400">GHC {databaseFinancialTotals.totalRevenue.toFixed(2)}</p></CardContent></Card>
               <Card className="border-green-500/30 bg-green-500/5"><CardContent className="p-6 text-center"><p className="text-muted-foreground text-sm">Profit</p><p className="font-display text-2xl font-bold mt-1 text-green-400">GHC {(databaseFinancialTotals.totalProfit + (dateFilter === "all" ? Number(store?.subagent_commission_balance ?? 0) : 0)).toFixed(2)}</p><p className="text-xs text-muted-foreground mt-1">{dateFilter !== "all" ? "Store profit based on filter" : "All-time profit"}</p>{dateFilter === "all" && <div className="mt-2 space-y-0.5 text-xs text-muted-foreground"><p>Store profit: GHC {databaseFinancialTotals.totalProfit.toFixed(2)}</p><p>Subagent profit: GHC {Number(store?.subagent_commission_balance ?? 0).toFixed(2)}</p></div>}<details className="mt-2 text-left text-sm"><summary className="cursor-pointer font-semibold text-green-400">What is this?</summary><p className="mt-2 rounded-md border border-green-500/40 bg-green-500/10 p-3 text-muted-foreground">This is your profit from store sales added to your profit from subagent sales. Store profit is already part of your wallet balance, while subagent profit is withdrawn separately in the Wallet tab.</p></details></CardContent></Card>
   {apiKey && <Card className="border-cyan-500/30 bg-cyan-500/5"><CardContent className="p-6 text-center"><p className="text-sm text-muted-foreground">API Wallet</p><p className="font-display text-2xl font-bold text-cyan-400 mt-1">GHC {Number(wallet).toFixed(2)}</p></CardContent></Card>}
@@ -4767,7 +4767,7 @@ handleMobileNumberChange(digits);
               <Card className="border-border">
                 <CardContent className="pt-6">
                   <p className="text-sm text-muted-foreground mb-2">Total Orders from Subagents</p>
-                  <p className="text-3xl font-bold text-blue-400">{subagentOrdersCount}</p>
+                  <p className="text-3xl font-bold text-blue-400">~{subagentOrdersCount}</p>
                 </CardContent>
               </Card>
             </div>

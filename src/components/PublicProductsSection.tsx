@@ -156,7 +156,7 @@ export default function PublicProductsSection({
           setLoading(false);
           return;
         }
-        const result = await queryProducts(supabase.from("store_products").select(fields, { count: "exact" }).eq("store_id", storeId).eq("status", "active").eq("available", true).order("admin_boost", { ascending: false }).order(...(sortOrder === "newest" ? ["created_at", { ascending: false }] : ["price", { ascending: sortOrder === "price_asc" }]) as [string, { ascending: boolean }]).range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1));
+        const result = await queryProducts(supabase.from("store_products").select(fields, { count: "estimated" }).eq("store_id", storeId).eq("status", "active").eq("available", true).order("admin_boost", { ascending: false }).order(...(sortOrder === "newest" ? ["created_at", { ascending: false }] : ["price", { ascending: sortOrder === "price_asc" }]) as [string, { ascending: boolean }]).range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1));
         if (!cancelled) {
           const countedStoreProducts = await recordMarketplaceViews((result.data ?? []) as PublicProduct[]);
           setStoreProducts(await addSellerContacts(countedStoreProducts));

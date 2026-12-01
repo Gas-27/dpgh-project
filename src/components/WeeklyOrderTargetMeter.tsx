@@ -33,7 +33,7 @@ export default function WeeklyOrderTargetMeter({ storeId, storeType }: { storeId
     const [{ data: settings }, { data: approvedRequest }, { count }] = await Promise.all([
       supabase.from("weekly_order_target_settings").select("weekly_order_target").eq("id", true).maybeSingle(),
       supabase.from("price_reduction_requests").select("week_start, personalized_target_orders").eq("requester_store_id", storeId).eq("requester_type", storeType).eq("status", "approved").not("personalized_target_orders", "is", null).order("reviewed_at", { ascending: false }).limit(1).maybeSingle(),
-      supabase.from("orders").select("id", { count: "exact", head: true }).eq(storeType === "agent" ? "agent_store_id" : storeType === "subagent" ? "subagent_store_id" : "sub_subagent_store_id", storeId).gte("created_at", start),
+      supabase.from("orders").select("id", { count: "estimated", head: true }).eq(storeType === "agent" ? "agent_store_id" : storeType === "subagent" ? "subagent_store_id" : "sub_subagent_store_id", storeId).gte("created_at", start),
     ]);
     const globalTarget = Math.max(1, Number(settings?.weekly_order_target ?? 2000));
     const requestWeek = approvedRequest?.week_start ? new Date(`${approvedRequest.week_start}T00:00:00.000Z`) : null;

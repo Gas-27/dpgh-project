@@ -1386,7 +1386,7 @@ const AdminDashboard = () => {
           supabase.from("profiles").select("id", { count: "estimated", head: true }),
           supabase.from("withdrawal_requests").select("id", { count: "estimated", head: true }),
           supabase.from("wallet_topups").select("id", { count: "estimated", head: true }),
-          supabase.from("complaints").select("id", { count: "exact", head: true }),
+          supabase.from("complaints").select("id", { count: "estimated", head: true }),
         ]);
 
         setTotalCounts({
@@ -1813,7 +1813,7 @@ const AdminDashboard = () => {
   const refreshFailedFulfillmentCount = async () => {
     const { count, error } = await supabase
       .from("orders")
-      .select("id", { count: "exact", head: true })
+      .select("id", { count: "estimated", head: true })
       .eq("fulfillment_status", "failed")
       .gte("created_at", new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString())
       .or("refunded_amount.is.null,refunded_amount.eq.0");
