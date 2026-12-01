@@ -1676,8 +1676,20 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
   show_ussd_on_storefront: storeForm.show_ussd_on_storefront,
   momo_number: storeForm.momo_number, momo_name: storeForm.momo_name, momo_network: storeForm.momo_network,
   }).eq("id", store.id);
-  if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
-  else { setStore({ ...store, ...storeForm, whatsapp_group: storeForm.whatsapp_group || null }); setEditingStore(false); toast({ title: "Store updated!" }); }
+  if (error) {
+    const isTakenName = error.code === "23505" || error.message.includes("idx_agent_stores_unique_name_ci");
+    toast({
+      title: isTakenName ? "Store name already taken" : "Could not update store",
+      description: isTakenName
+        ? "That store name is already in use. Please choose a different name."
+        : "Your store details could not be saved. Please try again.",
+      variant: "destructive",
+    });
+  } else {
+    setStore({ ...store, ...storeForm, whatsapp_group: storeForm.whatsapp_group || null });
+    setEditingStore(false);
+    toast({ title: "Store updated!" });
+  }
   setSavingStore(false);
   };
 
