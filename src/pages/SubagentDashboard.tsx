@@ -302,7 +302,6 @@ const SubagentDashboard = () => {
   const [loadingNotifications, setLoadingNotifications] = useState(false);
   const [themeColors, setThemeColors] = useState(DEFAULT_THEME);
   const [savingTheme, setSavingTheme] = useState(false);
-  const [showAgentPrice, setShowAgentPrice] = useState(false);
   const [showSubSubagentPrice, setShowSubSubagentPrice] = useState(false);
   const [storeHeadline, setStoreHeadline] = useState("");
   const [savingHeadline, setSavingHeadline] = useState(false);
@@ -656,7 +655,6 @@ const SubagentDashboard = () => {
   ...store,
   allow_sub_subagent_registration: store.allow_sub_subagent_registration || false
   });
-  setShowAgentPrice(Boolean(store.theme_config?.show_agent_price));
   setShowSubSubagentPrice(Boolean(store.theme_config?.show_subsubagent_price));
   setStoreForm(store);
         setLoadError(null);
@@ -842,7 +840,6 @@ const SubagentDashboard = () => {
         const store: any = await withStorePrivateDetail("subagent", storeData[0] as any);
         console.log("[v0] Loaded store:", store.store_name, "with id:", store.id);
   setSubagentStore(store);
-  setShowAgentPrice(Boolean(store.theme_config?.show_agent_price));
   setShowSubSubagentPrice(Boolean(store.theme_config?.show_subsubagent_price));
   setStoreForm(store);
   setLoadError(null);
@@ -1902,7 +1899,7 @@ const handleSaveStore = async () => {
     }
   };
 
-  const savePriceVisibility = async (key: "show_agent_price" | "show_subsubagent_price", value: boolean) => {
+  const savePriceVisibility = async (key: "show_subsubagent_price", value: boolean) => {
     if (!subagentStore?.id) return;
     const nextTheme = { ...(subagentStore.theme_config || DEFAULT_THEME), [key]: value };
     const { error } = await supabase.from("subagent_stores").update({ theme_config: nextTheme }).eq("id", subagentStore.id);
@@ -3969,13 +3966,6 @@ handleMobileNumberChange(digits);
               </Card>
             ) : (
               <>
-                <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
-                  <p className="mb-2 text-sm font-semibold">Storefront price visibility</p>
-                  <div className="flex flex-wrap gap-4">
-                    <label className="flex items-center gap-2 text-sm"><Switch checked={showAgentPrice} onCheckedChange={(value) => { setShowAgentPrice(value); void savePriceVisibility("show_agent_price", value); }} />Show Agent price</label>
-                    <label className="flex items-center gap-2 text-sm"><Switch checked={showSubSubagentPrice} onCheckedChange={(value) => { setShowSubSubagentPrice(value); void savePriceVisibility("show_subsubagent_price", value); }} />Show Subagent price</label>
-                  </div>
-                </div>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex gap-2 flex-wrap">
                     {[
@@ -4480,6 +4470,23 @@ handleMobileNumberChange(digits);
           {/* SUB-SUBAGENT PRICING */}
           {/* SUB-SUBAGENT PRICING */}
         <TabsContent value="sub-subagent-pricing" className="space-y-4 mt-0">
+            <div className="flex flex-col gap-3 rounded-lg border border-primary/20 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-semibold">Subagent price visibility</p>
+                <p className="text-sm text-muted-foreground">Let your subagents see the prices you set for them.</p>
+              </div>
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <Switch
+                  checked={showSubSubagentPrice}
+                  onCheckedChange={(value) => {
+                    setShowSubSubagentPrice(value);
+                    void savePriceVisibility("show_subsubagent_price", value);
+                  }}
+                  aria-label="Let your subagents see the prices you set for them"
+                />
+                Show subagent prices
+              </label>
+            </div>
             {packages.length === 0 ? (
               <Card className="border-border">
                 <CardContent className="py-12 text-center">
