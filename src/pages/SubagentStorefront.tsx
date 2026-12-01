@@ -9,6 +9,8 @@ import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
 import { DOMAINS } from "@/config/domains";
 import { findStoreByName, fetchAllStores } from "@/utils/storeUtils";
 import { SUBAGENT_STOREFRONT_COLUMNS } from "@/lib/storePrivateDetails";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
+import { isFinalOrder } from "@/lib/orderPolling";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -685,32 +687,30 @@ export function SubagentStorefront() {
     fetchStore();
   }, [urlStoreName]);
 
-  // Real-time store settings updates (theme, prices, etc.)
-  useEffect(() => {
+  // Store settings (theme, etc.): poll the store row every 60s instead of postgres_changes.
+  usePollingRefresh(["subagent-storefront-settings", store?.id], async () => {
     if (!store?.id) return;
-    
-    const storeChannel = supabase
-      .channel(`subagent-store-settings-${store.id}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "subagent_stores", filter: `id=eq.${store.id}` },
-        (payload) => {
-          const newData = payload.new as any;
-          setStore(prev => prev ? { 
-            ...prev, 
-            ...newData,
-            theme_config: { ...prev.theme_config, ...(newData.theme_config || {}) }
-          } : prev);
-        }
-      )
-      .subscribe();
-    
-    // Rebuild the FULL merged price map (admin default -> agent base price -> subagent's
-    // own sell price) on any change, instead of replacing it with only the subagent's own
-    // sell_price rows. Replacing it with just sell_price rows would drop the agent's base
-    // price fallback for every package the subagent hasn't overridden, making the storefront
-    // revert to the raw admin default price whenever a price row changes.
-    const refetchMergedPrices = async () => {
+    const { data } = await supabase
+      .from("subagent_stores")
+      .select(SUBAGENT_STOREFRONT_COLUMNS)
+      .eq("id", store.id)
+      .maybeSingle();
+    const newData = data as any;
+    if (!newData) return;
+    setStore(prev => prev ? {
+      ...prev,
+      ...newData,
+      theme_config: { ...prev.theme_config, ...(newData.theme_config || {}) }
+    } : prev);
+  }, { intervalMs: 60_000, enabled: !!store?.id });
+
+  // Prices: rebuild the FULL merged price map (admin default -> agent base price -> subagent's
+  // own sell price) every 30s, instead of replacing it with only the subagent's own
+  // sell_price rows. Replacing it with just sell_price rows would drop the agent's base
+  // price fallback for every package the subagent hasn't overridden.
+  usePollingRefresh(["subagent-storefront-prices", store?.id, store?.agent_store_id], async () => {
+    if (!store?.id) return;
+    {
       const [subagentOwnPriceRes, agentSubagentBasePriceRes] = await Promise.all([
         supabase.from("subagent_package_prices").select("package_id, sell_price").eq("subagent_store_id", store.id).order("created_at", { ascending: false }),
         supabase.from("subagent_package_prices").select("package_id, base_price").eq("agent_store_id", store.agent_store_id).is("subagent_store_id", null).order("created_at", { ascending: false }),
@@ -743,60 +743,35 @@ export function SubagentStorefront() {
           : getMashupDefaultStorePrice(cost);
       });
       setSubagentPrices(priceMap);
-    };
+    }
+  }, { intervalMs: 30_000, enabled: !!store?.id && packages.length > 0 });
 
-    const priceChannel = supabase
-      .channel(`subagent-prices-${store.id}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "subagent_package_prices", filter: `subagent_store_id=eq.${store.id}` },
-        refetchMergedPrices
-      )
-      .subscribe();
-
-    // Also listen for the agent updating their default (base) price for this subagent's
-    // store, so the storefront reflects the new base price live, not just on next full reload.
-    const agentPriceChannel = store.agent_store_id
-      ? supabase
-          .channel(`subagent-agent-base-prices-${store.id}`)
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "subagent_package_prices", filter: `agent_store_id=eq.${store.agent_store_id}` },
-            refetchMergedPrices
-          )
-          .subscribe()
-      : null;
-
-    return () => { 
-      supabase.removeChannel(storeChannel);
-      supabase.removeChannel(priceChannel);
-      if (agentPriceChannel) supabase.removeChannel(agentPriceChannel);
-    };
-  }, [store?.id, store?.agent_store_id, packages]);
-
-  // ── Real-time order status updates — filtered to this store only ──
-  useEffect(() => {
-    if (!store?.id) return;
-    const ordersChannel = supabase
-      .channel(`subagent-orders-storefront-${store.id}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "orders", filter: `subagent_store_id=eq.${store.id}` },
-        (payload) => {
-          const updatedOrder = payload.new as Order;
-          setOrders(prevOrders =>
-            prevOrders.map(order =>
-              order.id === updatedOrder.id
-                ? { ...order, ...updatedOrder }
-                : order
-            )
-          );
-        }
-      )
-      .subscribe();
-    
-    return () => { supabase.removeChannel(ordersChannel); };
-  }, [store?.id]);
+  // Order status for a searched order list: poll every 10s only while an order is still in progress.
+  const hasOpenOrders = searchPerformed && orders.some((order) => !isFinalOrder(order));
+  usePollingRefresh(["subagent-storefront-orders", store?.id, searchQuery], async () => {
+    const term = searchQuery.trim();
+    if (!term || !store?.id) return;
+    const [subagentRes, agentRes] = await Promise.all([
+      supabase.rpc("search_orders_public", { p_term: term, p_subagent_store_id: store.id }),
+      store.agent_store_id
+        ? supabase.rpc("search_orders_public", { p_term: term, p_agent_store_id: store.agent_store_id, p_direct_agent_only: true })
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+    const rows = [
+      ...(!subagentRes.error && subagentRes.data ? (subagentRes.data as any[]) : []),
+      ...(!agentRes.error && agentRes.data ? (agentRes.data as any[]) : []),
+    ];
+    if (rows.length === 0) return;
+    const latest = new Map(rows.map((row) => [row.id, row]));
+    setOrders(prevOrders =>
+      prevOrders.map(order => {
+        const fresh = latest.get(order.id);
+        return fresh
+          ? { ...order, status: fresh.status, order_status: fresh.order_status, fulfillment_status: fresh.fulfillment_status }
+          : order;
+      })
+    );
+  }, { intervalMs: 10_000, enabled: hasOpenOrders });
 
   // Notifications
   const fetchNotifications = useCallback(async () => {

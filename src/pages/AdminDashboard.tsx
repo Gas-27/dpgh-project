@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { startVisiblePolling } from "@/lib/visiblePolling";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { adminAdjustWallet, type AdminWalletOwnerType } from "@/lib/wallet";
 
 const WALLET_TABLE_OWNER: Record<string, AdminWalletOwnerType> = {
@@ -1361,39 +1362,33 @@ const AdminDashboard = () => {
     }
   }, []);
 
-  // Subscribe to real-time package changes — set up once on mount only
-  useEffect(() => {
-    const channel = supabase
-      .channel('admin_packages_realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'data_packages' }, (payload) => {
-        if (payload.eventType === 'UPDATE') {
-          setPackages(prev => prev.map(pkg => pkg.id === payload.new.id ? { ...pkg, ...payload.new } : pkg).sort((a, b) => a.size_gb - b.size_gb));
-        } else if (payload.eventType === 'INSERT') {
-          const inserted = payload.new as DataPackage;
-          if (isMashupNetwork(inserted.network) && !MASHUP_BUNDLE_IDS.includes(Number(inserted.bundle_id))) return;
-          setPackages(prev => [...prev, inserted].sort((a, b) => a.size_gb - b.size_gb));
-        } else if (payload.eventType === 'DELETE') {
-          setPackages(prev => prev.filter(pkg => pkg.id !== payload.old.id));
-        }
-      })
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, []);
+  // Package list refreshes by polling (30s, paused while the tab is hidden) instead of Realtime.
+  // Admin price edits live in editedPrices, so a refresh never overwrites what the admin is typing.
+  usePollingRefresh(["admin-packages"], async () => {
+    const { data } = await supabase
+      .from("data_packages")
+      .select("id, network, size_gb, size_gb_text, bundle_id, price, agent_price, api_price, active, inactive_note")
+      .order("size_gb")
+      .limit(500);
+    if (data) setPackages(filterAdminPackages(data as DataPackage[]));
+  }, { intervalMs: 30_000 });
 
-  // Lightweight background refresh - only fetch counts every 10 seconds
+  // Dashboard totals use estimated counts (planner statistics) so large tables are never scanned.
+  // Complaints is a small table, so it keeps an exact count.
   useEffect(() => {
     const refreshCountsOnly = async () => {
       try {
-        const [ordersCount, agentsCount, subagentsCount, subSubagentsCount, usersCount, withdrawalsCount, topupsCount] = await Promise.all([
-          supabase.from("orders").select("id", { count: "exact", head: true }),
-          supabase.from("agent_stores").select("id", { count: "exact", head: true }),
-          supabase.from("subagent_stores").select("id", { count: "exact", head: true }),
-          supabase.from("sub_subagent_stores").select("id", { count: "exact", head: true }),
-          supabase.from("profiles").select("id", { count: "exact", head: true }),
-          supabase.from("withdrawal_requests").select("id", { count: "exact", head: true }),
-          supabase.from("wallet_topups").select("id", { count: "exact", head: true }),
+        const [ordersCount, agentsCount, subagentsCount, subSubagentsCount, usersCount, withdrawalsCount, topupsCount, complaintsCount] = await Promise.all([
+          supabase.from("orders").select("id", { count: "estimated", head: true }),
+          supabase.from("agent_stores").select("id", { count: "estimated", head: true }),
+          supabase.from("subagent_stores").select("id", { count: "estimated", head: true }),
+          supabase.from("sub_subagent_stores").select("id", { count: "estimated", head: true }),
+          supabase.from("profiles").select("id", { count: "estimated", head: true }),
+          supabase.from("withdrawal_requests").select("id", { count: "estimated", head: true }),
+          supabase.from("wallet_topups").select("id", { count: "estimated", head: true }),
+          supabase.from("complaints").select("id", { count: "exact", head: true }),
         ]);
-        
+
         setTotalCounts({
           orders: ordersCount.count ?? 0,
           agents: agentsCount.count ?? 0,
@@ -1402,17 +1397,14 @@ const AdminDashboard = () => {
           users: usersCount.count ?? 0,
           withdrawals: withdrawalsCount.count ?? 0,
           topups: topupsCount.count ?? 0,
-          complaints: 0,
+          complaints: complaintsCount.count ?? 0,
         });
       } catch (error) {
         console.error("[v0] Error refreshing counts:", error);
       }
     };
 
-    // Initial count refresh
     refreshCountsOnly();
-    
-    // Refresh counts every 60 seconds (lightweight - counts only, no record data)
     return startVisiblePolling(refreshCountsOnly, 60000);
   }, []);
   
@@ -1446,47 +1438,6 @@ const AdminDashboard = () => {
     }
   }, [withdrawals]);
 
-  // Background auto-refresh every 1 second (silent, no page flicker)
-  // ONLY refreshes display data - does NOT touch form edits or editedPrices
-  useEffect(() => {
-    {
-      // Silently refresh ONLY display data in background
-      const refreshBackgroundData = async () => {
-        try {
-          // Fetch counts only (lightweight) - DO NOT touch form data
-          const [ordersCount, agentsCount, subagentsCount, usersCount, withdrawalsCount, topupsCount, complaintRes] = await Promise.all([
-            supabase.from("orders").select("id", { count: "exact", head: true }),
-            supabase.from("agent_stores").select("id", { count: "exact", head: true }),
-            supabase.from("subagent_stores").select("id", { count: "exact", head: true }),
-            supabase.from("profiles").select("id", { count: "exact", head: true }),
-            supabase.from("withdrawal_requests").select("id", { count: "exact", head: true }),
-            supabase.from("wallet_topups").select("id", { count: "exact", head: true }),
-            supabase.from("complaints").select("id", { count: "exact", head: true }),
-          ]);
-
-          // Update ONLY display counts - never touches editedPrices or any forms
-          if (ordersCount.count !== undefined) {
-            setTotalCounts((prev) => ({
-              ...prev,
-              orders: ordersCount.count ?? 0,
-              agents: agentsCount.count ?? 0,
-              subagents: subagentsCount.count ?? 0,
-              users: usersCount.count ?? 0,
-              withdrawals: withdrawalsCount.count ?? 0,
-              topups: topupsCount.count ?? 0,
-              complaints: complaintRes.count ?? 0,
-            }));
-          }
-        } catch (error) {
-          console.error("[v0] Background refresh error:", error);
-          // Fail silently - no error toast to avoid interrupting admin
-        }
-      };
-
-      return startVisiblePolling(refreshBackgroundData, 60000);
-    }
-  }, []);
-
   // Debounced server-side search for topups
   useEffect(() => {
     const debounceTimer = setTimeout(() => {
@@ -1503,60 +1454,76 @@ const AdminDashboard = () => {
   // (declared AFTER processRefunds) drains the queue and runs the actual refund.
   const pendingAutoRefundIds = useRef<Set<string>>(new Set());
 
-  // ======================== Real-time order status listener ========================
-  useEffect(() => {
-    const channel = supabase
-      .channel("order-updates")
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "orders" },
-        (payload) => {
-          // Update only the affected order in state — avoid full refreshData() which hammers the DB
-          const updated = payload.new as Order;
-          const prev = payload.old as Partial<Order>;
-          setOrders(prevOrders => prevOrders.map(o => o.id === updated.id ? { ...o, ...updated } : o));
+  // ======================== Order status polling ========================
+  // Polls only orders updated since the last poll (uses the updated_at index), merges them into
+  // state and queues an auto-refund when an order has newly failed and is not yet refunded.
+  const ordersRef = useRef<Order[]>([]);
+  ordersRef.current = orders;
+  const ordersWatermarkRef = useRef<string | null>(null);
+  const autoRefundQueuedRef = useRef<Set<string>>(new Set());
 
-          // Queue auto-refund when order_status transitions TO "failed" and the
-          // order has not already been refunded.  The actual processRefunds call
-          // happens in the effect below (declared after processRefunds).
-          const newStatus = ((updated as any).order_status || "").toLowerCase();
-          const oldStatus = ((prev as any).order_status || "").toLowerCase();
-          const alreadyRefunded =
-            updated.status === "refunded" ||
-            updated.fulfillment_status === "refunded" ||
-            Number((updated as any).refunded_amount) > 0;
+  usePollingRefresh(["admin-order-updates"], async () => {
+    const watermark = ordersWatermarkRef.current;
+    let query = supabase
+      .from("orders")
+      .select("id, customer_number, network, size_gb, amount, status, fulfillment_status, order_status, api_response, paystack_reference, created_at, agent_store_id, payment_method, subagent_store_id, customer_id, api_user, package_id, refunded_amount, sub_subagent_store_id, fulfillment_provider, provider_attempts, admin_seen, admin_seen_at, updated_at")
+      .order("updated_at", { ascending: false })
+      .limit(100);
+    if (watermark) query = query.gt("updated_at", watermark);
+    else query = query.limit(1);
+    const { data, error } = await query;
+    if (error || !data || data.length === 0) return;
 
-          if (newStatus === "failed" && oldStatus !== "failed" && !alreadyRefunded) {
-            pendingAutoRefundIds.current.add(updated.id);
-            // Trigger the draining effect by updating a state counter
-            setPendingAutoRefundTick(t => t + 1);
-          }
-        }
-      )
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, []);
+    const newest = (data[0] as any).updated_at as string | null;
+    if (newest) ordersWatermarkRef.current = newest;
+    // The first poll only establishes the watermark so existing failures are not re-queued.
+    if (!watermark) return;
 
-  // ======================== Withdrawal email listener + UI refresh ========================
-  useEffect(() => {
-    const channel = supabase
-      .channel("withdrawal-inserts")
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "withdrawal_requests" },
-        async (payload) => {
-          // Refresh withdrawal list if withdrawals tab is loaded
-          if (loadedTabs.has("withdrawals")) {
-            const updatedWithdrawals = await fetchWithdrawalsWithStores(1000);
-            setWithdrawals(updatedWithdrawals ?? []);
-          }
+    const known = new Map(ordersRef.current.map((o) => [o.id, o]));
+    const updatedById = new Map((data as any[]).map((o) => [o.id as string, o]));
+    setOrders((prevOrders) => prevOrders.map((o) => (updatedById.has(o.id) ? { ...o, ...updatedById.get(o.id) } : o)));
 
-          const newWithdrawal = payload.new as WithdrawalRequest;
-          const { data: agent } = await (supabase as any)
+    let queued = false;
+    for (const updated of data as any[]) {
+      const newStatus = (updated.order_status || "").toLowerCase();
+      const oldStatus = ((known.get(updated.id) as any)?.order_status || "").toLowerCase();
+      const alreadyRefunded =
+        updated.status === "refunded" ||
+        updated.fulfillment_status === "refunded" ||
+        Number(updated.refunded_amount) > 0;
+      if (newStatus === "failed" && oldStatus !== "failed" && !alreadyRefunded && !autoRefundQueuedRef.current.has(updated.id)) {
+        autoRefundQueuedRef.current.add(updated.id);
+        pendingAutoRefundIds.current.add(updated.id);
+        queued = true;
+      }
+    }
+    if (queued) setPendingAutoRefundTick((t) => t + 1);
+  }, { intervalMs: 30_000 });
+
+  // ======================== New withdrawal polling (email + UI refresh) ========================
+  const withdrawalsWatermarkRef = useRef<string | null>(null);
+  usePollingRefresh(["admin-withdrawal-inserts"], async () => {
+    const watermark = withdrawalsWatermarkRef.current;
+    let query = supabase.from("withdrawal_requests").select("*").order("created_at", { ascending: false }).limit(20);
+    if (watermark) query = query.gt("created_at", watermark);
+    else query = query.limit(1);
+    const { data, error } = await query;
+    if (error || !data || data.length === 0) return;
+    withdrawalsWatermarkRef.current = (data[0] as any).created_at as string;
+    if (!watermark) return;
+
+    if (loadedTabs.has("withdrawals")) {
+      const updatedWithdrawals = await fetchWithdrawalsWithStores(1000);
+      setWithdrawals(updatedWithdrawals ?? []);
+    }
+
+    for (const row of data as any[]) {
+      const newWithdrawal = row as WithdrawalRequest;
+      const { data: agent } = await (supabase as any)
             .rpc("get_agent_stores_private", { p_ids: [newWithdrawal.agent_store_id] })
             .maybeSingle();
-          if (!agent) return;
-          const currentBalance = Number(agent.wallet_balance);
+  if (!agent) continue;
+  const currentBalance = Number(agent.wallet_balance);
           const requestedAmount = Number(newWithdrawal.amount);
           const remainingBalance = currentBalance - requestedAmount;
           try {
@@ -1572,13 +1539,10 @@ const AdminDashboard = () => {
               },
             });
           } catch (err) {
-            console.error("Failed to send withdrawal email:", err);
-          }
-        }
-      )
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, []);
+  console.error("Failed to send withdrawal email:", err);
+  }
+  }
+  }, { intervalMs: 30_000 });
 
   // ======================== Price management ========================
   const handlePriceChange = (id: string, field: "price" | "agent_price" | "api_price", value: string) => {
@@ -3135,7 +3099,7 @@ const AdminDashboard = () => {
             <TabsTrigger value="sub_subagents" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Users className="h-3 w-3 md:h-4 md:w-4" /> Sub-Subagents ({subSubagents.filter((s) => !s.approved).length})</TabsTrigger>
             <TabsTrigger value="topup" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Wallet className="h-3 w-3 md:h-4 md:w-4" /> Topup</TabsTrigger>
             <TabsTrigger value="withdrawals" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1">
-              <DollarSign className="h-3 w-3 md:h-4 md:w-4" /> Withdrawals ({totalCounts.withdrawals})
+              <DollarSign className="h-3 w-3 md:h-4 md:w-4" /> Withdrawals (~{totalCounts.withdrawals})
             </TabsTrigger>
             <TabsTrigger value="users" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Users className="h-3 w-3 md:h-4 md:w-4" /> Users</TabsTrigger>
             <TabsTrigger value="customers" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Users className="h-3 w-3 md:h-4 md:w-4" /> Customers</TabsTrigger>
@@ -3552,7 +3516,7 @@ const AdminDashboard = () => {
                 return (
                   <>
                     <p className="text-sm text-muted-foreground">
-                      Showing {filteredOrders.length === 0 ? 0 : (orderPage - 1) * PAGE_SIZE + 1} - {Math.min(orderPage * PAGE_SIZE, filteredOrders.length)} of {orderFulfillmentStatusFilter !== "all" ? filteredOrders.length : totalCounts.orders} orders
+                      Showing {filteredOrders.length === 0 ? 0 : (orderPage - 1) * PAGE_SIZE + 1} - {Math.min(orderPage * PAGE_SIZE, filteredOrders.length)} of {orderFulfillmentStatusFilter !== "all" ? filteredOrders.length : `~${totalCounts.orders}`} orders
                       {fulfillmentResultsCapped && " (showing the newest 5,000 matching orders — narrow with date, search or network filters)"}
                     </p>
                     <Card className="border-border">
@@ -3940,7 +3904,7 @@ const AdminDashboard = () => {
                 ) : (
                   <>
                   <p className="text-sm text-muted-foreground">
-                    Showing {(agentPage - 1) * PAGE_SIZE + 1} - {Math.min(agentPage * PAGE_SIZE, filteredAgents.length)} of {totalCounts.agents} agents
+                    Showing {(agentPage - 1) * PAGE_SIZE + 1} - {Math.min(agentPage * PAGE_SIZE, filteredAgents.length)} of ~{totalCounts.agents} agents
                   </p>
                     {paginated.map((agent) => (
                       <Card key={agent.id} className="border-border">
@@ -4047,7 +4011,7 @@ const AdminDashboard = () => {
               ) : (
                   <>
                   <p className="text-sm text-muted-foreground">
-                    Showing {(subagentPage - 1) * PAGE_SIZE + 1} - {Math.min(subagentPage * PAGE_SIZE, filteredSubagents.length)} of {totalCounts.subagents} subagents
+                    Showing {(subagentPage - 1) * PAGE_SIZE + 1} - {Math.min(subagentPage * PAGE_SIZE, filteredSubagents.length)} of ~{totalCounts.subagents} subagents
                   </p>
                   {paginated.map((subagent) => (
                     <Card key={subagent.id} className={`border-border bg-card/50 ${subagent.suspended ? 'opacity-60' : ''}`}>
@@ -4471,7 +4435,7 @@ const AdminDashboard = () => {
                 return (
                   <>
                     <p className="text-sm text-muted-foreground">
-                      Showing {filteredWithdrawals.length === 0 ? 0 : (withdrawalPage - 1) * PAGE_SIZE + 1} - {Math.min(withdrawalPage * PAGE_SIZE, filteredWithdrawals.length)} of {totalCounts.withdrawals} withdrawals
+                      Showing {filteredWithdrawals.length === 0 ? 0 : (withdrawalPage - 1) * PAGE_SIZE + 1} - {Math.min(withdrawalPage * PAGE_SIZE, filteredWithdrawals.length)} of ~{totalCounts.withdrawals} withdrawals
                     </p>
                     <Card className="border-border">
                       <Table>
@@ -4621,7 +4585,7 @@ const AdminDashboard = () => {
                 return (
                   <>
                   <p className="text-sm text-muted-foreground">
-                      Showing {filteredUsers.length === 0 ? 0 : (userPage - 1) * PAGE_SIZE + 1} - {Math.min(userPage * PAGE_SIZE, filteredUsers.length)} of {totalCounts.users} users
+                      Showing {filteredUsers.length === 0 ? 0 : (userPage - 1) * PAGE_SIZE + 1} - {Math.min(userPage * PAGE_SIZE, filteredUsers.length)} of ~{totalCounts.users} users
                   </p>
                     <Card className="border-border">
                       <Table>

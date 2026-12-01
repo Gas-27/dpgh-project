@@ -6,6 +6,7 @@ import TabIntroDialog from "@/components/TabIntroDialog";
 import { useState, useEffect, useRef } from "react";
   import { supabase } from "@/integrations/supabase/client";
 import { useWalletSync } from "@/hooks/useWalletSync";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
   import { getWithdrawalPauseMessage } from "@/lib/withdrawalControls";
  import { debitOwnWallet, refundFailedOrder, transferToChild, creditUpline, newOrderId } from "@/lib/wallet";
@@ -467,80 +468,12 @@ const SubagentDashboard = () => {
   // Real-time sync: subagent_stores row (wallet_balance, last_withdrawal_at, approved, etc.)
   // The DB is the single source of truth. The frontend NEVER writes wallet_balance —
   // only the edge functions (create-payout-request, order processing) do.
-  useEffect(() => {
-    if (!subagentStore?.id) return;
-
-    // Mirror every UPDATE on this store row directly into local state
-    const storeChannel = supabase
-      .channel(`subagent-store-row-${subagentStore.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "subagent_stores",
-          filter: `id=eq.${subagentStore.id}`,
-        },
-        (payload: any) => {
-          if (payload.new) {
-            setSubagentStore((prev) => prev ? { ...prev, ...payload.new } : prev);
-          }
-        }
-      )
-      .subscribe();
-
-    // New orders or order status changes → re-fetch for accurate stats & wallet
-    const ordersChannel = supabase
-      .channel(`subagent-orders-${subagentStore.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "orders",
-          filter: `subagent_store_id=eq.${subagentStore.id}`,
-        },
-        () => { fetchData(); }
-      )
-      .subscribe();
-
-    // payout_requests changes (withdrawal created, status updated) → re-fetch
-    const payoutsChannel = supabase
-      .channel(`subagent-payouts-${subagentStore.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "payout_requests",
-          filter: `requester_id=eq.${subagentStore.id}`,
-        },
-        () => { fetchData(); }
-      )
-      .subscribe();
-
-    // New sub-subagent registrations → re-fetch to show in list
-    const subSubagentChannel = supabase
-      .channel(`subagent-sub-subagents-${subagentStore.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "sub_subagent_stores",
-          filter: `subagent_store_id=eq.${subagentStore.id}`,
-        },
-        () => { fetchData(); }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(storeChannel);
-      supabase.removeChannel(ordersChannel);
-      supabase.removeChannel(payoutsChannel);
-      supabase.removeChannel(subSubagentChannel);
-    };
-  }, [subagentStore?.id]);
+  // This single poll re-fetches the store row, orders, payouts, sub-subagents and prices
+  // (it replaces the former postgres_changes listeners on those tables).
+  usePollingRefresh(["subagent-dashboard-data", subagentStore?.id], () => fetchData(), {
+    intervalMs: 30_000,
+    enabled: !!subagentStore?.id,
+  });
 
   // Poll data_packages every 5 minutes instead of subscribing to the entire table.
   // An unfiltered subscription on data_packages broadcasts every admin price change
@@ -555,27 +488,6 @@ const SubagentDashboard = () => {
     };
     return startVisiblePolling(pollPackages, 5 * 60 * 1000);
   }, []);
-
-  // subagent_package_prices changes (agent updates prices for this subagent) → re-fetch prices
-  useEffect(() => {
-    if (!subagentStore?.agent_store_id) return;
-
-    const pricesChannel = supabase
-      .channel(`subagent-prices-${subagentStore.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "subagent_package_prices",
-          filter: `agent_store_id=eq.${subagentStore.agent_store_id}`,
-        },
-        () => { fetchData(); }
-      )
-      .subscribe();
-
-    return () => { supabase.removeChannel(pricesChannel); };
-  }, [subagentStore?.agent_store_id]);
 
   // Withdrawal cooldown: drive from the most recent completed payout_request
   // instead of last_withdrawal_at (column does not exist in subagent_stores).
@@ -2939,7 +2851,7 @@ const fallbackBaseCost = Number(order.agent_base_price ?? order.base_cost ?? (or
                 {hasPendingWithdrawal && <p className="text-xs text-orange-400">GHC {pendingWithdrawalAmount.toFixed(2)} reserved for pending withdrawal.</p>}
               </CardContent>
             </Card>
-            <DeliveryProgressCard selectedNetwork={networkFilter} />
+            <DeliveryProgressCard selectedNetwork={networkFilter} subagentStoreId={subagentStore?.id} />
   <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} />
   <ScheduleDataPurchase ownerType="subagent" ownerId={subagentStore?.id} variant="bar" />
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">

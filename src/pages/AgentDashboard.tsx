@@ -6,6 +6,7 @@ import OverviewPill from "@/components/OverviewPill";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
   import { supabase } from "@/integrations/supabase/client";
 import { useWalletSync } from "@/hooks/useWalletSync";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
   import { getWithdrawalPauseMessage } from "@/lib/withdrawalControls";
   import { debitOwnWallet, refundFailedOrder, transferToChild, newOrderId } from "@/lib/wallet";
@@ -614,7 +615,7 @@ const localNumber = number.replace(/\D/g, "");
           p_start: start,
           p_end: end,
         }).maybeSingle(),
-        supabase.from("orders").select("id, amount, selling_price, profit, created_at", { count: "exact" }).eq("source", "api").or(`${apiOwnerFilter},customer_id.eq.${user?.id ?? store.id},agent_store_id.eq.${store.id}`).gte("created_at", start ?? "1970-01-01T00:00:00.000Z").lt("created_at", end ?? "9999-12-31T23:59:59.999Z"),
+        supabase.from("orders").select("id, amount, selling_price, profit, created_at", { count: "estimated" }).eq("source", "api").or(`${apiOwnerFilter},customer_id.eq.${user?.id ?? store.id},agent_store_id.eq.${store.id}`).gte("created_at", start ?? "1970-01-01T00:00:00.000Z").lt("created_at", end ?? "9999-12-31T23:59:59.999Z"),
       ]);
       if (cancelled) return;
       if (rpcResult.error) {
@@ -1000,7 +1001,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
         supabase.from("data_packages").select("*, view_count").order("size_gb"),
         supabase.from("agent_package_prices").select("package_id, sell_price").eq("agent_store_id", sd.id),
         // Fetch normal agent store orders with subagent info
-        supabase.from("orders").select("*, subagent_stores(store_name), sub_subagent_stores(store_name)", { count: "exact" }).eq("agent_store_id", sd.id).order("created_at", { ascending: false }).range(0, 999),
+        supabase.from("orders").select("*, subagent_stores(store_name), sub_subagent_stores(store_name)").eq("agent_store_id", sd.id).order("created_at", { ascending: false }).range(0, 999),
         // Fetch API orders made by this api_user (orders where source=api and user_id is the api_user's identity)
         apiUserData ? supabase.from("orders").select("*", { count: "exact" }).eq("source", "api").or(`user_id.eq.${apiUserData.identity_id},user_id.eq.${apiUserData.id},customer_id.eq.${effectiveUserId}`).order("created_at", { ascending: false }).range(0, 999) : Promise.resolve({ data: [], count: 0, error: null }),
         // Fetch personal purchases made from the Packages/UserDashboard page (customer_id = auth user, no agent_store_id)
@@ -1257,81 +1258,19 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     }
   }, !!store?.id);
 
-  // Subscribe to real-time changes in agent_stores for bundle price and other updates
-  useEffect(() => {
-    if (!store?.id) {
-      console.log('[v0] No store ID yet, subscription not set up:', store?.id);
-      return;
-    }
+  // Poll agent_stores for bundle price and other store updates (replaces postgres_changes)
+  usePollingRefresh(["agent-dashboard-store", store?.id], async () => {
+    const ownerUserId = impersonatedUserId || user?.id;
+    if (!ownerUserId) return;
+    const { data } = await (supabase as any).rpc("get_agent_stores_private", { p_user_ids: [ownerUserId] }).maybeSingle();
+    if (data) setStore((prev) => (prev ? { ...prev, ...data } : prev));
+  }, { intervalMs: 30_000, enabled: !!store?.id });
 
-    console.log('[v0] Setting up realtime subscription for store:', store.id);
-    const subscription = supabase
-      .channel(`agent_stores_${store.id}_dashboard_updates`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'agent_stores',
-          filter: `id=eq.${store.id}`,
-        },
-        (payload) => {
-          console.log('[v0] Agent store updated via realtime for store', store.id, ':', payload);
-          if (payload.new) {
-            console.log('[v0] Updating store state with new data from realtime:', payload.new);
-            setStore(prev => prev ? { ...prev, ...payload.new } : null);
-          }
-        }
-      )
-      .subscribe((status, err) => {
-        console.log('[v0] Subscription status for store', store.id, ':', status, err);
-      });
-
-    return () => {
-      console.log('[v0] Unsubscribing from realtime channel for store', store.id);
-      subscription.unsubscribe();
-    };
-  }, [store?.id]);
-
-  // Subscribe to real-time package changes for instant price updates
-  useEffect(() => {
-    const channel = supabase
-      .channel('agent_dashboard_packages_realtime')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'data_packages',
-        },
-        (payload) => {
-          console.log('[v0] Agent dashboard received package update:', payload);
-          
-          if (payload.eventType === 'UPDATE') {
-            setPackages((prev) =>
-              prev.map((pkg) =>
-                pkg.id === payload.new.id
-                  ? { ...pkg, ...payload.new }
-                  : pkg
-              ).sort((a, b) => a.size_gb - b.size_gb)
-            );
-          } else if (payload.eventType === 'INSERT') {
-            setPackages((prev) => 
-              [...prev, payload.new as any].sort((a, b) => a.size_gb - b.size_gb)
-            );
-          } else if (payload.eventType === 'DELETE') {
-            setPackages((prev) => prev.filter((pkg) => pkg.id !== payload.old.id));
-          }
-        }
-      )
-      .subscribe((status) => {
-        console.log('[v0] Agent dashboard packages realtime status:', status);
-      });
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, []);
+  // Poll data_packages for price updates (replaces postgres_changes)
+  usePollingRefresh(["agent-dashboard-packages"], async () => {
+    const { data } = await supabase.from("data_packages").select("*, view_count").order("size_gb");
+    if (data) setPackages(filterVisiblePackages(data));
+  }, { intervalMs: 30_000 });
   
   // Check for pending wallet topup from URL params or sessionStorage
   useEffect(() => {
@@ -1525,29 +1464,28 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
   }, [store?.id]);
 
   // ─���� Real-time order status updates ──
-  useEffect(() => {
+  const ordersWatermarkRef = useRef<string | null>(null);
+  usePollingRefresh(["agent-dashboard-orders", store?.id], async () => {
     if (!store?.id) return;
-    
-    const ordersChannel = supabase
-      .channel(`orders-${store.id}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "orders", filter: `agent_store_id=eq.${store.id}` },
-        (payload) => {
-          const updatedOrder = payload.new as Order;
-          setOrders(prevOrders =>
-            prevOrders.map(order =>
-              order.id === updatedOrder.id
-                ? { ...order, ...updatedOrder }
-                : order
-            )
-          );
-        }
-      )
-      .subscribe();
-    
-    return () => { supabase.removeChannel(ordersChannel); };
-  }, [store?.id]);
+    const watermark = ordersWatermarkRef.current;
+    let query = supabase
+      .from("orders")
+      .select("*")
+      .eq("agent_store_id", store.id)
+      .order("updated_at", { ascending: false })
+      .limit(100);
+    if (watermark) query = query.gt("updated_at", watermark);
+    else query = query.limit(1);
+    const { data } = await query;
+    if (!data || data.length === 0) return;
+    const newest = (data[0] as any).updated_at as string | null;
+    if (newest) ordersWatermarkRef.current = newest;
+    if (!watermark) return;
+    const updatedById = new Map((data as any[]).map((o) => [o.id as string, o]));
+    setOrders((prevOrders) =>
+      prevOrders.map((order) => (updatedById.has(order.id) ? { ...order, ...updatedById.get(order.id) } : order))
+    );
+  }, { intervalMs: 30_000, enabled: !!store?.id });
 
   const sendSubagentNotification = async () => {
     if (!store?.id || !subagentNotificationMsg.trim()) {
@@ -3032,7 +2970,7 @@ return (
             {store && (<Card className={`border-border ${hasPendingWithdrawal ? "border-orange-500/30 bg-orange-500/5" : "bg-secondary/30"}`}>
               <CardContent className="p-4 space-y-1"><div className="flex items-center justify-between"><div className="flex items-center gap-2"><Wallet className="h-5 w-5 text-primary" /><span className="font-medium">Wallet Balance:</span></div><span className="font-display text-xl font-bold text-primary">GHC {store.wallet_balance?.toFixed(2) ?? "0.00"}</span></div>{hasPendingWithdrawal && <p className="text-xs text-orange-400">WARNING: GHC {pendingWithdrawalAmount.toFixed(2)} reserved for pending withdrawal. Effective spendable: <strong>GHC {effectiveBalance.toFixed(2)}</strong></p>}</CardContent>
             </Card>)}
-            <DeliveryProgressCard selectedNetwork={networkFilter} />
+            <DeliveryProgressCard selectedNetwork={networkFilter} agentStoreId={store?.id} />
   <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} packages={packages} />
   <ScheduleDataPurchase ownerType="agent" ownerId={store?.id} variant="bar" />
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">

@@ -7,6 +7,8 @@ import { cachedQuery } from "@/lib/cachedQuery";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import { DOMAINS } from "@/config/domains";
 import { findStoreByName, fetchAllStores, PUBLIC_SUB_SUBAGENT_STORE_COLUMNS } from "@/utils/storeUtils";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
+import { isFinalOrder } from "@/lib/orderPolling";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -674,14 +676,12 @@ export function SubSubagentStorefront() {
     fetchStore();
   }, [urlStoreName]);
 
-  // Real-time store settings updates (theme, prices, etc.)
-  useEffect(() => {
+  // Prices: poll every 30s instead of postgres_changes. Rebuilds price exactly like the dashboard:
+  // customer_sell_price if set, else cost-from-agent
+  // (admin → parent's agent cost → parent's sub-subagent template).
+  usePollingRefresh(["sub-subagent-storefront-prices", store?.id, store?.subagent_store_id, store?.agent_store_id], async () => {
     if (!store?.id) return;
-    
-
-    // Rebuild price exactly like the dashboard: customer_sell_price if set, else cost-from-agent
-    // (admin → parent's agent cost → parent's sub-subagent template).
-    const refetchMergedPrices = async () => {
+    {
       const [ownSell, agentCost, templatePrices, pkgs] = await Promise.all([
         supabase.from("sub_subagent_package_prices").select("package_id, customer_sell_price, created_at").eq("sub_subagent_store_id", store.id).order("created_at", { ascending: false }),
         store.agent_store_id ? supabase.from("subagent_package_prices").select("package_id, base_price").eq("agent_store_id", store.agent_store_id) : Promise.resolve({ data: null }),
@@ -721,72 +721,35 @@ export function SubSubagentStorefront() {
       });
       
       setSubagentPrices(priceMap);
-    };
+    }
+  }, { intervalMs: 30_000, enabled: !!store?.id });
 
-    const priceChannel = supabase
-      .channel(`subagent-prices-${store.id}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "sub_subagent_package_prices", filter: `sub_subagent_store_id=eq.${store.id}` },
-        refetchMergedPrices
-      )
-      .subscribe();
-
-    // Also react live when the parent subagent updates their sub-subagent template price,
-    // or when the agent updates the base price they charge the parent subagent — both feed
-    // into this sub-subagent's "cost from agent" fallback.
-    const templatePriceChannel = store.subagent_store_id
-      ? supabase
-          .channel(`sub-subagent-template-prices-${store.id}`)
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "sub_subagent_package_prices", filter: `subagent_store_id=eq.${store.subagent_store_id}` },
-            refetchMergedPrices
-          )
-          .subscribe()
-      : null;
-
-    const agentPriceChannel = store.agent_store_id
-      ? supabase
-          .channel(`sub-subagent-agent-base-prices-${store.id}`)
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "subagent_package_prices", filter: `agent_store_id=eq.${store.agent_store_id}` },
-            refetchMergedPrices
-          )
-          .subscribe()
-      : null;
-    
-    return () => { 
-      supabase.removeChannel(priceChannel);
-      if (templatePriceChannel) supabase.removeChannel(templatePriceChannel);
-      if (agentPriceChannel) supabase.removeChannel(agentPriceChannel);
-    };
-  }, [store?.id, store?.subagent_store_id, store?.agent_store_id]);
-
-  // ── Real-time order status updates — filtered to this store only ──
-  useEffect(() => {
-    if (!store?.id) return;
-    const ordersChannel = supabase
-      .channel(`sub-subagent-orders-storefront-${store.id}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "orders", filter: `sub_subagent_store_id=eq.${store.id}` },
-        (payload) => {
-          const updatedOrder = payload.new as Order;
-          setOrders(prevOrders =>
-            prevOrders.map(order =>
-              order.id === updatedOrder.id
-                ? { ...order, ...updatedOrder }
-                : order
-            )
-          );
-        }
-      )
-      .subscribe();
-    
-    return () => { supabase.removeChannel(ordersChannel); };
-  }, [store?.id]);
+  // Order status for a searched order list: poll every 10s only while an order is still in progress.
+  const hasOpenOrders = searchPerformed && orders.some((order) => !isFinalOrder(order));
+  usePollingRefresh(["sub-subagent-storefront-orders", store?.id, searchQuery], async () => {
+    const term = searchQuery.trim();
+    if (!term || !store?.id) return;
+    const [subagentRes, agentRes] = await Promise.all([
+      supabase.rpc("search_orders_public", { p_term: term, p_subagent_store_id: store.id }),
+      store.agent_store_id
+        ? supabase.rpc("search_orders_public", { p_term: term, p_agent_store_id: store.agent_store_id, p_direct_agent_only: true })
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+    const rows = [
+      ...(!subagentRes.error && subagentRes.data ? (subagentRes.data as any[]) : []),
+      ...(!agentRes.error && agentRes.data ? (agentRes.data as any[]) : []),
+    ];
+    if (rows.length === 0) return;
+    const latest = new Map(rows.map((row) => [row.id, row]));
+    setOrders(prevOrders =>
+      prevOrders.map(order => {
+        const fresh = latest.get(order.id);
+        return fresh
+          ? { ...order, status: fresh.status, order_status: fresh.order_status, fulfillment_status: fresh.fulfillment_status }
+          : order;
+      })
+    );
+  }, { intervalMs: 10_000, enabled: hasOpenOrders });
 
   // Notifications
   const fetchNotifications = useCallback(async () => {

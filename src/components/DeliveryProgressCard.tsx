@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { normalizeOrderStatus } from "@/utils/orderStatus";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
+import { useAuth } from "@/hooks/useAuth";
 
 type Network = "mtn" | "mtn_express" | "telecel" | "airteltigo";
 type Setting = { network: Network; enabled: boolean; is_default?: boolean; source: "manual" | "orders" | "fake"; min_minutes: number; max_minutes: number; rotation_minutes: number; fake_enabled: boolean; fake_prefix: string; fake_count: number; status_color?: "green" | "red" | "yellow"; message: string };
@@ -21,7 +23,20 @@ const masked = (number?: string | number | null) => { const s = String(number ??
 const PREFIXES: Record<Network, string[]> = { mtn: ["024", "054", "055", "059"], mtn_express: ["024", "054", "055", "059"], telecel: ["020", "050"], airteltigo: ["026", "056", "027", "057"] };
 const fakeId = (prefixes: string, slot: number) => { const list = prefixes.split(",").map((p) => p.replace(/\D/g, "").slice(0, 3)).filter((p) => p.length === 3); const safeSlot = Math.max(0, slot); const prefix = list[safeSlot % Math.max(1, list.length)] || "024"; const seed = `${safeSlot}:${prefix}`.split("").reduce((total, character) => (total * 31 + character.charCodeAt(0)) >>> 0, 7); const suffix = String((seed * 2654435761) % 1000000).padStart(6, "0"); return `${prefix}${suffix}`; };
 
-export default function DeliveryProgressCard({ selectedNetwork }: { selectedNetwork?: string }) {
+const ORDERS_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+type OrderOwner = { column: "agent_store_id" | "subagent_store_id" | "sub_subagent_store_id" | "user_id"; value: string } | "admin" | null;
+
+export default function DeliveryProgressCard({ selectedNetwork, agentStoreId, subagentStoreId, subSubagentStoreId }: { selectedNetwork?: string; agentStoreId?: string | null; subagentStoreId?: string | null; subSubagentStoreId?: string | null }) {
+  const { user, isAdmin, loading: authLoading } = useAuth();
+  const owner: OrderOwner = agentStoreId ? { column: "agent_store_id", value: agentStoreId }
+    : subagentStoreId ? { column: "subagent_store_id", value: subagentStoreId }
+    : subSubagentStoreId ? { column: "sub_subagent_store_id", value: subSubagentStoreId }
+    : isAdmin ? "admin"
+    : user?.id ? { column: "user_id", value: user.id }
+    : null;
+  const ownerKey = owner === null ? "none" : owner === "admin" ? "admin" : `${owner.column}:${owner.value}`;
+  const ownerRef = useRef<OrderOwner>(owner);
+  ownerRef.current = owner;
   const [network, setNetwork] = useState<Network>(() => normalize(selectedNetwork) ?? "mtn_express");
   const networkWasSelectedRef = useRef(false);
   useEffect(() => {
@@ -32,19 +47,30 @@ export default function DeliveryProgressCard({ selectedNetwork }: { selectedNetw
     }
   }, [selectedNetwork]);
   const [settings, setSettings] = useState<Setting[]>(defaults); const [globalEnabled, setGlobalEnabled] = useState(true); const [orders, setOrders] = useState<Order[]>([]); const [open, setOpen] = useState(false);
+  const fetchRecentOrders = async (): Promise<{ data: Order[] | null }> => {
+    const currentOwner = ownerRef.current;
+    if (!currentOwner) return { data: [] };
+    let query = supabase
+      .from("orders")
+      .select("id, customer_number, network, status, fulfillment_status, order_status, created_at, updated_at")
+      .gte("updated_at", new Date(Date.now() - ORDERS_WINDOW_MS).toISOString());
+    if (currentOwner !== "admin") query = query.eq(currentOwner.column, currentOwner.value);
+    const { data } = await query.order("updated_at", { ascending: false }).limit(100);
+    return { data: (data ?? []) as Order[] };
+  };
   const load = async () => {
-    const [settingsResult, ordersResult] = await Promise.all([cachedQuery("delivery_progress_settings:card", () => supabase.from("delivery_progress_settings").select("network, enabled, is_default, source, min_minutes, max_minutes, rotation_minutes, fake_enabled, fake_prefix, fake_count, status_color, message")), supabase.from("orders").select("id, customer_number, network, status, fulfillment_status, order_status, created_at, updated_at").order("updated_at", { ascending: false }).limit(100)]); const saved = (settingsResult.data as Setting[]) ?? []; const configuredDefault = saved.find((s: any) => s.is_default)?.network;
+    const [settingsResult, ordersResult] = await Promise.all([cachedQuery("delivery_progress_settings:card", () => supabase.from("delivery_progress_settings").select("network, enabled, is_default, source, min_minutes, max_minutes, rotation_minutes, fake_enabled, fake_prefix, fake_count, status_color, message")), fetchRecentOrders()]); const saved = (settingsResult.data as Setting[]) ?? []; const configuredDefault = saved.find((s: any) => s.is_default)?.network;
     if (!networkWasSelectedRef.current && configuredDefault && configuredDefault !== "__global__") {
       setNetwork(configuredDefault as Network);
     } setGlobalEnabled((saved.find((s: any) => s.network === "__global__") as any)?.enabled ?? true); setSettings(defaults.map((d) => ({ ...d, ...(saved.find((s) => s.network === d.network) ?? {}) }))); setOrders((ordersResult.data ?? []) as Order[]); };
   useEffect(() => {
-    load();
-    const onVisibilityChange = () => { if (!document.hidden) void load(); };
+    if (authLoading) return;
+    void load();
+    const onVisibilityChange = () => { if (document.visibilityState === "visible") void load(); };
     document.addEventListener("visibilitychange", onVisibilityChange);
-    const reloadSettings = () => { invalidateCache("delivery_progress_settings"); void load(); };
-    const channel = supabase.channel("delivery-progress-live").on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => { void load(); }).on("postgres_changes", { event: "*", schema: "public", table: "delivery_progress_settings" }, reloadSettings).subscribe();
-    return () => { document.removeEventListener("visibilitychange", onVisibilityChange); supabase.removeChannel(channel); };
-  }, []);
+    return () => { document.removeEventListener("visibilitychange", onVisibilityChange); };
+  }, [authLoading, ownerKey]);
+  usePollingRefresh(["delivery-progress-card", ownerKey], () => { invalidateCache("delivery_progress_settings"); return load(); }, { intervalMs: 60_000, enabled: !authLoading && owner !== null });
   const item = settings.find((s) => s.network === network);
   const deliveredOrders = useMemo(() => orders.filter((o) => normalize(o.network) === network && String(o.order_status || "").trim().toLowerCase().replace(/[\s_]+/g, "-") === "delivered" && o.created_at && o.updated_at && new Date(o.updated_at).getTime() >= new Date(o.created_at).getTime()).sort((a, b) => new Date(b.updated_at || 0).getTime() - new Date(a.updated_at || 0).getTime()), [orders, network]);
   const real = deliveredOrders[0];

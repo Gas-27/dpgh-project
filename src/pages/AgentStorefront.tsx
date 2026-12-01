@@ -9,6 +9,8 @@ import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
 import { DOMAINS } from "@/config/domains";
 import { getStoreNameFromSubdomain, findStoreByName, fetchAllStores } from "@/utils/storeUtils";
 import { SUBAGENT_STOREFRONT_COLUMNS } from "@/lib/storePrivateDetails";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
+import { isFinalOrder } from "@/lib/orderPolling";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -885,68 +887,45 @@ const AgentStorefront = () => {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [store?.id, refreshPrices]);
 
-  useEffect(() => {
-    if (!store?.id) return;
-    const channel = supabase
-      .channel(`prices-${store.id}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "agent_package_prices", filter: `agent_store_id=eq.${store.id}` },
-        () => refreshPrices()
-      )
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [store?.id, refreshPrices]);
+  // Prices: poll every 30s (pauses while the tab is hidden) instead of postgres_changes.
+  usePollingRefresh(["agent-storefront-prices", store?.id], () => refreshPrices(), {
+    intervalMs: 30_000,
+    enabled: !!store?.id,
+  });
 
-  // ── Real-time store settings updates (spin wheel, theme, etc.) ──
-  useEffect(() => {
+  // Store settings (spin wheel, theme, etc.): poll the store row every 60s.
+  usePollingRefresh(["agent-storefront-settings", store?.id], async () => {
     if (!store?.id) return;
     const isSubagent = !!(store as any).is_subagent_store;
-    const tableName = isSubagent ? "subagent_stores" : "agent_stores";
-    
-    const storeChannel = supabase
-      .channel(`store-settings-${store.id}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: tableName, filter: `id=eq.${store.id}` },
-        (payload) => {
-          const newData = payload.new as any;
-          setStore(prev => prev ? { 
-            ...prev, 
-            ...newData,
-            theme_config: { ...prev.theme_config, ...(newData.theme_config || {}) }
-          } : prev);
-        }
-      )
-      .subscribe();
-    
-    return () => { supabase.removeChannel(storeChannel); };
-  }, [store?.id]);
+    const { data } = isSubagent
+      ? await supabase.from("subagent_stores").select(SUBAGENT_STOREFRONT_COLUMNS).eq("id", store.id).maybeSingle()
+      : await supabase.from("agent_stores").select("*").eq("id", store.id).maybeSingle();
+    const newData = data as any;
+    if (!newData) return;
+    setStore(prev => prev ? {
+      ...prev,
+      ...newData,
+      theme_config: { ...prev.theme_config, ...(newData.theme_config || {}) }
+    } : prev);
+  }, { intervalMs: 60_000, enabled: !!store?.id });
 
-  // ── Real-time order status updates for MTN orders ──
-  useEffect(() => {
-    if (!store?.id) return;
-    
-    const ordersChannel = supabase
-      .channel(`orders-${store.id}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "orders", filter: `agent_store_id=eq.${store.id}` },
-        (payload) => {
-          const updatedOrder = payload.new as Order;
-          setOrders(prevOrders =>
-            prevOrders.map(order =>
-              order.id === updatedOrder.id
-                ? { ...order, ...updatedOrder }
-                : order
-            )
-          );
-        }
-      )
-      .subscribe();
-    
-    return () => { supabase.removeChannel(ordersChannel); };
-  }, [store?.id]);
+  // Order status for a searched order list: poll every 10s only while an order is still in progress.
+  const hasOpenOrders = searchPerformed && orders.some((order) => !isFinalOrder(order));
+  usePollingRefresh(["agent-storefront-orders", store?.id, searchQuery], async () => {
+    const term = searchQuery.trim();
+    if (!term) return;
+    const { data, error } = await supabase.rpc("search_orders_public", { p_term: term });
+    if (error || !data) return;
+    const latest = new Map((data as any[]).map((row) => [row.id, row]));
+    setOrders(prevOrders =>
+      prevOrders.map(order => {
+        const fresh = latest.get(order.id);
+        return fresh
+          ? { ...order, status: fresh.status, order_status: fresh.order_status, fulfillment_status: fresh.fulfillment_status }
+          : order;
+      })
+    );
+  }, { intervalMs: 10_000, enabled: hasOpenOrders });
 
   // ── Notifications ──
   const fetchNotifications = useCallback(async () => {

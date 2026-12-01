@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
@@ -158,6 +158,7 @@ export async function fetchThread(me: string, peer: string): Promise<ChatMessage
 
 export async function sendMessage(recipient: string, body: string, kind: "text" | "game_invite" = "text", gameId?: string): Promise<ChatMessage> {
   const row = await rpc<MessageRow>("gamehub_send_message", { p_recipient: recipient, p_body: body, p_kind: kind, p_game_id: gameId ?? null });
+  notifyMessage(recipient);
   return toMessage(row);
 }
 
@@ -166,15 +167,21 @@ export const markThreadRead = (peer: string) => rpc<void>("gamehub_mark_read", {
 export const blockPlayer = (user: string) => rpc<void>("gamehub_block_player", { p_user: user, p_blocked: true });
 
 export async function challengePlayer(opponent: string): Promise<TttMatch> {
-  return toMatch(await rpc<MatchRow>("gamehub_challenge", { p_opponent: opponent }));
+  const match = toMatch(await rpc<MatchRow>("gamehub_challenge", { p_opponent: opponent }));
+  void notifyMatch(match);
+  return match;
 }
 
 export async function respondToMatch(matchId: string, accept: boolean): Promise<TttMatch> {
-  return toMatch(await rpc<MatchRow>("gamehub_respond_match", { p_match: matchId, p_accept: accept }));
+  const match = toMatch(await rpc<MatchRow>("gamehub_respond_match", { p_match: matchId, p_accept: accept }));
+  void notifyMatch(match);
+  return match;
 }
 
 export async function playMove(matchId: string, cell: number): Promise<TttMatch> {
-  return toMatch(await rpc<MatchRow>("gamehub_play_move", { p_match: matchId, p_cell: cell }));
+  const match = toMatch(await rpc<MatchRow>("gamehub_play_move", { p_match: matchId, p_cell: cell }));
+  void notifyMatch(match);
+  return match;
 }
 
 export async function fetchMatch(matchId: string): Promise<TttMatch | null> {
@@ -196,24 +203,97 @@ export function useConversations(userId: string | undefined, enabled: boolean) {
   });
 }
 
-/** Keeps open chats and matches fresh as the other player sends messages or moves. */
-export function useGameHubRealtime(userId: string | undefined, enabled: boolean) {
-  const queryClient = useQueryClient();
+/**
+ * Realtime Broadcast (not postgres_changes): after a DB write succeeds the sender
+ * pings `gamehub:user:<recipient>` and `gamehub:match:<matchId>`. Payloads only carry
+ * ids, never message text, and listeners refetch through react-query.
+ */
+type HubUpdate = { kind: "message" | "match"; matchId?: string };
+
+const inboxTopic = (userId: string) => `gamehub:user:${userId}`;
+const matchTopic = (matchId: string) => `gamehub:match:${matchId}`;
+const BROADCAST_CONFIG = { config: { broadcast: { self: false } } } as const;
+
+async function sendBroadcast(topic: string, payload: HubUpdate): Promise<void> {
+  try {
+    const message = { type: "broadcast" as const, event: "update", payload };
+    // A listener on this client already owns the channel; reuse it instead of creating a duplicate.
+    const existing = db.getChannels().find((channel) => channel.topic === `realtime:${topic}`);
+    if (existing) {
+      await existing.send(message);
+      return;
+    }
+    const channel = db.channel(topic, BROADCAST_CONFIG);
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 4_000);
+      channel.subscribe((status) => {
+        if (status === "SUBSCRIBED" || status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+    });
+    await channel.send(message);
+    void db.removeChannel(channel);
+  } catch {
+    // Broadcast is a best-effort nudge; the recipient still sees the data on their next fetch.
+  }
+}
+
+async function currentUserId(): Promise<string | null> {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.user.id ?? null;
+}
+
+function notifyMessage(recipient: string) {
+  void sendBroadcast(inboxTopic(recipient), { kind: "message" });
+}
+
+async function notifyMatch(match: TttMatch) {
+  const me = await currentUserId();
+  const update: HubUpdate = { kind: "match", matchId: match.id };
+  void sendBroadcast(matchTopic(match.id), update);
+  for (const player of [match.playerX, match.playerO]) {
+    if (player !== me) void sendBroadcast(inboxTopic(player), update);
+  }
+}
+
+function useBroadcastListener(topic: string | null, onUpdate: (payload: HubUpdate) => void) {
+  const handlerRef = useRef(onUpdate);
+  useEffect(() => {
+    handlerRef.current = onUpdate;
+  });
 
   useEffect(() => {
-    if (!enabled || !userId) return;
+    if (!topic) return;
     const channel = db
-      .channel(`gamehub-social-${userId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "gamehub_messages" }, () => {
-        void queryClient.invalidateQueries({ queryKey: ["gamehub-conversations"] });
-        void queryClient.invalidateQueries({ queryKey: ["gamehub-thread"] });
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "gamehub_matches" }, () => {
-        void queryClient.invalidateQueries({ queryKey: ["gamehub-match"] });
-      })
+      .channel(topic, BROADCAST_CONFIG)
+      .on("broadcast", { event: "update" }, ({ payload }) => handlerRef.current((payload ?? {}) as HubUpdate))
       .subscribe();
     return () => {
       void db.removeChannel(channel);
     };
-  }, [userId, enabled, queryClient]);
+  }, [topic]);
+}
+
+/** Keeps open chats and matches fresh as the other player sends messages or moves. */
+export function useGameHubRealtime(userId: string | undefined, enabled: boolean) {
+  const queryClient = useQueryClient();
+
+  useBroadcastListener(enabled && userId ? inboxTopic(userId) : null, (update) => {
+    void queryClient.invalidateQueries({ queryKey: ["gamehub-conversations"] });
+    void queryClient.invalidateQueries({ queryKey: ["gamehub-thread"] });
+    if (update.kind === "match") {
+      void queryClient.invalidateQueries({ queryKey: update.matchId ? ["gamehub-match", update.matchId] : ["gamehub-match"] });
+    }
+  });
+}
+
+/** Refreshes a single match the moment the opponent moves or answers a challenge. */
+export function useGameHubMatchRealtime(matchId: string | undefined) {
+  const queryClient = useQueryClient();
+
+  useBroadcastListener(matchId ? matchTopic(matchId) : null, () => {
+    if (matchId) void queryClient.invalidateQueries({ queryKey: ["gamehub-match", matchId] });
+  });
 }

@@ -1,23 +1,24 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import TabMaintenanceOverlay from "@/components/TabMaintenanceOverlay";
 import { fetchTabControls, isTabUnavailable, type TabControls } from "@/lib/tabControls";
-import { supabase } from "@/integrations/supabase/client";
 import { invalidateCache } from "@/lib/cachedQuery";
 
 type Props = { active: string; label?: string; onReturn?: () => void };
 
+const EMPTY_CONTROLS: TabControls = {};
+
 export default function ActiveTabMaintenance({ active, label, onReturn }: Props) {
-  const [controls, setControls] = useState<TabControls>({});
-  useEffect(() => {
-    let mounted = true;
-    const load = () => fetchTabControls().then((next) => { if (mounted) setControls(next); });
-    load();
-    // The app_settings realtime subscription below delivers changes, so interval polling is redundant.
-    // Realtime events may arrive before the cache expires, so drop the cached entry before reloading.
-    const reload = () => { invalidateCache("app_settings:tab_controls"); load(); };
-    const channel = supabase.channel("tab-controls-live").on("postgres_changes", { event: "*", schema: "public", table: "app_settings" }, reload).subscribe();
-    return () => { mounted = false; void supabase.removeChannel(channel); };
-  }, []);
+  // Every instance shares this one query, so the page makes a single request per interval.
+  // Polling pauses while the tab is hidden. The cached entry is dropped so each poll sees fresh data.
+  const { data: controls = EMPTY_CONTROLS } = useQuery({
+    queryKey: ["tab-controls"],
+    queryFn: () => {
+      invalidateCache("app_settings:tab_controls");
+      return fetchTabControls();
+    },
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+  });
   // The subscription catalog intentionally renders inactive services as unavailable cards.
   // Do not replace the catalog with the generic maintenance screen.
   if (active === "subscription") return null;

@@ -7,6 +7,7 @@ import TabIntroDialog from "@/components/TabIntroDialog";
 import { useState, useEffect, useRef } from "react";
   import { supabase } from "@/integrations/supabase/client";
 import { useWalletSync } from "@/hooks/useWalletSync";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
   import { getWithdrawalPauseMessage } from "@/lib/withdrawalControls";
 import { debitOwnWallet, refundFailedOrder, creditUpline, newOrderId } from "@/lib/wallet";
@@ -420,76 +421,11 @@ const SubSubagentDashboard = () => {
     }
   }, !!subagentStore?.id);
 
-  // Real-time wallet balance updates
-  useEffect(() => {
-    if (!subagentStore?.id) return;
-
-    // Subscribe to wallet balance updates in real-time
-    const walletChannel = supabase
-      .channel(`sub-subagent-wallet-${subagentStore.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "sub_subagent_stores",
-          filter: `id=eq.${subagentStore.id}`,
-        },
-        (payload: any) => {
-          const newData = payload.new as any;
-          if (newData && newData.wallet_balance !== undefined) {
-            setSubagentStore((prev) =>
-              prev
-                ? { ...prev, wallet_balance: newData.wallet_balance }
-                : prev
-            );
-          }
-        }
-      )
-      .subscribe();
-
-    // Also subscribe to order changes to update wallet in real-time
-    const ordersChannel = supabase
-      .channel(`sub-subagent-orders-wallet-${subagentStore.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "orders",
-          filter: `sub_subagent_store_id=eq.${subagentStore.id}`,
-        },
-        () => {
-          // Re-fetch orders to update wallet calculation
-          fetchData();
-        }
-      )
-      .subscribe();
-
-    // Subscribe to withdrawal changes
-    const withdrawalsChannel = supabase
-      .channel(`sub-subagent-withdrawals-wallet-${subagentStore.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "withdrawals",
-          filter: `sub_subagent_store_id=eq.${subagentStore.id}`,
-        },
-        () => {
-          // Re-fetch data to update wallet
-          fetchData();
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(walletChannel);
-      supabase.removeChannel(ordersChannel);
-      supabase.removeChannel(withdrawalsChannel);
-    };
-  }, [subagentStore?.id]);
+  // Poll the dashboard data (store wallet, orders, withdrawals) instead of postgres_changes listeners.
+  usePollingRefresh(["sub-subagent-dashboard-data", subagentStore?.id], () => fetchData(), {
+    intervalMs: 30_000,
+    enabled: !!subagentStore?.id,
+  });
 
   // Auto-refresh DISABLED - Users can manually refresh with browser refresh button
   // Previously this would auto-refresh wallet balance and orders every 1 second
@@ -895,31 +831,6 @@ const SubSubagentDashboard = () => {
     return () => {
       // Cleanup would go here if subscriptions were active
     };
-  }, [subagentStore?.id]);
-
-  // ── Real-time order status updates ──
-  useEffect(() => {
-    if (!subagentStore?.id) return;
-    
-    const ordersChannel = supabase
-      .channel(`orders-${subagentStore.id}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "orders", filter: `sub_subagent_store_id=eq.${subagentStore.id}` },
-        (payload) => {
-          const updatedOrder = payload.new as Order;
-          setOrders(prevOrders =>
-            prevOrders.map(order =>
-              order.id === updatedOrder.id
-                ? { ...order, ...updatedOrder }
-                : order
-            )
-          );
-        }
-      )
-      .subscribe();
-    
-    return () => { supabase.removeChannel(ordersChannel); };
   }, [subagentStore?.id]);
 
   const createNotification = async () => {
@@ -2275,7 +2186,7 @@ return (
                 {hasPendingWithdrawal && <p className="text-xs text-orange-400">GHC {pendingWithdrawalAmount.toFixed(2)} reserved for pending withdrawal.</p>}
               </CardContent>
             </Card>
-            <DeliveryProgressCard selectedNetwork={networkFilter} />
+            <DeliveryProgressCard selectedNetwork={networkFilter} subSubagentStoreId={subagentStore?.id} />
   <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} />
   <ScheduleDataPurchase ownerType="subsubagent" ownerId={subagentStore?.id} variant="bar" />
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">

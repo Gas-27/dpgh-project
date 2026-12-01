@@ -303,6 +303,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
         if (!auth.user?.id) throw new Error("Your sign-in session has expired.");
         query = query.eq("customer_id", auth.user.id);
       } else if (ownerId) query = query.eq(column, ownerId);
+      else throw new Error("Your store could not be identified. Please reload and try again.");
       const { data, error } = await query;
       if (error) throw error;
       const inactiveDays = Math.max(1, Number(customInactiveDays) || 30);

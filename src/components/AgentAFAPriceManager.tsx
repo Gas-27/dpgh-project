@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -79,34 +80,20 @@ export default function AgentAFAPriceManager({ onPriceSaved }: AgentAFAPriceMana
     checkUserAndFetch();
   }, []);
 
-  // Subscribe to real-time price updates for current agent only
-  useEffect(() => {
+  // Poll the store's bundle price every 30s. The last server value is tracked so a price the
+  // agent is currently typing is only overwritten when the server value actually changes.
+  const lastServerPrice = useRef<number | null>(null);
+  usePollingRefresh(['agent-afa-price', agentStore?.id ?? 'none'], async () => {
     if (!agentStore?.id) return;
-
-    console.log("[v0] AgentAFAPriceManager: Setting up real-time subscription for store:", agentStore.id);
-    const subscription = supabase
-      .channel(`agent_stores_${agentStore.id}_price_updates`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'agent_stores',
-          filter: `id=eq.${agentStore.id}`,
-        },
-        (payload) => {
-          if (payload.new && 'afa_bundle_price' in payload.new) {
-            const newPrice = payload.new.afa_bundle_price ?? 0;
-            setAgentBundlePrice(newPrice);
-          }
-        }
-      )
-      .subscribe();
-
-    return () => {
-      subscription.unsubscribe();
-    };
-  }, [agentStore?.id]);
+    const { data } = await supabase.from('agent_stores').select('afa_bundle_price').eq('id', agentStore.id).single();
+    if (!data) return;
+    const serverPrice = Number(data.afa_bundle_price ?? 0);
+    if (lastServerPrice.current === null) lastServerPrice.current = Number(agentStore.afa_bundle_price ?? 0);
+    if (serverPrice !== lastServerPrice.current) {
+      lastServerPrice.current = serverPrice;
+      setAgentBundlePrice(serverPrice);
+    }
+  }, { intervalMs: 30_000, enabled: Boolean(agentStore?.id) });
 
   const fetchData = async () => {
     setLoading(true);
