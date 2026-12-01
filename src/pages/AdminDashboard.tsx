@@ -305,6 +305,8 @@ const AdminDashboard = () => {
   const [apiTopupUser, setApiTopupUser] = useState<{ id: string; store_name?: string; user_email?: string; email?: string; wallet: number; topup_reference: string } | null>(null);
   const [apiTopupAmount, setApiTopupAmount] = useState("");
   const [apiTopupLoading, setApiTopupLoading] = useState(false);
+  const [apiTopupFoundVia, setApiTopupFoundVia] = useState<string | null>(null);
+  const [agentApiFoundVia, setAgentApiFoundVia] = useState<string | null>(null);
   const [agentApiSearch, setAgentApiSearch] = useState("");
   const [agentApiUser, setAgentApiUser] = useState<{ id: string; wallet: number; topup_reference: string; store_name?: string; momo_name?: string; store_slug?: string } | null>(null);
   const [agentApiAmount, setAgentApiAmount] = useState("");
@@ -2581,8 +2583,30 @@ const AdminDashboard = () => {
   };
 
   // ======================== API User Wallet topup ========================
+  // An API user can also own a customer wallet and/or an agent store, each with its own
+  // top-up reference. When the entered reference isn't an api_users reference, resolve the
+  // owning user via customers / agent_stores and load their api_users row by identity_id.
+  const findApiUserViaAccountRef = async (raw: string, agentOnly?: boolean) => {
+    const refs = Array.from(new Set([raw, raw.toLowerCase(), raw.toUpperCase()]));
+    const [customerRes, storeRes] = await Promise.all([
+      supabase.from("customers").select("user_id").in("topup_reference", refs).limit(1).maybeSingle(),
+      (supabase as any).from("agent_stores").select("user_id").in("topup_reference", refs).limit(1).maybeSingle(),
+    ]);
+    const ownerId: string | null = customerRes.data?.user_id ?? storeRes.data?.user_id ?? null;
+    if (!ownerId) return null;
+    let query = supabase
+      .from("api_users")
+      .select("id, store_name, user_email, email, wallet, topup_reference")
+      .eq("identity_id", ownerId);
+    if (agentOnly) query = query.eq("is_agent", true);
+    const { data, error } = await query.limit(1).maybeSingle();
+    if (error) throw error;
+    return data;
+  };
+
   const searchApiTopupRef = async () => {
     const raw = apiTopupSearch.trim();
+    setApiTopupFoundVia(null);
     if (!raw) { setApiTopupUser(null); return; }
     try {
       // Build variants: exact, with "us" suffix, and without "us" suffix
@@ -2599,12 +2623,18 @@ const AdminDashboard = () => {
         .limit(1)
         .maybeSingle();
       if (error) throw error;
-      if (!data) {
+      if (data) {
+        setApiTopupUser(data);
+        return;
+      }
+      const viaAccount = await findApiUserViaAccountRef(raw);
+      if (!viaAccount) {
         toast({ title: "Not found", description: "No API user found with that top-up reference.", variant: "destructive" });
         setApiTopupUser(null);
         return;
       }
-      setApiTopupUser(data);
+      setApiTopupUser(viaAccount);
+      setApiTopupFoundVia(viaAccount.topup_reference);
     } catch (err: any) {
       toast({ title: "Search failed", description: err.message, variant: "destructive" });
       setApiTopupUser(null);
@@ -2632,9 +2662,10 @@ const AdminDashboard = () => {
 
   const searchAgentApiRef = async () => {
     const raw = agentApiSearch.trim();
+    setAgentApiFoundVia(null);
     if (!raw) { setAgentApiUser(null); return; }
     try {
-      const { data: apiUser, error } = await supabase
+      let { data: apiUser, error } = await supabase
         .from("api_users")
         .select("id, wallet, topup_reference")
         .eq("is_agent", true)
@@ -2642,13 +2673,22 @@ const AdminDashboard = () => {
         .limit(1)
         .maybeSingle();
       if (error) throw error;
+      let foundVia = false;
+      if (!apiUser) {
+        const viaAccount = await findApiUserViaAccountRef(raw, true);
+        if (viaAccount) {
+          apiUser = { id: viaAccount.id, wallet: viaAccount.wallet, topup_reference: viaAccount.topup_reference };
+          foundVia = true;
+        }
+      }
       if (!apiUser) {
         toast({ title: "Not found", description: "No agent API wallet found with that top-up reference.", variant: "destructive" });
         setAgentApiUser(null);
         return;
       }
+      if (foundVia) setAgentApiFoundVia(apiUser.topup_reference);
       const { data: store } = await (supabase as any)
-        .rpc("get_agent_stores_private", { p_topup_reference: raw })
+        .rpc("get_agent_stores_private", { p_topup_reference: apiUser.topup_reference })
         .limit(1)
         .maybeSingle();
       setAgentApiUser({ ...apiUser, store_name: store?.store_name, momo_name: store?.momo_name, store_slug: store?.slug });
@@ -4280,6 +4320,9 @@ const AdminDashboard = () => {
                   </div>
                   {agentApiUser && (
                     <div className="rounded-xl border border-primary/30 bg-primary/5 p-6 space-y-4">
+                      {agentApiFoundVia && (
+                        <p className="text-xs text-muted-foreground">Found via user/store reference — API reference is <span className="font-mono font-bold text-primary">{agentApiFoundVia}</span></p>
+                      )}
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
                         <div><p className="text-muted-foreground">Store</p><p className="font-bold text-foreground">{agentApiUser.store_name || "—"}</p></div>
                         <div><p className="text-muted-foreground">MoMo Name</p><p className="font-bold text-foreground">{agentApiUser.momo_name || "—"}</p></div>
@@ -4318,6 +4361,9 @@ const AdminDashboard = () => {
                   </div>
                   {apiTopupUser && (
                     <div className="rounded-xl border border-primary/30 bg-primary/5 p-6 space-y-4">
+                      {apiTopupFoundVia && (
+                        <p className="text-xs text-muted-foreground">Found via user/store reference — API reference is <span className="font-mono font-bold text-primary">{apiTopupFoundVia}</span></p>
+                      )}
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-sm">
                         <div><p className="text-muted-foreground">Name / Store</p><p className="font-bold text-foreground">{apiTopupUser.store_name || apiTopupUser.user_email || apiTopupUser.email || "—"}</p></div>
                         <div><p className="text-muted-foreground">Top-up Reference</p><p className="font-bold text-primary">{apiTopupUser.topup_reference}</p></div>

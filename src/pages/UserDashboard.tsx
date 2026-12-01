@@ -204,6 +204,7 @@ const UserDashboard = () => {
   const [buySimLookupLoading, setBuySimLookupLoading] = useState(false);
   const [buySimLookupError, setBuySimLookupError] = useState(false);
   const [topupReference, setTopupReference] = useState<string>("");
+  const [apiTopupReference, setApiTopupReference] = useState<string>("");
   const [showApiWalletTopup, setShowApiWalletTopup] = useState(false);
   const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa">("cheap-data");
   const apiDocsRef = useRef<HTMLDivElement>(null);
@@ -474,7 +475,7 @@ const UserDashboard = () => {
         // Fetch user's API key and both wallet types
         const { data: apiUserData } = await supabase
           .from("api_users")
-  .select("id, api_key, wallet, identity_id")
+  .select("id, api_key, wallet, identity_id, topup_reference")
   .eq("identity_id", effectiveUserId)
   .maybeSingle();
 
@@ -484,6 +485,7 @@ const UserDashboard = () => {
           if (!isRevokedApiKey(apiUserData.api_key)) {
             setApiKey(apiUserData.api_key);
             setApiWallet(apiUserData.wallet || 0);
+            setApiTopupReference(apiUserData.topup_reference || "");
             setProgressKey(await fetchProgressKey(effectiveUserId));
           }
         }
@@ -1360,8 +1362,8 @@ case "api-key":
               <p className="text-xs text-muted-foreground mt-2">For API purchases</p>
               <div className="mt-3 flex items-center gap-2 bg-purple-500/10 border border-purple-500/30 rounded-md px-3 py-2">
                 <span className="text-xs text-muted-foreground shrink-0">Top-up Reference:</span>
-                {topupReference
-                  ? <span className="font-mono font-bold text-purple-400 text-sm tracking-wider">{topupReference}</span>
+                {apiTopupReference
+                  ? <span className="font-mono font-bold text-purple-400 text-sm tracking-wider">{apiTopupReference}</span>
                   : <span className="text-xs text-muted-foreground italic">Loading...</span>
                 }
               </div>
@@ -2251,7 +2253,7 @@ case "api-key":
                 open={showDeleteApiKey}
                 onOpenChange={setShowDeleteApiKey}
                 walletBalance={Number(apiWallet) || 0}
-                onDeleted={() => { setApiKey(null); setProgressKey(null); setApiWallet(0); setShowApiKey(false); }}
+                onDeleted={() => { setApiKey(null); setProgressKey(null); setApiWallet(0); setApiTopupReference(""); setShowApiKey(false); }}
               />
             </>
           ) : (
