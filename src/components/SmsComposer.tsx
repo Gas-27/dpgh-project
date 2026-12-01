@@ -21,7 +21,8 @@ import { Check, ChevronDown, Clock, KeyRound, Loader2, Send, Sparkles, Upload, U
 import { Switch } from "@/components/ui/switch";
 import OrderContactPicker from "@/components/OrderContactPicker";
 import SmsNumberGenerator from "@/components/SmsNumberGenerator";
-import PublicNumberPackBuyer from "@/components/PublicNumberPackBuyer";
+import SmsNumberBundleOption from "@/components/SmsNumberBundleOption";
+import { getPublicPackPrice, type NumberPackNetwork } from "@/lib/numberPacks";
 import BulkSmsHowToVideo from "@/components/BulkSmsHowToVideo";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
 
@@ -170,6 +171,8 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
   const [progress, setProgress] = useState<{ total: number; processed: number; sent: number; waitSeconds: number } | null>(null);
   const [contactPrice, setContactPrice] = useState(0.07);
   const [pagePrice, setPagePrice] = useState(1.5);
+  const [bundleCount, setBundleCount] = useState(0);
+  const [bundleNetwork, setBundleNetwork] = useState<NumberPackNetwork>("mixed");
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoOpen, setVideoOpen] = useState(true);
   const [senderSearch, setSenderSearch] = useState("");
@@ -192,7 +195,8 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
   const pages = useMemo(() => Math.max(1, Math.ceil(messageUnits / PAGE_SIZE)), [messageUnits]);
   const charsOnPage = messageUnits % PAGE_SIZE === 0 && messageUnits > 0 ? PAGE_SIZE : messageUnits % PAGE_SIZE;
   const remaining = PAGE_SIZE - charsOnPage;
-  const totalCost = contactPrice * numbers.length + pagePrice * pages;
+  const bundlePrice = publicMode ? getPublicPackPrice(bundleCount) : 0;
+  const totalCost = Math.round((contactPrice * numbers.length + pagePrice * pages + bundlePrice) * 100) / 100;
   const ussdMessage = SHOW_USSD && ussdAccessCode ? `USSD: *365*778#\nAccess Code: ${ussdAccessCode}` : "";
   const addUssdToMessage = () => {
     if (!ussdMessage) {
@@ -479,7 +483,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
     : withUssdDetails;
     if (publicMode) {
       const email = `sms-${numbers[0]}@dataplug.store`;
-      const { data: payment, error: paymentError } = await supabase.functions.invoke("initialize-payment", { body: { phone: numbers[0], amount: totalCost, callback_url: `${window.location.origin}${window.location.pathname}?payment=verifying&sms_payment=success`, metadata: { type: "sms_campaign", recipients: numbers, sender_id: senderId, message: outgoingMessage, owner_type: "customer", owner_id: null, sales_channel: providedStoreUrl ? "storefront" : "packages" } } });
+      const { data: payment, error: paymentError } = await supabase.functions.invoke("initialize-payment", { body: { phone: numbers[0], amount: totalCost, callback_url: `${window.location.origin}${window.location.pathname}?payment=verifying&sms_payment=success`, metadata: { type: "sms_campaign", recipients: numbers, sender_id: senderId, message: outgoingMessage, generate_count: bundleCount, generate_network: bundleNetwork, owner_type: "customer", owner_id: null, sales_channel: providedStoreUrl ? "storefront" : "packages" } } });
       setLoading(false);
       let paymentDetails = payment?.error || paymentError?.message || "Could not start Paystack payment.";
       if (paymentError?.context) { try { const body = await paymentError.context.clone().json(); paymentDetails = body?.error || paymentDetails; } catch { /* keep the generic message */ } }
@@ -711,13 +715,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
       return Array.from(new Set([...existing, ...generated])).join(",");
     })}
   />}
-  {publicMode && <PublicNumberPackBuyer
-    salesChannel={providedStoreUrl ? "storefront" : "packages"}
-    onUse={(generated) => setRecipients((current) => {
-      const existing = current.split(/[\s,;]+/).map((item) => item.trim()).filter(Boolean);
-      return Array.from(new Set([...existing, ...generated])).join(",");
-    })}
-  />}
+  {publicMode && <SmsNumberBundleOption count={bundleCount} network={bundleNetwork} onCountChange={setBundleCount} onNetworkChange={setBundleNetwork} />}
   <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label>Recipients ({numbers.length})</Label>
@@ -810,6 +808,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
             <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs leading-5 text-muted-foreground">
               <p className="font-semibold text-foreground">How SMS pricing works</p>
               <p>We charge GHS {contactPrice.toFixed(2)} for each contact, plus GHS {pagePrice.toFixed(2)} for each SMS page. One page contains up to {PAGE_SIZE} character units.</p>
+              {bundlePrice > 0 && <p className="font-medium text-foreground">Includes {bundleCount} generated numbers: GHS {bundlePrice.toFixed(2)}</p>}
               <p>Example: 5 contacts and 1 page = GHS {(contactPrice * 5 + pagePrice).toFixed(2)}. Emoji characters count as 2 units and may create an additional page.</p>
             </div>
           </div>

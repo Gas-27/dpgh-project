@@ -861,6 +861,15 @@ Deno.serve(async (req) => {
         );
       }
 
+      const bundlePackPrices: Record<number, number> = { 250: 1.5, 500: 3, 1000: 6 };
+      const bundleCount = Number(metadata.generate_count) || 0;
+      if (bundleCount > 0 && (!bundlePackPrices[bundleCount] || baseAmount < bundlePackPrices[bundleCount])) {
+        return new Response(
+          JSON.stringify({ error: "The amount does not cover the selected number pack" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
       const feeAmount =
         Math.round(baseAmount * (PAYSTACK_FEE_PERCENT / 100) * 100) / 100;
 

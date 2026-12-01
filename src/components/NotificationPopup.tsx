@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -65,8 +65,27 @@ const getMeta = (text: string) => {
   };
 };
 
+const guestViewKey = (id: string) => `notification_views_${id}`;
+
+const readGuestViews = (id: string) => {
+  try {
+    return Number(window.localStorage.getItem(guestViewKey(id))) || 0;
+  } catch {
+    return 0;
+  }
+};
+
+const writeGuestViews = (id: string, count: number) => {
+  try {
+    window.localStorage.setItem(guestViewKey(id), String(count));
+  } catch {
+    // Storage can be unavailable (private mode); the session counter still applies.
+  }
+};
+
 const NotificationPopup = ({ surface = "all" }: { surface?: string }) => {
   const { user, roles } = useAuth();
+  const sessionViews = useRef(new Map<string, number>());
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [tickerItems, setTickerItems] = useState<Notification[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -99,16 +118,20 @@ const NotificationPopup = ({ surface = "all" }: { surface?: string }) => {
         (dismissed ?? []).forEach((d: any) => dismissedCounts.set(d.notification_id, d.view_count ?? 1));
       }
 
+      // Sub-subagent notifications are stored as either "subsubagent" (admin form) or "sub_subagent" (agent dashboards).
       const roleTargets = !user
         ? ["user", "customer"]
         : userRole === "customer" || userRole === "user"
         ? ["customer", "user"]
+        : userRole === "subsubagent"
+        ? ["subsubagent", "sub_subagent"]
         : [userRole];
       const roleFilter = ["all", ...roleTargets].map((role) => `target_role.eq.${role}`).join(",");
       const { data: notifs } = await supabase
         .from("notifications")
         .select("*")
         .or(roleFilter)
+        .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
         .order("created_at", { ascending: false });
 
       if (cancelled) return;
@@ -119,13 +142,19 @@ const NotificationPopup = ({ surface = "all" }: { surface?: string }) => {
       );
       setTickerItems(live);
 
+      const viewCount = (id: string) =>
+        Math.max(dismissedCounts.get(id) ?? 0, sessionViews.current.get(id) ?? 0, user ? 0 : readGuestViews(id));
+
       // The popup only shows notifications this user has not dismissed yet.
       if (refreshPopupQueue) {
         const unseen = live.filter(
-          (n: any) => n.display_limit === 0 || (dismissedCounts.get(n.id) ?? 0) < (n.display_limit ?? 1)
+          (n: any) => n.display_limit === 0 || viewCount(n.id) < (n.display_limit ?? 1)
         );
         setNotifications(unseen);
         setCurrentIndex(0);
+      } else {
+        // Drop queued popups that expired while the page was open.
+        setNotifications((items) => items.filter((item) => live.some((n: any) => n.id === item.id)));
       }
     };
 
@@ -147,7 +176,12 @@ const NotificationPopup = ({ surface = "all" }: { surface?: string }) => {
     setNotifications((items) => items.filter((item) => item.id !== notif.id));
     setCurrentIndex((index) => Math.min(index, Math.max(0, notifications.length - 2)));
 
-    if (!user) return;
+    sessionViews.current.set(notif.id, (sessionViews.current.get(notif.id) ?? 0) + 1);
+
+    if (!user) {
+      writeGuestViews(notif.id, readGuestViews(notif.id) + 1);
+      return;
+    }
 
     void (async () => {
       try {
