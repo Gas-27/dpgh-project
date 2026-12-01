@@ -2186,7 +2186,7 @@ return (
                 {hasPendingWithdrawal && <p className="text-xs text-orange-400">GHC {pendingWithdrawalAmount.toFixed(2)} reserved for pending withdrawal.</p>}
               </CardContent>
             </Card>
-            <DeliveryProgressCard selectedNetwork={networkFilter} subSubagentStoreId={subagentStore?.id} />
+            <DeliveryProgressCard selectedNetwork={networkFilter} />
   <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} />
   <ScheduleDataPurchase ownerType="subsubagent" ownerId={subagentStore?.id} variant="bar" />
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
