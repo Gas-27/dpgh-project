@@ -94,6 +94,8 @@ import SmsAdmin from "@/components/SmsAdmin";
 import { DOMAINS } from "@/config/domains";
 import { openStoreAsAdmin, type ImpersonateKind } from "@/lib/adminImpersonate";
 import { normalizeOrderStatus } from "@/utils/orderStatus";
+import FailedOrderReasonCell from "@/components/FailedOrderReasonCell";
+import { FULFILLMENT_STATUS_OPTIONS, FULFILLMENT_STATUS_VALUES } from "@/lib/failedFulfillment";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger, DialogFooter,
 } from "@/components/ui/dialog";
@@ -125,7 +127,7 @@ interface Order {
   api_user?: string | null; package_id?: string | null; base_price?: number | null;
   agent_price?: number | null; refunded_amount?: number | null; fulfillment_provider?: string | null; purchase_provider?: string | null; purchase_provider_source?: string | null; provider_attempts?: Array<{ provider?: string; status?: string; created_at?: string }> | null;
   admin_seen?: boolean; admin_seen_at?: string | null; order_status?: string; sub_subagent_store_id?: string | null;
-  provider_send_count?: number | null;
+  provider_send_count?: number | null; last_provider_sent_at?: string | null;
 }
   interface WithdrawalRequest {
     id: string; agent_store_id: string | null; subagent_store_id?: string | null; sub_subagent_store_id?: string | null; amount: number; status: string;
@@ -211,6 +213,13 @@ const AdminDashboard = () => {
   const [orderPaymentStatusFilter, setOrderPaymentStatusFilter] = useState<string>("all");
   const [orderSourceFilter, setOrderSourceFilter] = useState<string>("all");
   const [orderDeliveryFilter, setOrderDeliveryFilter] = useState<string>("all");
+  const [orderFulfillmentStatusFilter, setOrderFulfillmentStatusFilter] = useState<string>("all");
+  const [failedFulfillmentCount, setFailedFulfillmentCount] = useState(0);
+  const [fulfillmentResultsCapped, setFulfillmentResultsCapped] = useState(false);
+  const [confirmBulkRetry, setConfirmBulkRetry] = useState(false);
+  const [bulkRetrying, setBulkRetrying] = useState(false);
+  const [bulkRetryProgress, setBulkRetryProgress] = useState({ done: 0, total: 0 });
+  const stopBulkRetryRef = useRef(false);
   const [agentApprovalFilter, setAgentApprovalFilter] = useState<string>("all");
   const [subagentStatusFilter, setSubagentStatusFilter] = useState<string>("all");
 
@@ -1715,7 +1724,7 @@ const AdminDashboard = () => {
   };
 
   // ======================== Orders ========================
-  const queryOrdersFromDB = async (network: string, fulfillment: string, paymentStatus: string, delivery: string = orderDeliveryFilter, source: string = orderSourceFilter, contactSearch: string = orderSearchTerm) => {
+  const queryOrdersFromDB = async (network: string, fulfillment: string, paymentStatus: string, delivery: string = orderDeliveryFilter, source: string = orderSourceFilter, contactSearch: string = orderSearchTerm, fulfillmentStatus: string = orderFulfillmentStatusFilter) => {
     setIsFilteringOrders(true);
     try {
       // Build query with DB-side filters — do NOT filter in memory
@@ -1753,6 +1762,14 @@ const AdminDashboard = () => {
         query = query.eq("status", paymentStatus);
       }
 
+      // Fulfillment filter: matches orders.fulfillment_status only (API orders keep order_status = "processing" when fulfillment fails)
+      const fulfillmentStatusValues = FULFILLMENT_STATUS_VALUES[fulfillmentStatus];
+      if (fulfillmentStatus !== "all" && fulfillmentStatusValues) {
+        query = fulfillmentStatusValues.length === 1
+          ? query.eq("fulfillment_status", fulfillmentStatusValues[0])
+          : query.in("fulfillment_status", fulfillmentStatusValues);
+      }
+
       // Apply normalized delivery status directly on DB. Some historical orders
       // store delivery state in order_status while others use fulfillment_status,
       // so query both columns and include their legacy aliases.
@@ -1783,7 +1800,10 @@ const AdminDashboard = () => {
       // returns a short page so filters apply to every matching order, not only
       // the first 1,000/5,000 rows.
       const pageSize = 1000;
+      // Broad fulfillment filters (e.g. Completed) can match a huge number of rows, so only the newest are loaded.
+      const maxRows = fulfillmentStatus !== "all" ? 5000 : Infinity;
       const filtered: Order[] = [];
+      let capped = false;
       for (let page = 0; ; page += 1) {
         const { data, error } = await query.range(page * pageSize, page * pageSize + pageSize - 1);
         if (error) {
@@ -1793,8 +1813,10 @@ const AdminDashboard = () => {
         }
         filtered.push(...((data || []) as Order[]));
         if (!data || data.length < pageSize) break;
+        if (filtered.length >= maxRows) { capped = true; break; }
       }
 
+      setFulfillmentResultsCapped(capped);
       setFilteredOrdersFromDB(filtered);
     } catch (error) {
       console.error("[v0] Error querying orders from DB:", error);
@@ -1803,6 +1825,35 @@ const AdminDashboard = () => {
       setIsFilteringOrders(false);
     }
   };
+
+  const applyFulfillmentStatusFilter = (value: string) => {
+    setOrderFulfillmentStatusFilter(value);
+    setOrderPage(1);
+    setSelectedOrderIds(new Set());
+    const otherFiltersOff = orderNetworkFilter === "all" && orderFulfillmentFilter === "all" && orderPaymentStatusFilter === "all" && orderSourceFilter === "all" && orderDeliveryFilter === "all" && orderSearchTerm.trim().length === 0;
+    if (value === "all" && otherFiltersOff) {
+      setFulfillmentResultsCapped(false);
+      setFilteredOrdersFromDB([]);
+      return;
+    }
+    queryOrdersFromDB(orderNetworkFilter, orderFulfillmentFilter, orderPaymentStatusFilter, orderDeliveryFilter, orderSourceFilter, orderSearchTerm, value);
+  };
+
+  // Count of failed, not-yet-refunded orders (head-only count query, no rows are downloaded).
+  const refreshFailedFulfillmentCount = async () => {
+    const { count, error } = await supabase
+      .from("orders")
+      .select("id", { count: "exact", head: true })
+      .eq("fulfillment_status", "failed")
+      .or("refunded_amount.is.null,refunded_amount.eq.0");
+    if (!error && typeof count === "number") setFailedFulfillmentCount(count);
+  };
+
+  useEffect(() => {
+    if (activeTab !== "orders") return;
+    const timer = window.setTimeout(() => { refreshFailedFulfillmentCount(); }, 400);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, orders, filteredOrdersFromDB]);
 
   const [confirmRetryOrderId, setConfirmRetryOrderId] = useState<string | null>(null);
 
@@ -1902,6 +1953,36 @@ const AdminDashboard = () => {
       title: stopped ? "Retry stopped" : "Retry all finished",
       description: `${sent} sent, ${alreadySent} already sent, ${failed} still failed${stopped ? ` (${targets.length - processed} not attempted)` : ""}.`,
       variant: failed > 0 && sent === 0 ? "destructive" : undefined,
+    });
+  };
+
+  const getSelectedRetryTargets = () =>
+    filteredOrders.filter((o) => selectedOrderIds.has(o.id) && isRetryableFailedOrder(o));
+
+  // Manual only: one order at a time with a gap between sends, because the provider rate-limits. Uses the same retryOrder as the per-row Retry button.
+  const retrySelectedFailed = async () => {
+    if (bulkRetrying || retryingAllOrders) return;
+    const targets = getSelectedRetryTargets();
+    if (targets.length === 0) return;
+    stopBulkRetryRef.current = false;
+    setBulkRetrying(true);
+    setBulkRetryProgress({ done: 0, total: targets.length });
+    let processed = 0;
+    for (let i = 0; i < targets.length; i += 1) {
+      if (stopBulkRetryRef.current) break;
+      await retryOrder(targets[i].id);
+      processed += 1;
+      setBulkRetryProgress({ done: processed, total: targets.length });
+      if (i < targets.length - 1 && !stopBulkRetryRef.current) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+    }
+    setBulkRetrying(false);
+    setSelectedOrderIds(new Set());
+    refreshFailedFulfillmentCount();
+    toast({
+      title: stopBulkRetryRef.current ? "Retry stopped" : "Retry selected finished",
+      description: `${processed} of ${targets.length} order(s) were sent for retry. Check each row for the result.`,
     });
   };
 
@@ -2829,7 +2910,7 @@ const AdminDashboard = () => {
   const filteredUsers = userSearchTerm.length > 0 ? profileSearch.results : users;
   
   // Use database filtered results if filters are active, otherwise use search results
-  let baseOrders = (orderNetworkFilter !== "all" || orderFulfillmentFilter !== "all" || orderPaymentStatusFilter !== "all" || orderSourceFilter !== "all" || orderDeliveryFilter !== "all" || orderSearchTerm.trim().length > 0)
+  let baseOrders = (orderNetworkFilter !== "all" || orderFulfillmentFilter !== "all" || orderPaymentStatusFilter !== "all" || orderSourceFilter !== "all" || orderDeliveryFilter !== "all" || orderFulfillmentStatusFilter !== "all" || orderSearchTerm.trim().length > 0)
     ? filteredOrdersFromDB
     : orders;
 
@@ -3283,10 +3364,36 @@ const AdminDashboard = () => {
               </div>
 
               {/* Order Filters */}
-              <div className="flex gap-2 flex-wrap">
+              <div className="flex gap-2 flex-wrap items-center">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={orderFulfillmentStatusFilter === "failed" ? "destructive" : "outline"}
+                  className={orderFulfillmentStatusFilter === "failed" ? "" : "border-destructive/50 text-destructive hover:bg-destructive/10"}
+                  aria-pressed={orderFulfillmentStatusFilter === "failed"}
+                  onClick={() => applyFulfillmentStatusFilter(orderFulfillmentStatusFilter === "failed" ? "all" : "failed")}
+                >
+                  <AlertCircle className="h-4 w-4 mr-1" />
+                  Failed fulfillment
+                  <span className={`ml-2 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold ${orderFulfillmentStatusFilter === "failed" ? "bg-background text-destructive" : failedFulfillmentCount > 0 ? "bg-destructive text-destructive-foreground" : "bg-muted text-muted-foreground"}`}>
+                    {failedFulfillmentCount}
+                  </span>
+                </Button>
+
+                <Select value={orderFulfillmentStatusFilter} onValueChange={applyFulfillmentStatusFilter}>
+                  <SelectTrigger className="w-52" aria-label="Fulfillment status"><SelectValue placeholder="Fulfillment" /></SelectTrigger>
+                  <SelectContent>
+                    {FULFILLMENT_STATUS_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.value === "all" ? "Fulfillment: All" : option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
                 <Select value={orderNetworkFilter} onValueChange={(value) => {
                   setOrderNetworkFilter(value);
-                  if (value === "all" && orderFulfillmentFilter === "all" && orderPaymentStatusFilter === "all" && orderDeliveryFilter === "all") {
+                  if (value === "all" && orderFulfillmentFilter === "all" && orderPaymentStatusFilter === "all" && orderDeliveryFilter === "all" && orderFulfillmentStatusFilter === "all") {
                     setFilteredOrdersFromDB([]);
                   } else {
                     queryOrdersFromDB(value, orderFulfillmentFilter, orderPaymentStatusFilter, orderDeliveryFilter);
@@ -3307,7 +3414,7 @@ const AdminDashboard = () => {
 
                 <Select value={orderFulfillmentFilter} onValueChange={(value) => {
                   setOrderFulfillmentFilter(value);
-                  if (orderNetworkFilter === "all" && value === "all" && orderPaymentStatusFilter === "all" && orderDeliveryFilter === "all") {
+                  if (orderNetworkFilter === "all" && value === "all" && orderPaymentStatusFilter === "all" && orderDeliveryFilter === "all" && orderFulfillmentStatusFilter === "all") {
                     setFilteredOrdersFromDB([]);
                   } else {
                     queryOrdersFromDB(orderNetworkFilter, value, orderPaymentStatusFilter, orderDeliveryFilter);
@@ -3325,7 +3432,7 @@ const AdminDashboard = () => {
 
                 <Select value={orderPaymentStatusFilter} onValueChange={(value) => {
                   setOrderPaymentStatusFilter(value);
-                  if (orderNetworkFilter === "all" && orderFulfillmentFilter === "all" && value === "all" && orderDeliveryFilter === "all") {
+                  if (orderNetworkFilter === "all" && orderFulfillmentFilter === "all" && value === "all" && orderDeliveryFilter === "all" && orderFulfillmentStatusFilter === "all") {
                     setFilteredOrdersFromDB([]);
                   } else {
                     queryOrdersFromDB(orderNetworkFilter, orderFulfillmentFilter, value, orderDeliveryFilter);
@@ -3343,7 +3450,7 @@ const AdminDashboard = () => {
 
                 <Select value={orderSourceFilter} onValueChange={(value) => {
                   setOrderSourceFilter(value);
-                  if (orderNetworkFilter === "all" && orderFulfillmentFilter === "all" && orderPaymentStatusFilter === "all" && value === "all" && orderDeliveryFilter === "all") {
+                  if (orderNetworkFilter === "all" && orderFulfillmentFilter === "all" && orderPaymentStatusFilter === "all" && value === "all" && orderDeliveryFilter === "all" && orderFulfillmentStatusFilter === "all") {
                     setFilteredOrdersFromDB([]);
                   } else {
                     queryOrdersFromDB(orderNetworkFilter, orderFulfillmentFilter, orderPaymentStatusFilter, orderDeliveryFilter, value);
@@ -3362,7 +3469,7 @@ const AdminDashboard = () => {
 
                 <Select value={orderDeliveryFilter} onValueChange={(value) => {
                   setOrderDeliveryFilter(value);
-                  if (orderNetworkFilter === "all" && orderFulfillmentFilter === "all" && orderPaymentStatusFilter === "all" && orderSourceFilter === "all" && value === "all") {
+                  if (orderNetworkFilter === "all" && orderFulfillmentFilter === "all" && orderPaymentStatusFilter === "all" && orderSourceFilter === "all" && value === "all" && orderFulfillmentStatusFilter === "all") {
                     setFilteredOrdersFromDB([]);
                   } else {
                     queryOrdersFromDB(orderNetworkFilter, orderFulfillmentFilter, orderPaymentStatusFilter, value, orderSourceFilter);
@@ -3400,12 +3507,44 @@ const AdminDashboard = () => {
                 return (
                   <>
                     <p className="text-sm text-muted-foreground">
-                      Showing {filteredOrders.length === 0 ? 0 : (orderPage - 1) * PAGE_SIZE + 1} - {Math.min(orderPage * PAGE_SIZE, filteredOrders.length)} of {totalCounts.orders} orders
+                      Showing {filteredOrders.length === 0 ? 0 : (orderPage - 1) * PAGE_SIZE + 1} - {Math.min(orderPage * PAGE_SIZE, filteredOrders.length)} of {orderFulfillmentStatusFilter !== "all" ? filteredOrders.length : totalCounts.orders} orders
+                      {fulfillmentResultsCapped && " (showing the newest 5,000 matching orders — narrow with date, search or network filters)"}
                     </p>
                     <Card className="border-border">
                       {selectedOrderIds.size > 0 && (
-                        <div className="p-3 bg-cyan-500/10 border-b border-cyan-500/30 flex items-center justify-between">
+                        <div className="p-3 bg-cyan-500/10 border-b border-cyan-500/30 flex flex-wrap items-center justify-between gap-2">
                           <p className="text-sm font-medium text-cyan-400">{selectedOrderIds.size} order{selectedOrderIds.size !== 1 ? "s" : ""} selected</p>
+                          {orderFulfillmentStatusFilter === "failed" && (
+                            <div className="flex items-center gap-2">
+                              {bulkRetrying ? (
+                                <>
+                                  <span className="text-sm text-muted-foreground">Retrying {bulkRetryProgress.done}/{bulkRetryProgress.total}…</span>
+                                  <Button size="sm" variant="outline" onClick={() => { stopBulkRetryRef.current = true; }}>Stop</Button>
+                                </>
+                              ) : (
+                                <Button size="sm" variant="outline" disabled={retryingAllOrders || getSelectedRetryTargets().length === 0} onClick={() => setConfirmBulkRetry(true)}>
+                                  <RefreshCw className="h-4 w-4 mr-1" /> Retry selected ({getSelectedRetryTargets().length})
+                                </Button>
+                              )}
+                            </div>
+                          )}
+                          <AlertDialog open={confirmBulkRetry} onOpenChange={setConfirmBulkRetry}>
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>Retry {getSelectedRetryTargets().length} selected order(s)?</AlertDialogTitle>
+                                <AlertDialogDescription>
+                                  Orders are sent one at a time with a short gap between them because the provider rate-limits.
+                                  {getSelectedRetryTargets().some((o) => getProviderMarker(o.api_response) === "NOT_CONFIRMED_BY_PROVIDER") &&
+                                    " Some selected orders are marked \"Not confirmed — check provider first\". Make sure they are not already on the provider's dashboard, otherwise the customer may receive the data twice."}
+                                  {" "}Orders that are being checked with the provider or already received are skipped.
+                                </AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                <AlertDialogAction onClick={() => { setConfirmBulkRetry(false); retrySelectedFailed(); }}>Retry selected</AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
                           <select
                             value={refundAction}
                             onChange={(e) => {
@@ -3423,9 +3562,9 @@ const AdminDashboard = () => {
                         </div>
                       )}
                       <Table>
-                        <TableHeader><TableRow><TableHead style={{ width: "40px" }}><input type="checkbox" checked={selectedOrderIds.size === paginated.length && paginated.length > 0} onChange={(e) => { if (e.target.checked) { setSelectedOrderIds(new Set(paginated.map(o => o.id))); } else { setSelectedOrderIds(new Set()); } }} className="rounded border-border" /></TableHead><TableHead>Date & Time</TableHead><TableHead>Phone</TableHead><TableHead>Network</TableHead><TableHead>Provider</TableHead><TableHead>Size</TableHead><TableHead>Amount</TableHead><TableHead>Refund</TableHead><TableHead>Source</TableHead><TableHead>Method</TableHead><TableHead>Payment</TableHead><TableHead>Fulfillment</TableHead><TableHead>Order Status</TableHead><TableHead>Actions</TableHead></TableRow></TableHeader>
+                        <TableHeader><TableRow><TableHead style={{ width: "40px" }}><input type="checkbox" checked={selectedOrderIds.size === paginated.length && paginated.length > 0} onChange={(e) => { if (e.target.checked) { setSelectedOrderIds(new Set(paginated.map(o => o.id))); } else { setSelectedOrderIds(new Set()); } }} className="rounded border-border" /></TableHead><TableHead>Date & Time</TableHead><TableHead>Phone</TableHead><TableHead>Network</TableHead><TableHead>Provider</TableHead><TableHead>Size</TableHead><TableHead>Amount</TableHead><TableHead>Refund</TableHead><TableHead>Source</TableHead><TableHead>Method</TableHead><TableHead>Payment</TableHead><TableHead>Fulfillment</TableHead><TableHead>Order Status</TableHead>{orderFulfillmentStatusFilter === "failed" && <><TableHead>Last Sent</TableHead><TableHead>Failure Reason</TableHead></>}<TableHead>Actions</TableHead></TableRow></TableHeader>
                         <TableBody>
-                          {paginated.length === 0 ? <TableRow><TableCell colSpan={13} className="text-center text-muted-foreground py-8">No orders match your search.</TableCell></TableRow> :
+                          {paginated.length === 0 ? <TableRow><TableCell colSpan={orderFulfillmentStatusFilter === "failed" ? 16 : 14} className="text-center text-muted-foreground py-8">No orders match your search.</TableCell></TableRow> :
                             paginated.map((order) => {
                               // Determine source
                               const agentStore = order.agent_store_id ? agents.find(a => a.id === order.agent_store_id) : null;
@@ -3554,7 +3693,7 @@ const AdminDashboard = () => {
                                     )}
                                   </div>
                                 </TableCell>
-                                <TableCell><Badge variant="outline" className="text-xs">{order.payment_method === "wallet" ? "Wallet" : "Paystack"}</Badge></TableCell>
+                                <TableCell><Badge variant="outline" className="text-xs">{orderFulfillmentStatusFilter === "failed" ? (order.payment_method || "paystack") : order.payment_method === "wallet" ? "Wallet" : "Paystack"}</Badge></TableCell>
                                 <TableCell>
                                   {/* Payment status: for failed orders that have been refunded,
                                       show "paid" because the customer did pay — then show refund badge */}
@@ -3624,6 +3763,12 @@ const AdminDashboard = () => {
                                     return <Badge className={cls}>{osLabel}</Badge>;
                                   })()}
                                 </TableCell>
+                                {orderFulfillmentStatusFilter === "failed" && (
+                                  <>
+                                    <TableCell className="text-sm text-muted-foreground whitespace-nowrap">{order.last_provider_sent_at ? new Date(order.last_provider_sent_at).toLocaleString() : "—"}</TableCell>
+                                    <TableCell><FailedOrderReasonCell apiResponse={order.api_response} /></TableCell>
+                                  </>
+                                )}
                                 <TableCell>
                                   <div className="flex gap-1 flex-wrap">
                                     {order.fulfillment_status === "failed" &&
