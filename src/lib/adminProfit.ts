@@ -27,11 +27,28 @@ export interface ProfitUtilityType {
   profit: number;
 }
 
+export interface OwnedStoreProfit {
+  store_id: string;
+  store_kind: string;
+  store_name: string | null;
+  profit: number;
+  entries: number;
+}
+
+export interface OwnedStoresProfit {
+  profit: number;
+  stores: OwnedStoreProfit[];
+  by_kind: Record<string, number>;
+  note?: string | null;
+}
+
 export interface ProfitReport {
   period: string;
   from: string;
   to: string;
   total_profit: number;
+  platform_profit?: number;
+  owned_stores?: OwnedStoresProfit | null;
   data: {
     orders: number;
     gb: number;
@@ -54,6 +71,7 @@ export interface ProfitReport {
     profit: number;
     transfer_fee_each: number;
     loss_making_withdrawals: number;
+    owned_store_withdrawals_excluded?: number;
   } | null;
   free_data: {
     orders: number;

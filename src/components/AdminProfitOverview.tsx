@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import AdminProfitExtras from "@/components/AdminProfitExtras";
+import AdminOwnedStoresCard from "@/components/AdminOwnedStoresCard";
 import {
   PROFIT_PERIODS,
   formatCount,
@@ -210,6 +211,11 @@ export default function AdminProfitOverview() {
                     Could not include additional profit: {(extrasTotalQuery.error as Error).message}
                   </p>
                 )}
+                {data.owned_stores && data.platform_profit != null && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Platform {formatMoney(data.platform_profit)} + Your stores {formatMoney(data.owned_stores.profit)}
+                  </p>
+                )}
                 <p className="mt-1 text-xs text-muted-foreground">{formatRange(data.from, data.to)}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Refunded orders are excluded: {formatCount(data.refunds?.total_orders)} refunded in this period.
@@ -297,6 +303,8 @@ export default function AdminProfitOverview() {
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {data.owned_stores && <AdminOwnedStoresCard ownedStores={data.owned_stores} />}
+
             <ServiceCard
               title="Data"
               count={`${formatCount(data.data.orders)} orders`}
@@ -362,6 +370,12 @@ export default function AdminProfitOverview() {
                 },
               ]}
             >
+              {num(data.withdrawals?.owned_store_withdrawals_excluded) > 0 && (
+                <p className="pt-1 text-xs text-muted-foreground">
+                  Fees on your own stores&apos; withdrawals are not counted (
+                  {formatCount(data.withdrawals?.owned_store_withdrawals_excluded)})
+                </p>
+              )}
               {num(data.withdrawals?.loss_making_withdrawals) > 0 && (
                 <p className="pt-1 text-xs text-amber-600 dark:text-amber-400">
                   {formatCount(data.withdrawals?.loss_making_withdrawals)} withdrawals were below GH₵20, so the fee was
