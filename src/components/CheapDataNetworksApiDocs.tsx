@@ -8,7 +8,6 @@ const NETWORKS: Array<{ code: string; name: string }> = [
   { code: "mtn_express", name: "MTN Ghana" },
   { code: "telecel", name: "Telecel Ghana" },
   { code: "airteltigo", name: "AirtelTigo Ghana" },
-  { code: "mtn_mashup", name: "MTN Mashup" },
   { code: "mashup", name: "Mashup" },
   { code: "mtn_special", name: "MTN Special" },
   { code: "telecel_special", name: "Telecel Special" },
