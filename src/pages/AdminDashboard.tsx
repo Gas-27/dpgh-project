@@ -1769,6 +1769,10 @@ const AdminDashboard = () => {
           ? query.eq("fulfillment_status", fulfillmentStatusValues[0])
           : query.in("fulfillment_status", fulfillmentStatusValues);
       }
+      if (fulfillmentStatus === "failed") {
+        const failedSince = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+        query = query.gte("created_at", failedSince);
+      }
 
       // Apply normalized delivery status directly on DB. Some historical orders
       // store delivery state in order_status while others use fulfillment_status,
@@ -1801,7 +1805,7 @@ const AdminDashboard = () => {
       // the first 1,000/5,000 rows.
       const pageSize = 1000;
       // Broad fulfillment filters (e.g. Completed) can match a huge number of rows, so only the newest are loaded.
-      const maxRows = fulfillmentStatus !== "all" ? 5000 : Infinity;
+      const maxRows = fulfillmentStatus !== "all" && fulfillmentStatus !== "failed" ? 5000 : Infinity;
       const filtered: Order[] = [];
       let capped = false;
       for (let page = 0; ; page += 1) {
@@ -1845,6 +1849,7 @@ const AdminDashboard = () => {
       .from("orders")
       .select("id", { count: "exact", head: true })
       .eq("fulfillment_status", "failed")
+      .gte("created_at", new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString())
       .or("refunded_amount.is.null,refunded_amount.eq.0");
     if (!error && typeof count === "number") setFailedFulfillmentCount(count);
   };
@@ -3374,7 +3379,7 @@ const AdminDashboard = () => {
                   onClick={() => applyFulfillmentStatusFilter(orderFulfillmentStatusFilter === "failed" ? "all" : "failed")}
                 >
                   <AlertCircle className="h-4 w-4 mr-1" />
-                  Failed fulfillment
+                  Failed fulfillment (last 48 hours)
                   <span className={`ml-2 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold ${orderFulfillmentStatusFilter === "failed" ? "bg-background text-destructive" : failedFulfillmentCount > 0 ? "bg-destructive text-destructive-foreground" : "bg-muted text-muted-foreground"}`}>
                     {failedFulfillmentCount}
                   </span>
