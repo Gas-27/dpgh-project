@@ -217,6 +217,15 @@ Checklist Answers:
 ${screenshotUrl ? `\nData Balance Screenshot: ${screenshotUrl}` : "\nNo data balance screenshot provided"}
 ${smsScreenshotUrl ? `\nSMS Confirmation Screenshot: ${smsScreenshotUrl}` : ""}`;
 
+      const rawOrderStatus = String(order.fulfillment_status || order.status || "").toLowerCase();
+      const isDeliveredOrder = rawOrderStatus === "delivered" || rawOrderStatus === "completed";
+      const statusLabel = rawOrderStatus
+        ? rawOrderStatus.charAt(0).toUpperCase() + rawOrderStatus.slice(1)
+        : "Unknown";
+      const statusLine = isDeliveredOrder
+        ? "Delivered (Not Received)"
+        : `${statusLabel} (customer reports a problem)`;
+
       const complaintDetails = `📱 Order Complaint Report
 ━━━━━━━━━━━━━━━━━━━━━━━━
 Order Date: ${new Date(order.created_at).toLocaleString()}
@@ -225,7 +234,7 @@ Package Size: ${packageLabel}
 Data: ${packageLabel}
 Amount: GHC ${Number(order.amount).toFixed(2)}
 Customer: ${order.customer_number}
-Status: Delivered (Not Received)
+Status: ${statusLine}
 Order ID: ${order.id}
 ${checklistSummary}
 ⚠️ Issue: Data shows delivered but not received.

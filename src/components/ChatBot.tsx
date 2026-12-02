@@ -271,14 +271,21 @@ async function submitReport(args: {
   owes_momo: boolean;
   owes_bundles: boolean;
   notes?: string;
+  order_status?: string;
   screenshot_url?: string;
   sms_screenshot_url?: string;
 }): Promise<{ success: boolean; complaint_id?: string; message: string; blocked?: boolean; reason?: string }> {
   try {
+    const orderStatus = (args.order_status ?? '').toLowerCase();
+    const wasDelivered = !orderStatus || orderStatus === 'delivered' || orderStatus === 'completed';
+    const statusLabel = orderStatus.charAt(0).toUpperCase() + orderStatus.slice(1);
+    const defaultDetails = wasDelivered
+      ? 'Customer reports data bundle was not received after delivery was confirmed. Submitted via support chat.'
+      : `Status: ${statusLabel} (customer reports a problem). Submitted via support chat.`;
     const basePayload: Record<string, unknown> = {
       complaint_type: 'not_received',
       complaint_title: 'Delivered but Data Not Received',
-      complaint_details: args.notes ?? 'Customer reports data bundle was not received after delivery was confirmed. Submitted via support chat.',
+      complaint_details: args.notes ?? defaultDetails,
       customer_number: args.phone_number,
       status: 'in-progress',
     };
@@ -542,6 +549,7 @@ function ReportForm({ order, onSubmit, onCancel }: ReportFormProps) {
       owes_momo: false,
       owes_bundles: false,
       notes: notes.trim() || undefined,
+      order_status: order.status,
       screenshot_url: s1Url ?? undefined,
       sms_screenshot_url: s2Url ?? undefined,
     });
