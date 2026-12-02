@@ -1912,7 +1912,24 @@ const AdminDashboard = () => {
     // Refunds are executed atomically by the database. The dashboard must never
     // credit a wallet directly because the order update can invoke refund logic too.
     for (const orderId of refundableIds) {
-      const { data, error } = await supabase.rpc("admin_refund_order_wallet", { p_order_id: orderId });
+      const target: any = orders.find((candidate) => candidate.id === orderId);
+      const paidWithPaystack = !!target && String(target.payment_method ?? "").toLowerCase().includes("paystack") && !!target.paystack_reference && !target.api_user;
+      let data: any = null;
+      let error: { message?: string } | null = null;
+      if (paidWithPaystack) {
+        const result = await supabase.functions.invoke("admin-refund-order", { body: { order_id: orderId } });
+        data = result.data;
+        error = result.error;
+        if (result.error && (result.error as any).context?.json) {
+          const detail = await (result.error as any).context.json().catch(() => null);
+          if (detail?.error) error = { message: detail.error };
+        }
+        if (!error && data?.success) data = { ...data, status: data.already_allocated ? "already_refunded" : "refunded" };
+      } else {
+        const result = await supabase.rpc("admin_refund_order_wallet", { p_order_id: orderId });
+        data = result.data;
+        error = result.error;
+      }
       if (error) {
         console.error("[v0] Database refund failed:", orderId, error);
         const failureMessage = error.message || "The database refund could not be completed.";
