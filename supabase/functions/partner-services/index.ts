@@ -18,6 +18,7 @@
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { BLOCKED_MESSAGE, containsBlockedNumber } from "../_shared/blocklist.ts";
+import { authorizeApiKey, extractApiKey, withHeaders } from "../_shared/api-authorize.ts";
 
 type JsonObject = Record<string, unknown>;
 
@@ -53,7 +54,7 @@ const MAX_AMOUNT = 5000;
 
 const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
-function respond(body: unknown, status = 200) {
+function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: CORS_HEADERS });
 }
 
@@ -85,14 +86,6 @@ function localPhone(value: unknown) {
   const digits = String(value ?? "").replace(/\D/g, "");
   const local = digits.startsWith("233") ? `0${digits.slice(3)}` : digits;
   return PHONE_PATTERN.test(local) ? local : "";
-}
-
-async function authenticate(request: Request) {
-  const key = request.headers.get("x-api-key") || request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  if (!key) return null;
-  const { data, error } = await supabase.from("api_users").select("id, active, api_wallet").eq("api_key", key.trim()).maybeSingle();
-  if (error || !data || data.active === false) return null;
-  return data as { id: string; active: boolean | null; api_wallet: number | null };
 }
 
 async function gateway(body: JsonObject) {
@@ -287,10 +280,15 @@ Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
 
   try {
-    const user = await authenticate(request);
-    if (!user) return respond({ error: "Invalid or inactive API key" }, 401);
+    const authorization = await authorizeApiKey(supabase, extractApiKey(request), "partner-services", CORS_HEADERS);
+    if (!authorization.ok) return authorization.response;
+    const user = { id: authorization.auth.api_user_id };
+    const respond = (body: unknown, status = 200) => withHeaders(jsonResponse(body, status), authorization.rateHeaders);
 
-    if (request.method === "GET") return respond({ success: true, ...(await catalogue(user, new URL(request.url).searchParams.get("network"))) });
+    if (request.method === "GET") {
+      const { data: walletRow } = await supabase.from("api_users").select("api_wallet").eq("id", user.id).maybeSingle();
+      return respond({ success: true, ...(await catalogue({ api_wallet: walletRow?.api_wallet ?? 0 }, new URL(request.url).searchParams.get("network"))) });
+    }
     if (request.method !== "POST") return respond({ error: "Method not allowed" }, 405);
 
     const body = (await request.json()) as JsonObject;
@@ -321,8 +319,8 @@ Deno.serve(async (request) => {
       wallet_balance: Number(wallet?.api_wallet ?? 0),
     });
   } catch (error) {
-    if (error instanceof RequestError) return respond({ success: false, error: error.message }, error.status);
+    if (error instanceof RequestError) return jsonResponse({ success: false, error: error.message }, error.status);
     console.error("[partner-services] unexpected error", error instanceof Error ? error.message : error);
-    return respond({ success: false, error: "Purchase failed" }, 500);
+    return jsonResponse({ success: false, error: "Purchase failed" }, 500);
   }
 });
