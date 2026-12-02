@@ -78,6 +78,7 @@ import NotificationPopup from "@/components/NotificationPopup";
 import PrivateShareMySubscriptions from "@/components/PrivateShareMySubscriptions";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { USSD_CODES, USSD_SECONDARY_NOTE, ussdTelHref } from "@/lib/ussdCodes";
 
 interface DataPackage {
   id: string;
@@ -1436,23 +1437,38 @@ case "api-key":
             <div className="text-center md:text-left">
               <p className="text-sm text-muted-foreground mb-1">Buy with USSD when you do not have data to come online</p>
   <p className="text-xs text-muted-foreground max-w-2xl">Orders made through USSD are guest orders and will not appear in this dashboard. Track them through USSD or the Track Order Status section on the main site.</p>
-              <div className="flex items-center justify-center md:justify-start gap-3">
+              <div className="flex flex-wrap items-start justify-center md:justify-start gap-3">
                 <div className="p-3 bg-primary/20 rounded-lg">
-                  <p className="text-2xl font-bold font-mono text-primary">*365*778#</p>
+                  <p className="text-2xl font-bold font-mono text-primary">{USSD_CODES.primary}</p>
                 </div>
-
+                <div className="p-3 bg-primary/20 rounded-lg">
+                  <p className="text-2xl font-bold font-mono text-primary">{USSD_CODES.secondary}</p>
+                  <p className="text-[11px] text-muted-foreground mt-1 max-w-[11rem]">{USSD_SECONDARY_NOTE}</p>
+                </div>
               </div>
             </div>
-            <Button 
-              variant="default"
-              size="sm"
-              onClick={() => {
-                window.location.href = "tel:*365*778%23";
-              }}
-              className="bg-green-600 hover:bg-green-700"
-            >
-              <Phone className="h-4 w-4 mr-2" /> Call
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button 
+                variant="default"
+                size="sm"
+                onClick={() => {
+                  window.location.href = ussdTelHref("primary");
+                }}
+                className="bg-green-600 hover:bg-green-700"
+              >
+                <Phone className="h-4 w-4 mr-2" /> Call {USSD_CODES.primary}
+              </Button>
+              <Button 
+                variant="default"
+                size="sm"
+                onClick={() => {
+                  window.location.href = ussdTelHref("secondary");
+                }}
+                className="bg-green-600 hover:bg-green-700"
+              >
+                <Phone className="h-4 w-4 mr-2" /> Call {USSD_CODES.secondary}
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>

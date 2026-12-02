@@ -72,6 +72,7 @@ import ScheduleDataPurchase from "@/components/ScheduleDataPurchase";
 import NotificationPopup from "@/components/NotificationPopup";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { USSD_CODES, USSD_SECONDARY_NOTE } from "@/lib/ussdCodes";
 
 // Helper function to get current order stage
 function getOrderStatusLabel(status: string): string {
@@ -2231,21 +2232,34 @@ return (
                     <div className="text-center space-y-3">
                       <p className="text-xs text-muted-foreground">Your customers can buy data via USSD</p>
                       <div className="p-4 bg-primary/10 rounded-lg border border-primary/30">
-                        <p className="text-2xl font-bold font-mono text-primary">*365*778#</p>
+                        <p className="text-2xl font-bold font-mono text-primary">{USSD_CODES.primary}</p>
+                        <p className="text-2xl font-bold font-mono text-primary mt-1">{USSD_CODES.secondary}</p>
+                        <p className="text-[11px] text-muted-foreground">{USSD_SECONDARY_NOTE}</p>
                         <p className="text-sm text-muted-foreground mt-2">Access Code:</p>
                         <p className="text-3xl font-bold font-mono text-foreground">{subagentStore.topup_reference}</p>
                       </div>
-                      <Button 
-                        variant="outline" 
-                        size="sm"
-                        className="w-full"
-                        onClick={() => {
-                          navigator.clipboard.writeText("*365*778#");
-                          toast({ title: "Copied!", description: "USSD code copied to clipboard" });
-                        }}
-                      >
-                        <Copy className="h-4 w-4 mr-2" /> Copy USSD Code
-                      </Button>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <Button 
+                          variant="outline" 
+                          size="sm"
+                          onClick={() => {
+                            navigator.clipboard.writeText(USSD_CODES.primary);
+                            toast({ title: "Copied!", description: `${USSD_CODES.primary} copied to clipboard` });
+                          }}
+                        >
+                          <Copy className="h-4 w-4 mr-2" /> Copy {USSD_CODES.primary}
+                        </Button>
+                        <Button 
+                          variant="outline" 
+                          size="sm"
+                          onClick={() => {
+                            navigator.clipboard.writeText(USSD_CODES.secondary);
+                            toast({ title: "Copied!", description: `${USSD_CODES.secondary} copied to clipboard` });
+                          }}
+                        >
+                          <Copy className="h-4 w-4 mr-2" /> Copy {USSD_CODES.secondary}
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -3329,7 +3343,7 @@ handleMobileNumberChange(digits);
                         </div>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {storeForm.show_ussd_on_storefront !== false ? "The USSD code (*365*778#) and your access code will be displayed on your storefront." : "USSD information will be hidden from your storefront."}
+                        {storeForm.show_ussd_on_storefront !== false ? `The USSD codes (${USSD_CODES.primary} and ${USSD_CODES.secondary}) and your access code will be displayed on your storefront.` : "USSD information will be hidden from your storefront."}
                       </p>
                     </div>
                     <div className="border-t border-border pt-4 mt-4">

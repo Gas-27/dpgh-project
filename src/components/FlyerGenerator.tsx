@@ -10,6 +10,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { toPng } from "html-to-image";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { USSD_CODES, USSD_SECONDARY_NOTE } from "@/lib/ussdCodes";
 
 interface DataPackage {
     id: string;
@@ -65,7 +66,7 @@ const FlyerGenerator = ({
     const [shareText, setShareText] = useState("");
 
     useEffect(() => {
-        const ussdText = !SHOW_USSD ? "" : `\n\n📲 USSD: *365*778#${topupReference ? `\n🔑 Access Code: ${topupReference}` : ""}`;
+        const ussdText = !SHOW_USSD ? "" : `\n\n📲 USSD: ${USSD_CODES.primary} or ${USSD_CODES.secondary} (${USSD_CODES.secondary} ${USSD_SECONDARY_NOTE})${topupReference ? `\n🔑 Access Code: ${topupReference}` : ""}`;
         setShareText(`🎉 Get the best data deals from ${storeName}!\n\n📱 MTN • AirtelTigo • Telecel\n💨 Instant delivery • 24/7 Support${ussdText}\n\nVisit: ${storeUrl}\nWhatsApp: ${whatsappNumber}`);
     }, [storeName, storeUrl, whatsappNumber, topupReference]);
 
@@ -438,7 +439,8 @@ const FlyerGenerator = ({
                             </div>
                             <div>
                                 <div style={{ fontSize: 11, color: flyerColors.buttonBg, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1 }}>USSD CODE</div>
-                                <div style={{ fontSize: 28, fontWeight: 900, color: "#fff", marginTop: 2, fontFamily: "monospace" }}>*365*778#</div>
+                                <div style={{ fontSize: 28, fontWeight: 900, color: "#fff", marginTop: 2, fontFamily: "monospace" }}>{USSD_CODES.primary}</div>
+                                <div style={{ fontSize: 16, fontWeight: 800, color: "#fff", marginTop: 2, fontFamily: "monospace" }}>or {USSD_CODES.secondary}</div>
                                 <div style={{ fontSize: 11, color: "#666", marginTop: 2 }}>Dial to purchase instantly.</div>
                             </div>
                         </div>

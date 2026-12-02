@@ -13,12 +13,13 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { USSD_CODES, USSD_SECONDARY_NOTE } from "@/lib/ussdCodes";
 
 export type StoreInfo = { storeName: string; storeUrl: string; supportNumber: string; storeId?: string; accessCode?: string };
 
-export const USSD_CODE = "*365*778#";
+export const USSD_CODE = USSD_CODES.primary;
 
-export const ussdMessageLines = (accessCode?: string) => SHOW_USSD ? [`USSD: ${USSD_CODE}`, ...(accessCode ? [`Access Code: ${accessCode}`] : [])] : [];
+export const ussdMessageLines = (accessCode?: string) => SHOW_USSD ? [`USSD: ${USSD_CODES.primary} or ${USSD_CODES.secondary} (${USSD_CODES.secondary} ${USSD_SECONDARY_NOTE})`, ...(accessCode ? [`Access Code: ${accessCode}`] : [])] : [];
 
 export const slug = (value: string) => (value || "store").toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
