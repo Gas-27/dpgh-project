@@ -822,10 +822,8 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     setLoadingSubSubagents(true);
     try {
       // Get all subagent IDs for this agent
-      const { data: subagentRows } = await supabase
-        .from("subagent_stores")
-        .select("id, store_name")
-        .eq("agent_store_id", agentStoreId);
+      const { data: subagentRows } = await (supabase as any)
+        .rpc("get_subagent_stores_private", { p_agent_store_id: agentStoreId });
 
       if (!subagentRows || subagentRows.length === 0) {
         setSubSubagents([]);
@@ -833,13 +831,8 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
         return;
       }
 
-      const subagentIds = subagentRows.map((s: any) => s.id);
-
-      // Get all sub-subagents for those subagents
-      const { data: ssaRows } = await supabase
-        .from("sub_subagent_stores")
-        .select("*")
-        .in("subagent_store_id", subagentIds);
+      const { data: ssaRows } = await (supabase as any)
+        .rpc("get_sub_subagent_stores_private", { p_agent_store_id: agentStoreId });
 
       // Enrich with parent subagent name
       const enriched = (ssaRows || []).map((ssa: any) => {
@@ -995,7 +988,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
         // Fetch personal purchases made from the Packages/UserDashboard page (customer_id = auth user, no agent_store_id)
         supabase.from("orders").select("*", { count: "exact" }).eq("customer_id", effectiveUserId).is("agent_store_id", null).order("created_at", { ascending: false }).range(0, 999),
         supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", sd.id).order("created_at", { ascending: false }),
-        supabase.from("subagent_stores").select("*").eq("agent_store_id", sd.id).order("created_at", { ascending: false }),
+        (supabase as any).rpc("get_subagent_stores_private", { p_agent_store_id: sd.id }).order("created_at", { ascending: false }),
         supabase.from("agent_custom_base_prices").select("package_id, custom_base_price").eq("agent_store_id", sd.id),
         supabase.from("subagent_package_prices").select("package_id, base_price").eq("agent_store_id", sd.id),
         supabase.from("agent_special_mtn_mashup_pricing").select("tier_1_price, tier_2_price, tier_3_price, tier_4_price").eq("agent_id", effectiveUserId).maybeSingle(),

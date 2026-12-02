@@ -610,11 +610,9 @@ const SubSubagentDashboard = () => {
       // If we have a resolved store id, load directly by id
       if (resolvedStoreId) {
         console.log("[v0] SubagentDashboard - Loading by storeId:", resolvedStoreId);
-        const { data: storeData, error: storeErr } = await supabase
-          .from("sub_subagent_stores")
-          .select("id, store_name, whatsapp_number, support_number, momo_number, momo_name, momo_network, wallet_balance, approved, created_at, whatsapp_group, updated_at, subagent_store_id, agent_store_id, topup_reference, custom_domain, custom_domain_status")
-          .eq("id", resolvedStoreId)
-          .single();
+        const { data: storeRowsById, error: storeErr } = await (supabase as any)
+          .rpc("get_sub_subagent_stores_private", { p_ids: [resolvedStoreId] });
+        const storeData = storeRowsById?.[0];
 
         if (storeErr || !storeData) {
           console.error("[v0] Error fetching subagent store by ID:", storeErr);
@@ -737,10 +735,8 @@ const SubSubagentDashboard = () => {
         // Fetch subsubagent store first (needed for other queries)
         // Filter by user_id to ensure each subsubagent only sees their own store
         console.log("[v0] Querying sub_subagent_stores with user_id:", effectiveUserId);
-        const { data: storeData, error: storeErr } = await supabase
-          .from("sub_subagent_stores")
-          .select("id, store_name, whatsapp_number, support_number, momo_number, momo_name, momo_network, wallet_balance, approved, created_at, whatsapp_group, updated_at, subagent_store_id, agent_store_id, topup_reference, custom_domain, custom_domain_status")
-          .eq("user_id", effectiveUserId)
+        const { data: storeData, error: storeErr } = await (supabase as any)
+          .rpc("get_sub_subagent_stores_private", { p_user_ids: [effectiveUserId] })
           .order("created_at", { ascending: false });
 
         console.log("[v0] Store query result - error:", storeErr, "count:", storeData?.length);

@@ -451,12 +451,8 @@ const SubagentDashboard = () => {
 
   useWalletSync(async () => {
     if (!subagentStore?.id) return;
-    const { data } = await supabase
-      .from("subagent_stores")
-      .select("wallet_balance")
-      .eq("id", subagentStore.id)
-      .maybeSingle();
-    const balance = Number(data?.wallet_balance);
+    const { data: rows } = await (supabase as any).rpc("get_subagent_stores_private", { p_ids: [subagentStore.id] });
+    const balance = Number(rows?.[0]?.wallet_balance);
     if (Number.isFinite(balance)) {
       setSubagentStore((prev) => (prev && Number(prev.wallet_balance) !== balance ? { ...prev, wallet_balance: balance } : prev));
     }
@@ -633,11 +629,9 @@ const SubagentDashboard = () => {
       // If admin is impersonating and passed storeId, use that directly
       if (storeId) {
         console.log("[v0] SubagentDashboard - Admin impersonation with storeId:", storeId);
-        const { data: storeData, error: storeErr } = await supabase
-          .from("subagent_stores")
-  .select("id, user_id, store_name, whatsapp_number, support_number, momo_number, momo_name, momo_network, wallet_balance, approved, agent_store_id, created_at, theme_config, store_headline, whatsapp_group, topup_reference, allow_sub_subagent_registration, custom_domain, custom_domain_status")
-  .eq("id", storeId)
-          .single();
+        const { data: storeRows, error: storeErr } = await (supabase as any)
+          .rpc("get_subagent_stores_private", { p_ids: [storeId] });
+        const storeData = storeRows?.[0];
 
         if (storeErr || !storeData) {
           console.error("[v0] Error fetching subagent store by ID:", storeErr);
@@ -687,7 +681,7 @@ const SubagentDashboard = () => {
           supabase.from("subagent_package_prices").select("package_id, sell_price").eq("subagent_store_id", store.id).order("created_at", { ascending: false }),
           supabase.from("subagent_wallet_topups").select("id, amount, paystack_reference, created_at").eq("subagent_store_id", store.id).order("created_at", { ascending: false }).limit(50),
           supabase.from("agent_stores").select("whatsapp_number, support_number, store_name").eq("id", store.agent_store_id).single(),
-          supabase.from("sub_subagent_stores").select("*").eq("subagent_store_id", store.id).order("created_at", { ascending: false }),
+          (supabase as any).rpc("get_sub_subagent_stores_private", { p_subagent_store_id: store.id }).order("created_at", { ascending: false }),
   store.user_id
     ? supabase.from("transfer_recipients").select("*").eq("user_id", store.user_id).eq("status", "active").order("created_at", { ascending: false })
     : Promise.resolve({ data: [] as any[], error: null }),
@@ -816,10 +810,8 @@ const SubagentDashboard = () => {
         // Fetch subagent store first (needed for other queries)
         // Filter by user_id to ensure each subagent only sees their own store
         console.log("[v0] Querying subagent_stores with user_id:", effectiveUserId);
-        const { data: storeData, error: storeErr } = await supabase
-          .from("subagent_stores")
-  .select("id, user_id, store_name, whatsapp_number, support_number, momo_number, momo_name, momo_network, wallet_balance, approved, agent_store_id, created_at, theme_config, store_headline, whatsapp_group, topup_reference, allow_sub_subagent_registration, custom_domain, custom_domain_status")
-  .eq("user_id", effectiveUserId);
+        const { data: storeData, error: storeErr } = await (supabase as any)
+          .rpc("get_subagent_stores_private", { p_user_ids: [effectiveUserId] });
 
         console.log("[v0] Store query result - error:", storeErr, "count:", storeData?.length);
         if (storeErr) {
@@ -873,7 +865,7 @@ const SubagentDashboard = () => {
           supabase.from("subagent_package_prices").select("package_id, sell_price").eq("subagent_store_id", store.id).order("created_at", { ascending: false }),
           supabase.from("subagent_wallet_topups").select("id, amount, paystack_reference, created_at").eq("subagent_store_id", store.id).order("created_at", { ascending: false }).limit(50),
           supabase.from("agent_stores").select("whatsapp_number, support_number, store_name").eq("id", store.agent_store_id).single(),
-          supabase.from("sub_subagent_stores").select("*").eq("subagent_store_id", store.id).order("created_at", { ascending: false }),
+          (supabase as any).rpc("get_sub_subagent_stores_private", { p_subagent_store_id: store.id }).order("created_at", { ascending: false }),
           supabase.from("transfer_recipients").select("*").eq("user_id", effectiveUserId).eq("status", "active").order("created_at", { ascending: false })
         ]);
 
