@@ -160,7 +160,10 @@ const NotificationPopup = ({ surface = "all" }: { surface?: string }) => {
 
     fetchNotifications(true);
     // Re-check so expired or deleted notifications leave the ticker without a page refresh.
-    const interval = window.setInterval(() => fetchNotifications(false), 60000);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void fetchNotifications(false);
+    }, 60000);
 
     return () => {
       cancelled = true;

@@ -746,7 +746,7 @@ export function SubagentStorefront() {
     }
   }, { intervalMs: 30_000, enabled: !!store?.id && packages.length > 0 });
 
-  // Order status for a searched order list: poll every 10s only while an order is still in progress.
+  // Order status for a searched order list: poll every 30s only while an order is still in progress.
   const hasOpenOrders = searchPerformed && orders.some((order) => !isFinalOrder(order));
   usePollingRefresh(["subagent-storefront-orders", store?.id, searchQuery], async () => {
     const term = searchQuery.trim();
@@ -771,7 +771,7 @@ export function SubagentStorefront() {
           : order;
       })
     );
-  }, { intervalMs: 10_000, enabled: hasOpenOrders });
+  }, { intervalMs: 30_000, enabled: hasOpenOrders });
 
   // Notifications
   const fetchNotifications = useCallback(async () => {

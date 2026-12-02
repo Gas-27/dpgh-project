@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { WALLET_CHANGED_EVENT } from "@/lib/wallet";
 
-const POLL_INTERVAL_MS = 4000;
+const POLL_INTERVAL_MS = 30_000;
 
 // Keeps a dashboard's wallet balance live. It re-reads the balance whenever a purchase signals a
 // change, when the tab becomes visible again, and on a short timer as a safety net for purchases

@@ -16,7 +16,7 @@ export default function ActiveTabMaintenance({ active, label, onReturn }: Props)
       invalidateCache("app_settings:tab_controls");
       return fetchTabControls();
     },
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
     refetchIntervalInBackground: false,
   });
   // The subscription catalog intentionally renders inactive services as unavailable cards.

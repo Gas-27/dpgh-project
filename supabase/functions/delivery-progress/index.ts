@@ -76,7 +76,7 @@ Deno.serve(async (req) => {
   if (settingError) return json({ error: "Unable to load delivery settings" }, 500);
 
   const networks = network === "mtn_express" ? ["mtn_express", "mtn"] : [network];
-  const { data: orders, error: orderError } = await supabase.from("orders").select("id,customer_number,network,status,fulfillment_status,order_status,created_at,updated_at").in("network", networks).or("order_status.ilike.delivered,fulfillment_status.ilike.delivered,status.ilike.delivered").order("updated_at", { ascending: false }).limit(100);
+  const { data: orders, error: orderError } = await supabase.from("orders").select("id,customer_number,network,status,fulfillment_status,order_status,created_at,updated_at").in("network", networks).or("order_status.in.(delivered,Delivered),fulfillment_status.in.(delivered,Delivered),status.in.(delivered,Delivered)").order("updated_at", { ascending: false }).limit(100);
   if (orderError) return json({ error: "Unable to load delivery history" }, 500);
 
   const deliveredOrders = (orders || []).filter((order) => order.created_at && order.updated_at && new Date(order.updated_at).getTime() >= new Date(order.created_at).getTime());

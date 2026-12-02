@@ -909,7 +909,7 @@ const AgentStorefront = () => {
     } : prev);
   }, { intervalMs: 60_000, enabled: !!store?.id });
 
-  // Order status for a searched order list: poll every 10s only while an order is still in progress.
+  // Order status for a searched order list: poll every 30s only while an order is still in progress.
   const hasOpenOrders = searchPerformed && orders.some((order) => !isFinalOrder(order));
   usePollingRefresh(["agent-storefront-orders", store?.id, searchQuery], async () => {
     const term = searchQuery.trim();
@@ -925,7 +925,7 @@ const AgentStorefront = () => {
           : order;
       })
     );
-  }, { intervalMs: 10_000, enabled: hasOpenOrders });
+  }, { intervalMs: 30_000, enabled: hasOpenOrders });
 
   // ── Notifications ──
   const fetchNotifications = useCallback(async () => {
