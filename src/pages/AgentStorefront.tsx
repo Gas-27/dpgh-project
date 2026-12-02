@@ -43,6 +43,7 @@ import DraggableFAB from "@/components/DraggableFAB";
 import PromoCodeFreeDataIcon from "@/components/PromoCodeFreeDataIcon";
 import PackageStatusIndicator, { PackageStatus } from "@/components/PackageStatusIndicator";
 import DeliveryProgressCard from "@/components/DeliveryProgressCard";
+import { TelecelSubTabs, type TelecelPackageType } from "@/components/NetworkTabs";
 import TrackOrderDropdown from "@/components/TrackOrderDropdown";
 import { SpinToWinCard } from "@/components/SpinToWinCard";
 import NotificationPopup from "@/components/NotificationPopup";
@@ -185,6 +186,7 @@ interface Notification {
 const formatNetworkName = (network: string) => {
   if (network === "mtn") return "MTN";
   if (network === "mtn_express") return "MTN Express";
+  if (network === "mtn_mashup") return "MTN Special Mashup";
   if (network === "airteltigo") return "AirtelTigo";
   if (network === "telecel") return "Telecel";
   return network;
@@ -615,6 +617,7 @@ const AgentStorefront = () => {
   const [agentSubagentPrices, setAgentSubagentPrices] = useState<Record<string, number>>({});
   const [storeProducts, setStoreProducts] = useState<Array<{ id: string; title: string; description: string; price: number; image_urls: string[] }>>([]);
   const [networkFilter, setNetworkFilter] = useState("mtn");
+  const [telecelPackageType, setTelecelPackageType] = useState<TelecelPackageType>("cheap");
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [paymentPkg, setPaymentPkg] = useState<DataPackage | null>(null);
@@ -1039,12 +1042,13 @@ const searchOrders = useCallback(async (input?: string) => {
 
   // ── Render helpers ──
   const filteredPackages = packages.filter((p) => {
+    if (networkFilter === "mtn_mashup") return p.network === "mtn_mashup" || p.network === "mashup";
     if (networkFilter === "airteltigo") {
       return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
     }
     if (networkFilter === "telecel") {
       const packageNetwork = String(p.network || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-      return packageNetwork === "telecel";
+      return packageNetwork === (telecelPackageType === "special" ? "telecelspecial" : "telecel");
     }
     return p.network === networkFilter;
   });
@@ -1395,7 +1399,7 @@ const searchOrders = useCallback(async (input?: string) => {
           {/* ── Network filter ── */}
           <div className="container pb-6">
 <div className="grid w-full grid-cols-2 gap-2 pb-2 sm:grid-cols-4">
-  {["mtn", "mtn_express", "telecel", "airteltigo"].map((net) => (
+  {["mtn", "mtn_express", "mtn_mashup", "telecel", "airteltigo"].map((net) => (
                 <Button
                   key={net}
                   variant={networkFilter === net ? "default" : "outline"}
@@ -1403,14 +1407,16 @@ const searchOrders = useCallback(async (input?: string) => {
                   className="h-8 min-w-0 flex-1 whitespace-nowrap border-foreground/40 bg-background px-1 text-foreground hover:bg-muted hover:text-foreground text-[10px] sm:flex-none sm:px-3 sm:text-sm"
                   style={networkFilter === net && net === "mtn" ? { background: "#fbbf24", color: "#000" } :
                          networkFilter === net && net === "mtn_express" ? { background: "#f59e0b", color: "#000" } :
+                         networkFilter === net && net === "mtn_mashup" ? { background: "#FFA500", color: "#000" } :
                          networkFilter === net && net === "telecel" ? { background: "#ef4444", color: "#fff" } :
                          networkFilter === net && net === "airteltigo" ? { background: "#3b82f6", color: "#fff" } : {}}
                   onClick={() => setNetworkFilter(net)}
                 >
-                  {net === "mtn" ? "MTN" : net === "mtn_express" ? "MTN Express" : net === "airteltigo" ? "AirtelTigo" : "Telecel"}
+                  {net === "mtn" ? "MTN" : net === "mtn_express" ? "MTN Express" : net === "mtn_mashup" ? "MTN Mashup" : net === "airteltigo" ? "AirtelTigo" : "Telecel"}
                 </Button>
               ))}
             </div>
+            {networkFilter === "telecel" && <TelecelSubTabs value={telecelPackageType} onChange={setTelecelPackageType} />}
           </div>
 
           {/* USSD Info Banner */}
@@ -1455,9 +1461,9 @@ className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
                   const isInactive = pkg.active === false;
                   const isOffline = pkg.is_online === false;
         // COMMENTED OUT: mashup packages deactivated
-        const isMTNMashup = false; // pkg.network === "mtn_mashup" || pkg.network === "mashup";
+        const isMTNMashup = pkg.network === "mtn_mashup" || pkg.network === "mashup";
         // Show Express badge only on specific mtn_mashup packages (matching flyer image)
-        const showExpress = false; // pkg.network === "mtn_mashup" && ["125mins + 0.36GB", "360mins + 0.87GB", "700mins + 1.6GB", "1.7GB", "3.4GB", "6.8GB", "8.5GB", "10.2GB", "20GB"].includes(pkg.size_gb_text || "");
+        const showExpress = pkg.network === "mtn_mashup" && ["125mins + 0.36GB", "360mins + 0.87GB", "700mins + 1.6GB", "1.7GB", "3.4GB", "6.8GB", "8.5GB", "10.2GB", "20GB"].includes(pkg.size_gb_text || "");
                   return (
                   <Card
                       key={pkg.id}

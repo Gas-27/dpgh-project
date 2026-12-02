@@ -257,7 +257,7 @@ const SubSubagentDashboard = () => {
   const [editedPrices, setEditedPrices] = useState<Record<string, number | string>>({});
   const [markupPercent, setMarkupPercent] = useState("");
   const [networkFilter, setNetworkFilter] = useState("mtn");
-
+ const [telecelPackageType, setTelecelPackageType] = useState<"cheap" | "special">("cheap");
   const [savingPrices, setSavingPrices] = useState(false);
   // Wallet top-up (Paystack) state
   const [paystackTopupAmount, setPaystackTopupAmount] = useState("");
@@ -696,7 +696,7 @@ const SubSubagentDashboard = () => {
         (parentSubagentCostResult.data || []).forEach((p: any) => {
           const pkg = (packagesResult.data || []).find((item: any) => item.id === p.package_id);
           const normalizedNetwork = String(pkg?.network || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
-          if (p.base_price !== null && p.base_price !== undefined) {
+          if (normalizedNetwork !== "telecel_special" && p.base_price !== null && p.base_price !== undefined) {
             basePriceMap[p.package_id] = Number(p.base_price);
             agentToSubMap[p.package_id] = Number(p.base_price);
           }
@@ -706,7 +706,7 @@ const SubSubagentDashboard = () => {
         (parentTemplatePricesResult.data || []).forEach((p: any) => {
           const pkg = (packagesResult.data || []).find((item: any) => item.id === p.package_id);
           const normalizedNetwork = String(pkg?.network || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
-          if (p.base_price !== null && p.base_price !== undefined) {
+          if (normalizedNetwork !== "telecel_special" && p.base_price !== null && p.base_price !== undefined) {
             basePriceMap[p.package_id] = Number(p.base_price);
           }
         });
@@ -817,7 +817,7 @@ const SubSubagentDashboard = () => {
         (parentSubagentCostResult.data || []).forEach((p: any) => {
           const pkg = (packagesResult.data || []).find((item: any) => item.id === p.package_id);
           const normalizedNetwork = String(pkg?.network || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
-          if (p.base_price !== null && p.base_price !== undefined) {
+          if (normalizedNetwork !== "telecel_special" && p.base_price !== null && p.base_price !== undefined) {
             basePriceMap[p.package_id] = Number(p.base_price);
             agentToSubMap[p.package_id] = Number(p.base_price);
           }
@@ -826,7 +826,7 @@ const SubSubagentDashboard = () => {
         (parentTemplatePricesResult.data || []).forEach((p: any) => {
           const pkg = (packagesResult.data || []).find((item: any) => item.id === p.package_id);
           const normalizedNetwork = String(pkg?.network || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
-          if (p.base_price !== null && p.base_price !== undefined) {
+          if (normalizedNetwork !== "telecel_special" && p.base_price !== null && p.base_price !== undefined) {
             basePriceMap[p.package_id] = Number(p.base_price);
           }
         });
@@ -1299,14 +1299,14 @@ const handleSaveStore = async () => {
 
   const filteredPackages = packages.filter(p => {
     // COMMENTED OUT: mashup packages deactivated
-    if (false && networkFilter === "mtn_mashup") {
+    if (networkFilter === "mtn_mashup") {
       return p.network === "mtn_mashup" || p.network === "mashup";
     }
     if (networkFilter === "airteltigo") {
       return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
     }
     const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
   });
 
@@ -1327,7 +1327,7 @@ const handleSaveStore = async () => {
     }
 
     const markup = parseFloat(markupPercent) / 100;
-    const networkName = networkFilter === "mtn" ? "MTN" : networkFilter === "mtn_express" ? "MTN Express" : networkFilter === "airteltigo" ? "AirtelTigo" : "Telecel";
+    const networkName = networkFilter === "mtn" ? "MTN" : networkFilter === "mtn_express" ? "MTN Express" : networkFilter === "airteltigo" ? "AirtelTigo" : networkFilter === "telecel" && telecelPackageType === "special" ? "Telecel Special" : "Telecel";
     
     filteredPackages.forEach(pkg => {
       const basePrice = basePrices[pkg.id] || pkg.price || 0;
@@ -1695,7 +1695,7 @@ const handleSaveStore = async () => {
     // COMMENTED OUT: mashup packages deactivated
     // For mashup packages, get datahubnet ID from the hardcoded mapping
     // This is because mashup uses a separate backend (datahubnet)
-    if (false && (buyingPkg.network === "mashup" || buyingPkg.network === "mtn_mashup") && buyingPkg.size_gb_text) {
+    if ((buyingPkg.network === "mashup" || buyingPkg.network === "mtn_mashup") && buyingPkg.size_gb_text) {
       // Datahubnet mapping for mashup packages
       const mashupMapping: Record<string, number> = {
           "1.7GB": 14,
@@ -2380,7 +2380,7 @@ return (
               </CardContent>
             </Card>
             <DeliveryProgressCard selectedNetwork={networkFilter} />
-  <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} />
+  <NetworkTabs value={networkFilter as any} onChange={(value) => { setNetworkFilter(value); if (value !== "telecel") setTelecelPackageType("cheap"); }} telecelPackageType={telecelPackageType} onTelecelPackageTypeChange={setTelecelPackageType} />
   <ScheduleDataPurchase ownerType="subsubagent" ownerId={subagentStore?.id} variant="bar" />
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
               {filteredPackages.map(pkg => {
@@ -2873,7 +2873,8 @@ handleMobileNumberChange(digits);
                       { key: "mtn_express", label: "MTN Express" },
                       { key: "airteltigo", label: "AirtelTigo" },
                       { key: "telecel", label: "Telecel" },
-                                        ].map(({ key, label }) => (
+                      { key: "telecel_special", label: "Telecel Special" },
+                    ].map(({ key, label }) => (
                       <Button 
                         key={key} 
                         variant={networkFilter === key ? "hero" : "outline"} 

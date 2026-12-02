@@ -33,6 +33,7 @@ import PromoCodeFreeDataIcon from "@/components/PromoCodeFreeDataIcon";
 import SubSubagentRegistrationForm from "@/components/SubSubagentRegistrationForm";
 import PackageStatusIndicator, { PackageStatus } from "@/components/PackageStatusIndicator";
   import DeliveryProgressCard from "@/components/DeliveryProgressCard";
+import { TelecelSubTabs, type TelecelPackageType } from "@/components/NetworkTabs";
   import NotificationPopup from "@/components/NotificationPopup";
   import SmsComposer from "@/components/SmsComposer";
 import RoleServicesPanel from "@/components/RoleServicesPanel";
@@ -149,6 +150,7 @@ interface Notification {
 const formatNetworkName = (network: string) => {
   if (network === "mtn") return "MTN";
   if (network === "mtn_express") return "MTN Express";
+  if (network === "mtn_mashup") return "MTN Special Mashup";
   if (network === "airteltigo") return "AirtelTigo";
   if (network === "telecel") return "Telecel";
   return network;
@@ -497,7 +499,8 @@ export function SubagentStorefront() {
   const [packages, setPackages] = useState<DataPackage[]>([]);
   const [subagentPrices, setSubagentPrices] = useState<Record<string, number>>({});
   const [networkFilter, setNetworkFilter] = useState("mtn");
-   const [loading, setLoading] = useState(true);
+  const [telecelPackageType, setTelecelPackageType] = useState<TelecelPackageType>("cheap");
+  const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [paymentPkg, setPaymentPkg] = useState<DataPackage | null>(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
@@ -885,7 +888,7 @@ const searchOrders = useCallback(async (input?: string) => {
       // COMMENTED OUT: mashup packages deactivated
       // For mtn_mashup and mashup orders, fetch size_gb_text and data_package_id from data_packages
       // This enriches the order with package details
-      if (false && (order.network === "mtn_mashup" || order.network === "mashup") && order.package_id) {
+      if ((order.network === "mtn_mashup" || order.network === "mashup") && order.package_id) {
         const { data: pkg } = supabase.from("data_packages").select("size_gb_text, bundle_id").eq("id", order.package_id).maybeSingle();
         return { ...order, size_gb_text: pkg?.size_gb_text, bundle_id: pkg?.bundle_id };
       }
@@ -904,12 +907,13 @@ const searchOrders = useCallback(async (input?: string) => {
 
   // Helpers
   const filteredPackages = packages.filter((p) => {
+    if (networkFilter === "mtn_mashup") return p.network === "mtn_mashup" || p.network === "mashup";
     if (networkFilter === "airteltigo") {
       return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
     }
     if (networkFilter === "telecel") {
       const packageNetwork = String(p.network || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-      return packageNetwork === "telecel";
+      return packageNetwork === (telecelPackageType === "special" ? "telecelspecial" : "telecel");
     }
     return p.network === networkFilter;
   });
@@ -1124,7 +1128,7 @@ const searchOrders = useCallback(async (input?: string) => {
         {activeSection === "data" && <>
         {/* Network Tabs */}
 <div className="grid w-full grid-cols-2 gap-2 pb-2 sm:grid-cols-4">
-  {["mtn", "mtn_express", "telecel", "airteltigo"].map((net) => (
+  {["mtn", "mtn_express", "mtn_mashup", "telecel", "airteltigo"].map((net) => (
             <Button
               key={net}
               variant={activeSection === "data" && networkFilter === net ? "default" : "outline"}
@@ -1139,7 +1143,7 @@ className="h-8 min-w-0 flex-1 whitespace-nowrap border-foreground/40 bg-backgrou
           ))}
 
         </div>
-
+        {networkFilter === "telecel" && <TelecelSubTabs value={telecelPackageType} onChange={setTelecelPackageType} />}
         </>}
 
         {activeSection === "sms" && <Card className="rounded-none border-x-0 sm:rounded-lg sm:border-x border-primary/30 bg-primary/5"><CardContent className="p-4 sm:p-6"><h2 className="mb-2 text-center font-display text-2xl font-bold">Bulk SMS</h2><p className="mb-6 text-center text-sm text-muted-foreground">Send SMS and pay securely with Paystack. Sign-in is not required.</p><SmsComposer ownerType="subagent" ownerId={store?.id} publicMode storeUrl={typeof window !== "undefined" ? window.location.href : undefined} /></CardContent></Card>}
@@ -1407,9 +1411,9 @@ className="h-8 min-w-0 flex-1 whitespace-nowrap border-foreground/40 bg-backgrou
                 const isInactive = pkg.active === false;
                 const isOffline = pkg.is_online === false;
       // COMMENTED OUT: mashup packages deactivated
-      const isMTNMashup = false; // pkg.network === "mtn_mashup" || pkg.network === "mashup";
+      const isMTNMashup = pkg.network === "mtn_mashup" || pkg.network === "mashup";
       // Show Express badge only on specific mtn_mashup packages (matching flyer image)
-      const showExpress = false; // pkg.network === "mtn_mashup" && ["125mins + 0.36GB", "360mins + 0.87GB", "700mins + 1.6GB", "1.7GB", "3.4GB", "6.8GB", "8.5GB", "10.2GB", "20GB"].includes(pkg.size_gb_text || "");
+      const showExpress = pkg.network === "mtn_mashup" && ["125mins + 0.36GB", "360mins + 0.87GB", "700mins + 1.6GB", "1.7GB", "3.4GB", "6.8GB", "8.5GB", "10.2GB", "20GB"].includes(pkg.size_gb_text || "");
                 return (
                   <Card 
                     key={pkg.id} 

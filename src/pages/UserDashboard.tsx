@@ -184,6 +184,7 @@ const UserDashboard = () => {
   const [showApiConsent, setShowApiConsent] = useState(false);
   const [showDeleteApiKey, setShowDeleteApiKey] = useState(false);
   const [networkFilter, setNetworkFilter] = useState("mtn");
+  const [telecelPackageType, setTelecelPackageType] = useState<"cheap" | "special">("cheap");
   const [buyDialogOpen, setBuyDialogOpen] = useState(false);
   const [buyPkg, setBuyPkg] = useState<DataPackage | null>(null);
   const [buyPhone, setBuyPhone] = useState("");
@@ -1582,7 +1583,7 @@ case "api-key":
         <CardContent className="space-y-4">
           <DeliveryProgressCard selectedNetwork={networkFilter} />
 
-          <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} />
+          <NetworkTabs value={networkFilter as any} onChange={(value) => { setNetworkFilter(value); if (value !== "telecel") setTelecelPackageType("cheap"); }} telecelPackageType={telecelPackageType} onTelecelPackageTypeChange={setTelecelPackageType} />
 
           <ScheduleDataPurchase ownerType="customer" ownerId={effectiveUserId} variant="bar" />
 
@@ -1591,7 +1592,7 @@ case "api-key":
             {packages
               .filter(pkg => {
                 const packageNetwork = String(pkg.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-                const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+                const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
                 return packageNetwork === selectedNetwork;
               })
               .map(pkg => (
