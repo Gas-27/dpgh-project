@@ -1424,8 +1424,6 @@ const searchOrders = useCallback(async (input?: string) => {
                   <div>
                     <p className="text-xs text-muted-foreground">Buy data via USSD - No internet needed!</p>
                     <p className="text-lg sm:text-xl font-bold font-mono" style={{ color: primaryColor }}>
-                      <a href={ussdTelHref("primary")} className="hover:underline">{USSD_CODES.primary}</a>
-                      <span className="mx-2 text-xs font-normal text-muted-foreground">or</span>
                       <a href={ussdTelHref("secondary")} className="hover:underline">{USSD_CODES.secondary}</a>
                     </p>
                     <p className="text-sm font-semibold text-foreground">Access code: <span className="font-mono" style={{ color: primaryColor }}>{store.topup_reference}</span></p>

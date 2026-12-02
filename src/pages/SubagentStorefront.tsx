@@ -1384,8 +1384,6 @@ className="h-8 min-w-0 flex-1 whitespace-nowrap border-foreground/40 bg-backgrou
                 <div>
                   <p className="text-xs text-muted-foreground">Buy data via USSD - No internet needed!</p>
                   <p className="text-lg sm:text-xl font-bold font-mono text-primary">
-                    <a href={ussdTelHref("primary")} className="hover:underline">{USSD_CODES.primary}</a>
-                    <span className="mx-2 text-xs font-normal text-muted-foreground">or</span>
                     <a href={ussdTelHref("secondary")} className="hover:underline">{USSD_CODES.secondary}</a>
                   </p>
                   <p className="text-xs text-muted-foreground">Access Code: <span className="font-mono font-bold text-foreground">{store.topup_reference}</span></p>

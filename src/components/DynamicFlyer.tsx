@@ -73,9 +73,8 @@ function drawUssdCode(ctx: CanvasRenderingContext2D) {
   ctx.fillStyle = "#ffe600";
   const centerX = USSD_COVER.x + USSD_COVER.width / 2;
   ctx.font = "900 italic 25px Montserrat, Arial, sans-serif";
-  ctx.fillText(USSD_CODES.primary, centerX, USSD_COVER.y + 11);
-  ctx.font = "900 italic 17px Montserrat, Arial, sans-serif";
-  ctx.fillText(`or ${USSD_CODES.secondary}`, centerX, USSD_COVER.y + 28);
+    ctx.font = "900 italic 17px Montserrat, Arial, sans-serif";
+  ctx.fillText(USSD_CODES.secondary, centerX, USSD_COVER.y + 28);
   ctx.restore();
 }
 
@@ -101,7 +100,7 @@ function drawRows(ctx: CanvasRenderingContext2D, list: FlyerPackage[], region: R
 export function DynamicFlyer({ storeName, bannerText = "DATA PLUG", accessCode, storeUrl, contactNumber = "", packages }: { storeName: string; bannerText?: string; accessCode: string; storeUrl: string; contactNumber?: string; packages: FlyerPackages }) {
   const shareMessage = `Get the BEST data deals from ${storeName || "our store"}! 🔥
 MTN • AirtelTigo • Telecel ⚡ Instant Delivery • 24/7 Support
-${SHOW_USSD ? `📲 USSD: ${USSD_CODES.primary} or ${USSD_CODES.secondary} 🔑 Access Code: ${accessCode || "—"}\n` : ""}🛒 Shop: ${storeUrl || "—"}
+${SHOW_USSD ? `📲 USSD: ${USSD_CODES.secondary} 🔑 Access Code: ${accessCode || "—"}\n` : ""}🛒 Shop: ${storeUrl || "—"}
 🔥 More services available: 📶 Data Bundles • Airtime ⚡ ECG Prepaid • AFA Registration 📺 DSTV • GOtv • StarTimes 💧 Water Bill Payments 📱 Social Media Boosting 🎬 Netflix • Canva • Spotify • ChatGPT & more 🎮 Game Hub • Bulk SMS • Marketplace
 💰 Buy • Sell • Earn — All in One Place!
 📞 Contact: ${contactNumber || "—"}`;
