@@ -454,9 +454,6 @@ export default function CheapDataOrderApiDocs() {
             Get the current status of one specific order. The identifier must match exactly; searching or listing is not
             supported here (use <Mono>/get-orders</Mono> to list).
           </p>
-          <p className="mt-2 text-sm text-muted-foreground">
-            <Mono>GET /order-status?reference=ORDER_ID</Mono> behaves identically.
-          </p>
         </CardHeader>
         <CardContent className="space-y-4">
           <div>
@@ -548,18 +545,25 @@ export default function CheapDataOrderApiDocs() {
         <CardHeader>
           <CardTitle className="text-lg">Rate Limits</CardTitle>
           <p className="mt-2 text-sm text-muted-foreground">
-            Every API call counts toward a per-minute limit that applies to your API key.
+            Limits are applied per API key, per minute, in three separate buckets. Traffic in one bucket never uses up
+            another, so checking order status can never block your purchases.
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
           <ul className="ml-4 list-disc space-y-2 text-sm text-muted-foreground">
             <li>
-              <strong className="text-foreground">Per API key, per minute:</strong> the default is 60 requests per minute. A higher
-              limit can be requested from support.
+              <strong className="text-foreground">Status bucket:</strong> <Mono>/track-order</Mono> and{" "}
+              <Mono>/get-orders</Mono> share a limit of at most 60 requests per minute.
             </li>
             <li>
-              <strong className="text-foreground">Order-status endpoints:</strong> <Mono>/track-order</Mono>,{" "}
-              <Mono>/order-status</Mono> and <Mono>/get-orders</Mono> share a stricter bucket of at most 60 requests per minute.
+              <strong className="text-foreground">Purchase bucket:</strong> <Mono>/purchase</Mono> and the other ordering
+              endpoints (partner, social boost and SMS) use your key&apos;s rate limit, 60 requests per minute by default. A
+              higher limit can be requested from support.
+            </li>
+            <li>
+              <strong className="text-foreground">Other bucket:</strong> every other endpoint (for example{" "}
+              <Mono>/get-balance</Mono> and <Mono>/get-packages</Mono>) also uses your key&apos;s rate limit, 60 requests per
+              minute by default, counted separately from the purchase bucket.
             </li>
             <li>
               Exceeding a limit returns HTTP <Mono>429</Mono> with a <Mono>Retry-After</Mono> header (seconds to wait).
