@@ -10,6 +10,7 @@ const STATUS_ROWS: Array<{ status: string; meaning: string; final: boolean }> = 
   { status: "delivered", meaning: "Data delivered to the number.", final: true },
   { status: "failed", meaning: "Could not be delivered.", final: true },
   { status: "refunded", meaning: "Amount returned to your API wallet.", final: true },
+  { status: "cancelled", meaning: "Order was cancelled.", final: true },
 ];
 
 const BALANCE_CURL = `curl -X GET "${BASE_URL}/get-balance" \\
@@ -154,6 +155,72 @@ const TRACK_RESPONSE = `{
     "payment_method": "api_wallet",
     "created_at": "2026-11-13T08:25:24.666+00:00",
     "updated_at": "2026-11-13T09:23:52.436476+00:00"
+  }
+}`;
+
+const RATE_LIMIT_HEADERS = `HTTP/1.1 200 OK
+X-RateLimit-Limit: 60        # requests allowed per minute for your key
+X-RateLimit-Remaining: 58    # requests left in the current window
+X-RateLimit-Reset: 41        # seconds until the window resets`;
+
+const RATE_LIMIT_429 = `HTTP/1.1 429 Too Many Requests
+Retry-After: 41
+X-RateLimit-Limit: 60
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset: 41
+
+{
+  "success": false,
+  "error": "rate_limited",
+  "message": "Rate limit exceeded. Max 60 requests per minute. Use webhooks for order status updates."
+}`;
+
+const POLLING_EXAMPLE = `// Poll ONE order by its order_id. Stop as soon as final is true.
+const API = "${BASE_URL}";
+const KEY = process.env.API_KEY;
+const sleep = (seconds) => new Promise((r) => setTimeout(r, seconds * 1000));
+
+async function waitForFinalStatus(orderId) {
+  let serverErrors = 0;
+
+  while (true) {
+    const res = await fetch(\`\${API}/track-order?reference=\${encodeURIComponent(orderId)}\`, {
+      headers: { Authorization: \`Bearer \${KEY}\` },
+    });
+
+    if (res.status === 429) {
+      // Rate limited: wait exactly as long as the server asks, then retry.
+      const wait = Number(res.headers.get("Retry-After")) || 60;
+      await sleep(wait);
+      continue;
+    }
+
+    if (res.status >= 500) {
+      // Server error: exponential backoff (2s, 4s, 8s ... capped at 60s).
+      serverErrors += 1;
+      await sleep(Math.min(2 ** serverErrors, 60));
+      continue;
+    }
+    serverErrors = 0;
+
+    if (!res.ok) throw new Error(\`Request failed with \${res.status}\`);
+
+    const { data } = await res.json();
+    if (data.final) return data; // delivered, completed, failed, refunded or cancelled -> STOP
+
+    await sleep(data.next_check_after_seconds ?? 60); // never poll faster than once per 60 seconds
+  }
+}`;
+
+const TRACK_FINAL_RESPONSE = `{
+  "success": true,
+  "data": {
+    "order_id": "1a84e3a4-b25f-44eb-9579-61a19deccfc1",
+    "status": "processing",
+    "is_final": false,
+    "final": false,
+    "next_check_after_seconds": 60,
+    ...
   }
 }`;
 
@@ -383,15 +450,18 @@ export default function CheapDataOrderApiDocs() {
             <MethodBadge method="GET" />
             <span>/track-order?reference=ORDER_ID</span>
           </CardTitle>
-          <p className="mt-2 text-sm text-muted-foreground">Get the current status of a specific order.</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Get the current status of one specific order. The identifier must match exactly; searching or listing is not
+            supported here (use <Mono>/get-orders</Mono> to list).
+          </p>
         </CardHeader>
         <CardContent className="space-y-4">
           <div>
             <p className="mb-2 text-sm font-semibold">Required Parameters:</p>
             <ul className="ml-4 space-y-1 text-sm text-muted-foreground">
               <li>
-                • <Mono>reference</Mono> (string) - The <Mono>order_id</Mono> from /purchase (recommended). A{" "}
-                <Mono>provider_reference</Mono> also works.
+                • <Mono>reference</Mono> (string) - The exact <Mono>order_id</Mono> returned by /purchase (recommended). A{" "}
+                <Mono>provider_reference</Mono> also works. A missing identifier returns <Mono>400</Mono>.
               </li>
             </ul>
           </div>
@@ -403,9 +473,17 @@ export default function CheapDataOrderApiDocs() {
             <p className="mb-2 text-sm font-semibold">Success Response (200):</p>
             <Code>{TRACK_RESPONSE}</Code>
           </div>
+          <div>
+            <p className="mb-2 text-sm text-muted-foreground">
+              <Mono>final</Mono> (same as <Mono>is_final</Mono>) is <Mono>true</Mono> once the order is delivered, completed, failed,
+              refunded or cancelled. While it is <Mono>false</Mono>, <Mono>next_check_after_seconds</Mono> (60) tells you when to
+              check again:
+            </p>
+            <Code>{TRACK_FINAL_RESPONSE}</Code>
+          </div>
           <p className="text-sm text-muted-foreground">
-            Errors: <Mono>400</Mono> (missing reference), <Mono>401</Mono>, <Mono>403</Mono>, <Mono>404</Mono> (order not found or
-            not yours).
+            Errors: <Mono>400</Mono> (missing reference), <Mono>401</Mono>, <Mono>403</Mono> (key disabled), <Mono>404</Mono> (order
+            not found or not yours), <Mono>429</Mono> (rate limited, see Rate Limits).
           </p>
         </CardContent>
       </Card>
@@ -456,9 +534,96 @@ export default function CheapDataOrderApiDocs() {
               to <Mono>status</Mono>. New integrations should read <Mono>status</Mono>.
             </li>
             <li>
-              Recommended polling: every 30-60 seconds, and stop when <Mono>is_final</Mono> is true. Prefer the webhook.
+              Recommended: use webhooks. If you must poll, check each order no more than once every 60 seconds and stop when{" "}
+              <Mono>final</Mono> is true (see Order Status Updates below).
             </li>
           </ul>
+        </CardContent>
+      </Card>
+
+      <Card id="cd-rate-limits" className="scroll-mt-32">
+        <CardHeader>
+          <CardTitle className="text-lg">Rate Limits</CardTitle>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Limits are applied per API key, per minute, in three separate buckets. Traffic in one bucket never uses up
+            another, so checking order status can never block your purchases.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <ul className="ml-4 list-disc space-y-2 text-sm text-muted-foreground">
+            <li>
+              <strong className="text-foreground">Status bucket:</strong> <Mono>/track-order</Mono> and{" "}
+              <Mono>/get-orders</Mono> share a limit of at most 60 requests per minute.
+            </li>
+            <li>
+              <strong className="text-foreground">Purchase bucket:</strong> <Mono>/purchase</Mono> and the other ordering
+              endpoints (partner, social boost and SMS) use your key&apos;s rate limit, 60 requests per minute by default. A
+              higher limit can be requested from support.
+            </li>
+            <li>
+              <strong className="text-foreground">Other bucket:</strong> every other endpoint (for example{" "}
+              <Mono>/get-balance</Mono> and <Mono>/get-packages</Mono>) also uses your key&apos;s rate limit, 60 requests per
+              minute by default, counted separately from the purchase bucket.
+            </li>
+            <li>
+              Exceeding a limit returns HTTP <Mono>429</Mono> with a <Mono>Retry-After</Mono> header (seconds to wait).
+            </li>
+            <li>
+              <strong className="text-foreground">Fair use:</strong> keys that repeatedly exceed their limits may be temporarily
+              disabled.
+            </li>
+          </ul>
+          <div>
+            <p className="mb-2 text-sm font-semibold">Headers on every response:</p>
+            <Code>{RATE_LIMIT_HEADERS}</Code>
+          </div>
+          <div>
+            <p className="mb-2 text-sm font-semibold">When the limit is exceeded (429):</p>
+            <Code>{RATE_LIMIT_429}</Code>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card id="cd-order-updates" className="scroll-mt-32">
+        <CardHeader>
+          <CardTitle className="text-lg">Order Status Updates</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="rounded-lg border border-green-500/30 bg-green-500/10 p-3 text-sm text-muted-foreground">
+            <strong className="text-foreground">Use webhooks (recommended).</strong> We send a webhook to your server whenever an
+            order changes status, so you never need to poll. See the{" "}
+            <a href="#webhooks" className="font-medium text-foreground underline">
+              Webhooks
+            </a>{" "}
+            section to set it up.
+          </div>
+          <div>
+            <p className="mb-2 text-sm font-semibold">Tracking</p>
+            <p className="text-sm text-muted-foreground">
+              Always track an order using the exact <Mono>order_id</Mono> (reference) returned by the{" "}
+              <Mono>/purchase</Mono> endpoint. Partial matches and searches are not supported.
+            </p>
+          </div>
+          <div>
+            <p className="mb-2 text-sm font-semibold">If you must poll</p>
+            <ul className="ml-4 list-disc space-y-2 text-sm text-muted-foreground">
+              <li>
+                Check each order by its <Mono>order_id</Mono>, no more than once every 60 seconds.
+              </li>
+              <li>
+                <strong className="text-foreground">Stop</strong> as soon as <Mono>final</Mono> is <Mono>true</Mono>.
+              </li>
+              <li>Never loop over all your orders continuously, and do not call /get-orders to check status.</li>
+              <li>
+                On <Mono>429</Mono>, wait the number of seconds in <Mono>Retry-After</Mono>. On <Mono>5xx</Mono>, back off
+                exponentially.
+              </li>
+            </ul>
+          </div>
+          <div>
+            <p className="mb-2 text-xs text-muted-foreground">Node.js example:</p>
+            <Code>{POLLING_EXAMPLE}</Code>
+          </div>
         </CardContent>
       </Card>
     </>

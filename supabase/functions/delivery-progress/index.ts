@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { authorizeApiKey, withHeaders } from "../_shared/api-authorize.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -56,20 +57,20 @@ function displayWindow(minutes: number) {
   return minutes < 60 ? `${minutes} minutes` : `${Math.floor(minutes / 60)}${minutes % 60 ? `h ${minutes % 60}m` : " hours"}`;
 }
 
-function json(body: unknown, status = 200) {
+function baseJson(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
+  if (req.method !== "GET") return baseJson({ error: "Method not allowed" }, 405);
 
   const apiKey = String(req.headers.get("x-api-key") || req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || new URL(req.url).searchParams.get("api_key") || "").trim();
-  if (apiKey.length < 12) return json({ error: "Provide an API key using x-api-key or Authorization: Bearer" }, 401);
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-  const { data: apiUser } = await supabase.from("api_users").select("id,is_active").eq("api_key", apiKey).maybeSingle();
-  if (!apiUser || apiUser.is_active === false) return json({ error: "Invalid or inactive API key" }, 401);
+  const authorization = await authorizeApiKey(supabase, apiKey, "delivery-progress", corsHeaders);
+  if (!authorization.ok) return authorization.response;
+  const json = (body: unknown, status = 200) => withHeaders(baseJson(body, status), authorization.rateHeaders);
 
   const network = normalizeNetwork(new URL(req.url).searchParams.get("network"));
   const { data: setting, error: settingError } = await supabase.from("delivery_progress_settings").select("network,enabled,source,min_minutes,max_minutes,rotation_minutes,fake_enabled,fake_prefix,fake_count,status_color,message,updated_at").eq("network", network).maybeSingle();
