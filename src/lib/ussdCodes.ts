@@ -1,9 +1,8 @@
 export const USSD_CODES = {
-  primary: "*365*778#",
-  secondary: "*800*00#",
+  primary: "*800*00#",
+  secondary: "*365*778#",
 } as const;
 
-export const USSD_SECONDARY_NOTE = "for customers who have bought from us before";
 
 export type UssdCodeKey = keyof typeof USSD_CODES;
 

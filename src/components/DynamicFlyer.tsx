@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Download, Share2, SlidersHorizontal, Copy, QrCode, ExternalLink } from "lucide-react";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
-import { USSD_CODES, USSD_SECONDARY_NOTE } from "@/lib/ussdCodes";
+import { USSD_CODES } from "@/lib/ussdCodes";
 
 export type FlyerPackage = { size_gb: number; price: number };
 export type FlyerPackages = { mtn: FlyerPackage[]; telecel: FlyerPackage[]; airteltigo: FlyerPackage[] };
@@ -101,7 +101,7 @@ function drawRows(ctx: CanvasRenderingContext2D, list: FlyerPackage[], region: R
 export function DynamicFlyer({ storeName, bannerText = "DATA PLUG", accessCode, storeUrl, contactNumber = "", packages }: { storeName: string; bannerText?: string; accessCode: string; storeUrl: string; contactNumber?: string; packages: FlyerPackages }) {
   const shareMessage = `Get the BEST data deals from ${storeName || "our store"}! 🔥
 MTN • AirtelTigo • Telecel ⚡ Instant Delivery • 24/7 Support
-${SHOW_USSD ? `📲 USSD: ${USSD_CODES.primary} or ${USSD_CODES.secondary} (${USSD_CODES.secondary} ${USSD_SECONDARY_NOTE}) 🔑 Access Code: ${accessCode || "—"}\n` : ""}🛒 Shop: ${storeUrl || "—"}
+${SHOW_USSD ? `📲 USSD: ${USSD_CODES.primary} or ${USSD_CODES.secondary} 🔑 Access Code: ${accessCode || "—"}\n` : ""}🛒 Shop: ${storeUrl || "—"}
 🔥 More services available: 📶 Data Bundles • Airtime ⚡ ECG Prepaid • AFA Registration 📺 DSTV • GOtv • StarTimes 💧 Water Bill Payments 📱 Social Media Boosting 🎬 Netflix • Canva • Spotify • ChatGPT & more 🎮 Game Hub • Bulk SMS • Marketplace
 💰 Buy • Sell • Earn — All in One Place!
 📞 Contact: ${contactNumber || "—"}`;

@@ -77,7 +77,7 @@ import ScheduleDataPurchase from "@/components/ScheduleDataPurchase";
 import NotificationPopup from "@/components/NotificationPopup";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
-import { USSD_CODES, USSD_SECONDARY_NOTE } from "@/lib/ussdCodes";
+import { USSD_CODES } from "@/lib/ussdCodes";
 
 // Helper function to get current order stage
 function getOrderStatusLabel(status: string): string {
@@ -2688,7 +2688,6 @@ return (
                       <div className="p-4 bg-primary/10 rounded-lg border border-primary/30">
                         <p className="text-2xl font-bold font-mono text-primary">{USSD_CODES.primary}</p>
                         <p className="text-2xl font-bold font-mono text-primary mt-1">{USSD_CODES.secondary}</p>
-                        <p className="text-[11px] text-muted-foreground">{USSD_SECONDARY_NOTE}</p>
                         <p className="text-sm text-muted-foreground mt-2">Access Code:</p>
                         <p className="text-3xl font-bold font-mono text-foreground">{subagentStore.topup_reference}</p>
                       </div>

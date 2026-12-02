@@ -108,7 +108,7 @@ import NetworkIndicator from "@/components/NetworkIndicator";
 import { detectNetwork, phoneMatchesNetwork, isValidPhoneLength } from "@/lib/phoneUtils";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
-import { USSD_CODES, USSD_SECONDARY_NOTE } from "@/lib/ussdCodes";
+import { USSD_CODES } from "@/lib/ussdCodes";
 
 // Helper function to get current order stage from all status columns.
 function getOrderStatusLabel(status: string): string {
@@ -1138,7 +1138,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
 
       const slug = sd.store_name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
       const url = DOMAINS.getAgentStoreUrl(sd.store_name);
-      const ussdText = SHOW_USSD && sd.topup_reference ? `\n\n📲 USSD: ${USSD_CODES.primary} or ${USSD_CODES.secondary} (${USSD_CODES.secondary} ${USSD_SECONDARY_NOTE})\n🔑 Access Code: ${sd.topup_reference}` : "";
+      const ussdText = SHOW_USSD && sd.topup_reference ? `\n\n📲 USSD: ${USSD_CODES.primary} or ${USSD_CODES.secondary}\n🔑 Access Code: ${sd.topup_reference}` : "";
       setShareText(
         `�������� Get the BEST data deals from *${sd.store_name}*!\n\n` +
         `�������� MTN • AirtelTigo • Telecel\n` +
@@ -2814,7 +2814,6 @@ return (
                         </div>
                         <div className="p-3 bg-primary/20 rounded-lg">
                           <p className="text-2xl font-bold font-mono text-primary">{USSD_CODES.secondary}</p>
-                          <p className="text-[11px] text-muted-foreground mt-1 max-w-[11rem]">{USSD_SECONDARY_NOTE}</p>
                         </div>
                         <div className="text-left">
                           <p className="text-xs text-muted-foreground">Access Code</p>

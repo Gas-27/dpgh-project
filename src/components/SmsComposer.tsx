@@ -23,7 +23,7 @@ import OrderContactPicker from "@/components/OrderContactPicker";
 import SmsNumberGenerator from "@/components/SmsNumberGenerator";
 import BulkSmsHowToVideo from "@/components/BulkSmsHowToVideo";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
-import { USSD_CODES, USSD_SECONDARY_NOTE } from "@/lib/ussdCodes";
+import { USSD_CODES } from "@/lib/ussdCodes";
 
 type SmsComposerProps = { ownerType: "customer" | "agent" | "subagent" | "subsubagent"; ownerId?: string; storeUrl?: string; publicMode?: boolean; hideSenderPhone?: boolean };
 type SmsAudience = "all" | "recent" | "inactive" | "custom";
@@ -192,7 +192,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
   const charsOnPage = messageUnits % PAGE_SIZE === 0 && messageUnits > 0 ? PAGE_SIZE : messageUnits % PAGE_SIZE;
   const remaining = PAGE_SIZE - charsOnPage;
   const totalCost = contactPrice * numbers.length + pagePrice * pages;
-  const ussdMessage = SHOW_USSD && ussdAccessCode ? `USSD: ${USSD_CODES.primary} or ${USSD_CODES.secondary} (${USSD_CODES.secondary} ${USSD_SECONDARY_NOTE})\nAccess Code: ${ussdAccessCode}` : "";
+  const ussdMessage = SHOW_USSD && ussdAccessCode ? `USSD: ${USSD_CODES.primary} or ${USSD_CODES.secondary}\nAccess Code: ${ussdAccessCode}` : "";
   const addUssdToMessage = () => {
     if (!ussdMessage) {
       toast({ title: "Access code unavailable", description: "Your store access code could not be loaded.", variant: "destructive" });

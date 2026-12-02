@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import { useParams } from "react-router-dom";
 import { useProvideGameHubStore } from "@/lib/gameHubStoreContext";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
-import { USSD_CODES, USSD_SECONDARY_NOTE, ussdTelHref } from "@/lib/ussdCodes";
+import { USSD_CODES, ussdTelHref } from "@/lib/ussdCodes";
 import { publicSupabase as supabase } from "@/integrations/supabase/public-client";
 import { cachedQuery } from "@/lib/cachedQuery";
 import { startVisiblePolling } from "@/lib/visiblePolling";
@@ -1388,7 +1388,6 @@ className="h-8 min-w-0 flex-1 whitespace-nowrap border-foreground/40 bg-backgrou
                     <span className="mx-2 text-xs font-normal text-muted-foreground">or</span>
                     <a href={ussdTelHref("secondary")} className="hover:underline">{USSD_CODES.secondary}</a>
                   </p>
-                  <p className="text-[11px] text-muted-foreground">{USSD_CODES.secondary} {USSD_SECONDARY_NOTE}</p>
                   <p className="text-xs text-muted-foreground">Access Code: <span className="font-mono font-bold text-foreground">{store.topup_reference}</span></p>
                 </div>
               </div>

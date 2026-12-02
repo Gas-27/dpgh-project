@@ -78,7 +78,7 @@ import NotificationPopup from "@/components/NotificationPopup";
 import PrivateShareMySubscriptions from "@/components/PrivateShareMySubscriptions";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
-import { USSD_CODES, USSD_SECONDARY_NOTE, ussdTelHref } from "@/lib/ussdCodes";
+import { USSD_CODES, ussdTelHref } from "@/lib/ussdCodes";
 
 interface DataPackage {
   id: string;
@@ -1443,7 +1443,6 @@ case "api-key":
                 </div>
                 <div className="p-3 bg-primary/20 rounded-lg">
                   <p className="text-2xl font-bold font-mono text-primary">{USSD_CODES.secondary}</p>
-                  <p className="text-[11px] text-muted-foreground mt-1 max-w-[11rem]">{USSD_SECONDARY_NOTE}</p>
                 </div>
               </div>
             </div>

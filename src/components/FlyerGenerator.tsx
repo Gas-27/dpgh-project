@@ -10,7 +10,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { toPng } from "html-to-image";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
-import { USSD_CODES, USSD_SECONDARY_NOTE } from "@/lib/ussdCodes";
+import { USSD_CODES } from "@/lib/ussdCodes";
 
 interface DataPackage {
     id: string;
@@ -66,7 +66,7 @@ const FlyerGenerator = ({
     const [shareText, setShareText] = useState("");
 
     useEffect(() => {
-        const ussdText = !SHOW_USSD ? "" : `\n\n📲 USSD: ${USSD_CODES.primary} or ${USSD_CODES.secondary} (${USSD_CODES.secondary} ${USSD_SECONDARY_NOTE})${topupReference ? `\n🔑 Access Code: ${topupReference}` : ""}`;
+        const ussdText = !SHOW_USSD ? "" : `\n\n📲 USSD: ${USSD_CODES.primary} or ${USSD_CODES.secondary}${topupReference ? `\n🔑 Access Code: ${topupReference}` : ""}`;
         setShareText(`🎉 Get the best data deals from ${storeName}!\n\n📱 MTN • AirtelTigo • Telecel\n💨 Instant delivery • 24/7 Support${ussdText}\n\nVisit: ${storeUrl}\nWhatsApp: ${whatsappNumber}`);
     }, [storeName, storeUrl, whatsappNumber, topupReference]);
 
