@@ -57,7 +57,18 @@ export const fetchAllStores = async (
 ): Promise<StoreData[]> => {
   const publicAgentColumns =
     "id, user_id, store_name, store_name_slug, url_slug, full_store_url, approved, created_at, parent_agent_id, theme_config, store_headline, tutorial_video_url, whatsapp_number, whatsapp_group, support_number, phone_number, topup_reference, show_whatsapp_group_icon, show_ussd_on_storefront, allow_registration, allow_subagent_registration, subagent_commission_rate, subagent_fee_enabled, subagent_fee_amount, afa_bundle_price, afa_profit, afa_subagent_base_price, custom_domain, custom_domain_status";
-  if (table === "agent_stores" && selectStr === "*") selectStr = publicAgentColumns;
+  // Sensitive columns (wallet, momo, email) are not readable by anon, so a bare "*" fails the whole query.
+  const publicSubagentColumns =
+    "id, user_id, agent_store_id, store_name, whatsapp_number, support_number, whatsapp_group, approved, allow_registration, created_at, theme_config, show_whatsapp_group_icon, store_headline, whatsapp_group_link, store_name_slug, total_orders, total_revenue, last_activity, pending_orders, session_active, url_slug, full_store_url, agent_price, suspended, topup_reference, show_ussd_on_storefront, afa_bundle_price, afa_profit, top_reference, updated_at, allow_sub_subagent_registration, afa_subsubagent_base_price, custom_domain, custom_domain_status";
+  const publicColumnsByTable: Record<string, string> = {
+    agent_stores: publicAgentColumns,
+    subagent_stores: publicSubagentColumns,
+    sub_subagent_stores: PUBLIC_SUB_SUBAGENT_STORE_COLUMNS,
+  };
+  const publicColumns = publicColumnsByTable[table];
+  if (publicColumns && (selectStr === "*" || selectStr.startsWith("*,"))) {
+    selectStr = selectStr === "*" ? publicColumns : `${publicColumns},${selectStr.slice(2)}`;
+  }
   const pageSize = 1000;
   let allRows: StoreData[] = [];
   let from = 0;
