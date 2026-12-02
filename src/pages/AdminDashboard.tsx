@@ -2044,6 +2044,7 @@ const AdminDashboard = () => {
     let successCount = 0;
     let errorCount = 0;
     const refundErrors: string[] = [];
+    const refundMessages: string[] = [];
 
     // Refunds are executed atomically by the database. The dashboard must never
     // credit a wallet directly because the order update can invoke refund logic too.
@@ -2076,6 +2077,7 @@ const AdminDashboard = () => {
       }
       if (data?.success || data?.status === "refunded" || data?.status === "already_refunded") {
         successCount++;
+        if (data?.message) refundMessages.push(String(data.message));
         setOrders((prev) => prev.map((o) => o.id === orderId
           ? { ...o, status: "refunded", fulfillment_status: "refunded", order_status: "refunded", refunded_amount: Number(data.amount ?? 0), refunded_at: new Date().toISOString(), refund_allocation_status: data.status ?? "allocated", refund_allocation_amount: Number(data.amount ?? 0), refund_allocation_owner_type: data.owner_type, refund_allocation_owner_id: data.owner_id }
           : o));
@@ -2089,7 +2091,7 @@ const AdminDashboard = () => {
     setRefundAction("");
     toast({
       title: "Refund actions complete",
-      description: `${successCount} completed, ${errorCount} failed${skippedCount ? `, ${skippedCount} already refunded (skipped)` : ""}.${refundErrors.length ? ` ${refundErrors[0]}` : ""} Storefront Paystack orders are refunded directly to the customer through Paystack and the seller's profit is deducted from their wallet. Other orders credit the base price to the user, agent, or API wallet.`,
+      description: `${successCount} completed, ${errorCount} failed${skippedCount ? `, ${skippedCount} already refunded (skipped)` : ""}.${refundErrors.length ? ` ${refundErrors[0]}` : ""}${refundMessages.length ? ` ${refundMessages.slice(0, 3).join(" ")}${refundMessages.length > 3 ? ` (+${refundMessages.length - 3} more)` : ""}` : ""} Storefront Paystack orders are refunded directly to the customer through Paystack and the seller's profit is deducted from their wallet. Other orders credit the base price to the user, agent, or API wallet.`,
       variant: errorCount > 0 ? "destructive" : "default",
     });
     return;
