@@ -15,7 +15,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { OrderStatusBadge } from "@/components/OrderStatusBadge";
 import { RefundStatusCell } from "@/components/RefundStatusCell";
 import { useStorefrontRefunds } from "@/hooks/useStorefrontRefunds";
-import { Navigate, Link, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -1965,14 +1965,26 @@ const handleSaveStore = async () => {
     );
   }
 
-  // Redirect if not admin and no valid store
-  if (!isAdmin && !subagentStore) {
-    return <Navigate to="/" replace />;
-  }
-
-  // Redirect if not admin and store not approved
-  if (!isAdmin && !subagentStore?.approved) {
-    return <Navigate to="/pending-approval" replace />;
+  if (!isAdmin && (!subagentStore || !subagentStore.approved)) {
+    const missing = !subagentStore;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background px-4">
+        <Card className="border-border w-full max-w-md">
+          <CardContent className="pt-6 text-center space-y-4">
+            <p className="text-foreground font-semibold">
+              {missing ? (loadError || "We could not find your store.") : "Your store is awaiting approval."}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {missing
+                ? "Please refresh, or contact your agent if this keeps happening."
+                : "You will get access to your dashboard as soon as it is approved."}
+            </p>
+            <Button variant="hero" onClick={() => window.location.reload()}>Refresh</Button>
+            <Button variant="outline" onClick={signOut}>Sign Out</Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
   }
 
 return (
