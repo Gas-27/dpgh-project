@@ -737,8 +737,15 @@ const AdminDashboard = () => {
         const data = await fetchRecords("agent_stores", "id, user_id, store_name, whatsapp_number, support_number, whatsapp_group, momo_number, momo_name, momo_network, approved, created_at, wallet_balance, topup_reference, subagent_commission_balance", { column: "created_at", ascending: false }, 1000);
         setAgents(data ?? []);
       } else if (tabValue === "subagents") {
-        const data = await fetchRecords("subagent_stores", "id, store_name, agent_store_id, created_at, whatsapp_number, support_number, momo_number, momo_name, momo_network, wallet_balance, agent_stores(store_name, id, user_id)", { column: "created_at", ascending: false }, 1000);
-        setSubagents(data ?? []);
+        const { data: rows, error: rpcError } = await (supabase as any).rpc("get_subagent_stores_private");
+        if (rpcError) throw rpcError;
+        const list = ((rows ?? []) as any[]).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 1000);
+        const agentIds = Array.from(new Set(list.map((s) => s.agent_store_id).filter(Boolean)));
+        const { data: parents } = agentIds.length
+          ? await supabase.from("agent_stores").select("id, store_name, user_id").in("id", agentIds as string[])
+          : { data: [] as any[] };
+        const parentMap = new Map((parents ?? []).map((p: any) => [p.id, p]));
+        setSubagents(list.map((s) => ({ ...s, agent_stores: parentMap.get(s.agent_store_id) ?? null })));
       } else if (tabValue === "users") {
         const data = await fetchRecords("profiles", "id, full_name, phone, created_at", { column: "created_at", ascending: false }, 10000);
         setUsers(data ?? []);
@@ -794,11 +801,16 @@ const AdminDashboard = () => {
   // Fetch sub-subagents with their parent subagent info
   const fetchSubSubagents = async () => {
     try {
-      const { data, error } = await supabase
-        .from("sub_subagent_stores")
-        .select("*, subagent_stores(id, store_name, agent_store_id)")
-        .order("created_at", { ascending: false })
-        .limit(200);
+      const [subSubRes, subRes] = await Promise.all([
+        (supabase as any).rpc("get_sub_subagent_stores_private"),
+        (supabase as any).rpc("get_subagent_stores_private"),
+      ]);
+      const error = subSubRes.error || subRes.error;
+      const parentMap = new Map(((subRes.data ?? []) as any[]).map((p) => [p.id, { id: p.id, store_name: p.store_name, agent_store_id: p.agent_store_id }]));
+      const data = ((subSubRes.data ?? []) as any[])
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+        .slice(0, 200)
+        .map((s) => ({ ...s, subagent_stores: parentMap.get(s.subagent_store_id) ?? null }));
       
       if (error) {
         console.error("[v0] Supabase error:", error);
