@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import GeneratedNumbersViewer from "@/components/GeneratedNumbersViewer";
 import { ChevronDown, Loader2, ShieldCheck, Sparkles, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -17,9 +19,9 @@ type Props = {
 };
 
 const PACKAGES = [
-  { count: 250, price: 1.5 },
-  { count: 500, price: 3 },
-  { count: 1000, price: 6 },
+  { count: 250, price: 3 },
+  { count: 500, price: 6 },
+  { count: 1000, price: 12 },
 ] as const;
 
 const NETWORKS: { value: Network; label: string }[] = [
@@ -34,6 +36,37 @@ export default function SmsNumberGenerator({ ownerType, ownerId, walletBalance, 
   const [selected, setSelected] = useState<number>(250);
   const [network, setNetwork] = useState<Network>("mixed");
   const [loading, setLoading] = useState(false);
+
+  const queryClient = useQueryClient();
+  const { data: history = [], isLoading: historyLoading } = useQuery({
+    queryKey: ["generated-number-history", ownerType, ownerId],
+    enabled: open,
+    queryFn: async () => {
+      type Row = { batch_id: string; phone_number: string; created_at: string };
+      const untyped = supabase as unknown as {
+        from: (table: string) => {
+          select: (columns: string) => {
+            order: (column: string, options: { ascending: boolean }) => {
+              limit: (count: number) => Promise<{ data: Row[] | null; error: Error | null }>;
+            };
+          };
+        };
+      };
+      const { data, error } = await untyped
+        .from("generated_sms_numbers")
+        .select("batch_id, phone_number, created_at")
+        .order("created_at", { ascending: false })
+        .limit(3000);
+      if (error) throw error;
+      const batches = new Map<string, { id: string; created_at: string; numbers: string[] }>();
+      for (const row of data ?? []) {
+        const batch = batches.get(row.batch_id) ?? { id: row.batch_id, created_at: row.created_at, numbers: [] };
+        batch.numbers.push(row.phone_number);
+        batches.set(row.batch_id, batch);
+      }
+      return Array.from(batches.values()).slice(0, 10);
+    },
+  });
 
   const pack = PACKAGES.find((item) => item.count === selected) ?? PACKAGES[0];
   const insufficient = walletBalance !== null && walletBalance < pack.price;
@@ -56,6 +89,7 @@ export default function SmsNumberGenerator({ ownerType, ownerId, walletBalance, 
       const numbers = result?.numbers ?? [];
       if (!numbers.length) throw new Error("No numbers were returned. Please try again.");
       onGenerated(numbers);
+      void queryClient.invalidateQueries({ queryKey: ["generated-number-history"] });
       if (typeof result?.balance_after === "number") onBalanceChange?.(Number(result.balance_after));
       toast({ title: "Numbers generated", description: `${numbers.length} fresh numbers were added to your recipients. GHS ${pack.price.toFixed(2)} was deducted from your wallet.` });
     } catch (error) {
@@ -125,6 +159,22 @@ export default function SmsNumberGenerator({ ownerType, ownerId, walletBalance, 
           </Button>
         </div>
         {insufficient && <p className="text-xs text-destructive">Your wallet balance is too low for this package. Top up your wallet to continue.</p>}
+
+        <div className="space-y-3 border-t pt-3">
+          <p className="text-sm font-semibold">My generated numbers</p>
+          {history.length === 0 ? (
+            <p className="text-xs text-muted-foreground">{historyLoading ? "Loading..." : "Packs you generate will be listed here so you can use them again."}</p>
+          ) : (
+            history.map((batch) => (
+              <GeneratedNumbersViewer
+                key={batch.id}
+                numbers={batch.numbers}
+                label={`${batch.numbers.length} numbers - ${new Date(batch.created_at).toLocaleString()}`}
+                onUse={onGenerated}
+              />
+            ))
+          )}
+        </div>
       </CollapsibleContent>
     </Collapsible>
   );

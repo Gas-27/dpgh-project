@@ -182,10 +182,9 @@ async function callEdgeFunction(
 // Fetch orders directly via publicSupabase client (correct column names)
 // ---------------------------------------------------------------------------
 
-// Determine if an order is reportable: status must be delivered/completed
+// Every order can be reported except refunded ones
 function isRowDelivered(row: Record<string, unknown>): boolean {
-  const st = String(row.order_status ?? row.fulfillment_status ?? row.status ?? '').toLowerCase();
-  return st === 'delivered' || st === 'completed';
+  return row.status !== 'refunded' && row.fulfillment_status !== 'refunded' && row.order_status !== 'refunded';
 }
 
 // Derive display status from the three status columns (mirrors UserDashboard logic)
@@ -272,14 +271,21 @@ async function submitReport(args: {
   owes_momo: boolean;
   owes_bundles: boolean;
   notes?: string;
+  order_status?: string;
   screenshot_url?: string;
   sms_screenshot_url?: string;
 }): Promise<{ success: boolean; complaint_id?: string; message: string; blocked?: boolean; reason?: string }> {
   try {
+    const orderStatus = (args.order_status ?? '').toLowerCase();
+    const wasDelivered = !orderStatus || orderStatus === 'delivered' || orderStatus === 'completed';
+    const statusLabel = orderStatus.charAt(0).toUpperCase() + orderStatus.slice(1);
+    const defaultDetails = wasDelivered
+      ? 'Customer reports data bundle was not received after delivery was confirmed. Submitted via support chat.'
+      : `Status: ${statusLabel} (customer reports a problem). Submitted via support chat.`;
     const basePayload: Record<string, unknown> = {
       complaint_type: 'not_received',
       complaint_title: 'Delivered but Data Not Received',
-      complaint_details: args.notes ?? 'Customer reports data bundle was not received after delivery was confirmed. Submitted via support chat.',
+      complaint_details: args.notes ?? defaultDetails,
       customer_number: args.phone_number,
       status: 'in-progress',
     };
@@ -290,25 +296,29 @@ async function submitReport(args: {
 
     // Try tier 1: full payload with owing fields
     const tier1 = { ...basePayload, owing_airtime: args.owes_airtime, owing_bundle: args.owes_bundles, owing_momo: args.owes_momo };
-    let result = await publicSupabase.from('complaints').insert(tier1).select('id').single();
+    // No .select(): guests cannot read complaints back.
+    let result = await publicSupabase.from('complaints').insert(tier1);
 
-    if (result.error) {
+    if (result.error && !String(result.error.message || '').includes('ORDER_ALREADY_REPORTED')) {
       // Tier 2: base only (schema may not have owing columns)
-      result = await publicSupabase.from('complaints').insert(basePayload).select('id').single();
+      result = await publicSupabase.from('complaints').insert(basePayload);
     }
 
     if (result.error) {
       console.error('[ChatBot] submitReport error:', result.error.message);
+      const dbMessage = String(result.error.message || '');
       return {
         success: false,
-        message: 'Could not submit the report right now. Please go to the Track Order tab, find the Delivered order, and tap the Report button there.',
+        message: dbMessage.includes('ORDER_ALREADY_REPORTED')
+          ? 'A complaint for this order has already been submitted. We are working on it.'
+          : dbMessage || 'Could not submit the report right now. Please go to the Track Order tab, find the order, and tap the Report button there.',
       };
     }
 
-    const id = result.data?.id ?? `REF-${Date.now()}`;
+    const id = `REF-${Date.now()}`;
     return {
       success: true,
-      complaint_id: String(id),
+      complaint_id: id,
       message: `Report submitted. Reference: **${id}**. The team will review it and follow up with you.`,
     };
   } catch (err) {
@@ -323,6 +333,33 @@ async function submitReport(args: {
 // ---------------------------------------------------------------------------
 // Order Tracking Card component
 // ---------------------------------------------------------------------------
+
+function statusExplanation(status: string, network: string): string | null {
+  const s = status.toLowerCase();
+  const net = (network || '').toLowerCase();
+  const isNonMtn = ['telecel', 'telecel_special', 'airteltigo', 'at-bigtime', 'at bigtime', 'atbigtime'].includes(net);
+  if (s === 'delivered' || s === 'completed') {
+    return 'Your data bundle has been delivered successfully. Check your network messages. If you still did not receive it, tap Report.';
+  }
+  if (s === 'waiting' || s === 'in-queue') {
+    return isNonMtn
+      ? 'Your order is in the queue. It has been received and will be sent to the network shortly. No action is needed, please check back in a few minutes.'
+      : 'Your number is being added to our beneficiary list. MTN requires this one-time approval before delivery. Once MTN approves, your order will start processing immediately.';
+  }
+  if (s === 'processing') {
+    return 'Your order has been sent to the network for delivery. The status will update automatically once it is delivered.';
+  }
+  if (s === 'pending') {
+    return 'Your order is placed and waiting for the portal to pick it up for processing. This usually takes a short while.';
+  }
+  if (s === 'failed') {
+    return 'This order could not be fulfilled. Please tap Report or contact support for assistance.';
+  }
+  if (s === 'refunded') {
+    return 'This order has been refunded. Check your wallet or payment account for the refund.';
+  }
+  return null;
+}
 
 function OrderCard({
   order,
@@ -354,13 +391,19 @@ function OrderCard({
         </button>
       </div>
 
+      {statusExplanation(order.status, order.network) && (
+        <p className="px-3 py-2 text-[11px] leading-relaxed text-slate-300 border-t border-slate-700/60">
+          {statusExplanation(order.status, order.network)}
+        </p>
+      )}
+
       {/* Summary row */}
       <div className="px-3 py-2 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="text-slate-200 font-medium truncate">{order.package}</p>
           <p className="text-slate-500">{order.recipient} &middot; {order.amount}</p>
         </div>
-        {delivered && (
+        {order.status !== 'refunded' && (
           <button
             onClick={() => onReport(order)}
             className="flex items-center gap-1 bg-orange-600 hover:bg-orange-500 text-white px-2.5 py-1.5 rounded-md font-semibold text-[10px] whitespace-nowrap transition-colors flex-shrink-0"
@@ -509,7 +552,7 @@ function ReportForm({ order, onSubmit, onCancel }: ReportFormProps) {
     try {
       const { error } = await publicSupabase.storage
         .from('complaint-screenshots')
-        .upload(path, file, { contentType: file.type, upsert: true });
+        .upload(path, file, { contentType: file.type, upsert: false });
       if (error) { console.error('[ChatBot] screenshot upload:', error.message); return null; }
       const { data } = publicSupabase.storage.from('complaint-screenshots').getPublicUrl(path);
       return data.publicUrl ?? null;
@@ -539,6 +582,7 @@ function ReportForm({ order, onSubmit, onCancel }: ReportFormProps) {
       owes_momo: false,
       owes_bundles: false,
       notes: notes.trim() || undefined,
+      order_status: order.status,
       screenshot_url: s1Url ?? undefined,
       sms_screenshot_url: s2Url ?? undefined,
     });

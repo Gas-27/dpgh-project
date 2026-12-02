@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { toPublicStoreSelect } from '@/utils/storeUtils';
 
 /**
  * Hook for pagination with infinite scroll support
@@ -31,7 +32,7 @@ export function usePaginatedData<T>(
 
       let query = supabase
         .from(table)
-        .select(selectColumns)
+        .select(toPublicStoreSelect(table, selectColumns))
         .range(from, to);
 
       if (orderBy) {

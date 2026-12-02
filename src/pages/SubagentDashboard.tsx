@@ -2,9 +2,11 @@ import DashboardTutorial, { SUBAGENT_TUTORIAL } from "@/components/DashboardTuto
 import FlyerTabs from "@/components/FlyerExtras";
 import MarketingHub from "@/components/MarketingHub";
 import OverviewPill from "@/components/OverviewPill";
+import TabIntroDialog from "@/components/TabIntroDialog";
 import { useState, useEffect, useRef } from "react";
   import { supabase } from "@/integrations/supabase/client";
 import { useWalletSync } from "@/hooks/useWalletSync";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
   import { getWithdrawalPauseMessage } from "@/lib/withdrawalControls";
  import { debitOwnWallet, refundFailedOrder, transferToChild, creditUpline, newOrderId } from "@/lib/wallet";
@@ -16,7 +18,11 @@ import { verifyHubtelMsisdn } from "@/services/hubtelService";
 import { useAuth } from "@/hooks/useAuth";
 import { OrderStatusBadge } from "@/components/OrderStatusBadge";
 import { SourceInfoDialog, type SourceInfo } from "@/components/SourceInfoDialog";
+import PackageStatusIndicator from "@/components/PackageStatusIndicator";
 import { RefundStatusCell } from "@/components/RefundStatusCell";
+import { StoreRefundInfoBox } from "@/components/StoreRefundInfoBox";
+import { StoreRefundOrderDetails } from "@/components/StoreRefundOrderDetails";
+import { StoreSocialBoostRefunds } from "@/components/StoreSocialBoostRefunds";
 import { useStorefrontRefunds } from "@/hooks/useStorefrontRefunds";
 import { Navigate, Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -46,7 +52,7 @@ import DomainDashboardPanel from "@/components/DomainDashboardPanel";
 import { isValidStoreName, sanitizeStoreName, STORE_NAME_RULE } from "@/utils/storeUtils";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger, SheetClose } from "@/components/ui/sheet";
 import NetworkIndicator from "@/components/NetworkIndicator";
-import { detectNetwork, phoneMatchesNetwork, isValidPhoneLength } from "@/lib/phoneUtils";
+import { detectNetwork, phoneMatchesNetwork, isValidPhoneLength, isMtnNumber } from "@/lib/phoneUtils";
 import { isNumberSubmittedForApproval } from "@/lib/numberApprovalCheck";
 import { Switch } from "@/components/ui/switch";
 import FlyerGenerator from "@/components/FlyerGenerator";
@@ -63,6 +69,7 @@ import WalletAFARegistration from "@/components/WalletAFARegistration";
 import { DOMAINS } from "@/config/domains";
 import { openGameHubIfAvailable } from "@/lib/tabControls";
 import ChatBot from "@/components/ChatBot";
+import SenderIdApprovedPopup from "@/components/SenderIdApprovedPopup";
 import ReportCenter from "@/components/ReportCenter";
 import ReportComplaintDialog from "@/components/ReportComplaintDialog";
 import AlreadyReportedButton from "@/components/AlreadyReportedButton";
@@ -73,11 +80,13 @@ import ScheduleSms from "@/components/ScheduleSms";
 import SmsHistory from "@/components/SmsHistory";
 import DeliveryProgressCard from "@/components/DeliveryProgressCard";
 import NetworkTabs from "@/components/NetworkTabs";
+import { getNetworkLabel, getPackageDisplayName, isSpecialNetwork, isMashupNetwork, filterVisiblePackages, MASHUP_MTN_ONLY_MESSAGE, getLockedDownstreamMarkups, getMashupDefaultStorePrice, getMashupMaxStorePrice, roundMoney, getLockedPriceMessage, getLockedProfitDescription, isLockedPricingNetwork, getLockedMaxProfit } from "@/lib/networkConfig";
 import ScheduleDataPurchase from "@/components/ScheduleDataPurchase";
 import NotificationPopup from "@/components/NotificationPopup";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
 import { USSD_CODES } from "@/lib/ussdCodes";
+import { withStorePrivateDetail, withStorePrivateDetails, fetchWalletBalance, SUB_SUBAGENT_PUBLIC_COLUMNS } from "@/lib/storePrivateDetails";
 
 // Helper function to get current order stage
 function getOrderStatusLabel(status: string): string {
@@ -145,7 +154,7 @@ const MANUAL_SECTIONS = [
   { icon: "\u{1F4E6}", title: "Bulk Orders", content: `Send data to multiple recipients at once using your wallet.\n\nHow to use:\n1. SELECT NETWORK \u2013 Choose MTN, Telecel, or AirtelTigo.\n2. RECIPIENTS \u2013 Upload a CSV/Excel file OR type manually.\n   Format: phone number followed by GB size, one per line\n   Example: 0241234567 2 (sends 2GB to that number)\n3. GLOBAL PACKAGE (Optional) \u2013 Set a default GB size for all recipients.\n4. Review the summary showing total recipients, total GB, and total cost.\n5. Click "Pay with Wallet" to process all orders at once.\n\nTips:\n\u2022 CSV/Excel files should have phone in Column A, GB sizes in Column B.\n\u2022 Results table shows success/failure for each recipient.` },
   { icon: "\u{1F4B0}", title: "Store Prices", content: `Set your selling prices for each data package.\n\n\u2022 Cost from Agent = what your agent charges you\n\u2022 Your Selling Price = what customers pay you\n\u2022 Profit = Your Selling Price - Cost from Agent\n\nUse markup to increase all prices by a percentage.` },
   { icon: "\u{1F4E6}", title: "Orders", content: `View all customer orders.\n\n\u2022 Track order status (pending, completed, failed)\n\u2022 See customer details and amounts\n\u2022 Monitor your sales history` },
-  { icon: "\u{1F4B8}", title: "Withdraw", content: `Cash out your wallet balance to your MoMo account.\n\n\u2022 Minimum withdrawal: GHC 10.00\n\u2022 Only one pending withdrawal at a time\n\u2022 Processed within 24 hours` },
+  { icon: "\u{1F4B8}", title: "Withdraw", content: `Cash out your wallet balance to your MoMo account.\n\n\u2022 Minimum withdrawal: GHC 20.00\n\u2022 Only one pending withdrawal at a time\n\u2022 Processed within 24 hours` },
   { icon: "\u{1F3A8}", title: "Flyer Generator", content: `Create promotional flyers for your store.\n\n\u2022 Customize colors and design\n\u2022 Add your store name and contact\n\u2022 Download or share to WhatsApp` },
   { icon: "\u{1F3A8}", title: "Appearance", content: `Customize your store appearance.\n\n\u2022 Change primary color\n\u2022 Update store banner\n\u2022 Modify theme settings` },
   { icon: "\u2699\uFE0F", title: "Settings", content: `Manage your store information.\n\n\u2022 Store Name\n\u2022 WhatsApp Number\n\u2022 Support Number` },
@@ -295,7 +304,6 @@ const SubagentDashboard = () => {
   const [loadingNotifications, setLoadingNotifications] = useState(false);
   const [themeColors, setThemeColors] = useState(DEFAULT_THEME);
   const [savingTheme, setSavingTheme] = useState(false);
-  const [showAgentPrice, setShowAgentPrice] = useState(false);
   const [showSubSubagentPrice, setShowSubSubagentPrice] = useState(false);
   const [storeHeadline, setStoreHeadline] = useState("");
   const [savingHeadline, setSavingHeadline] = useState(false);
@@ -461,80 +469,12 @@ const SubagentDashboard = () => {
   // Real-time sync: subagent_stores row (wallet_balance, last_withdrawal_at, approved, etc.)
   // The DB is the single source of truth. The frontend NEVER writes wallet_balance —
   // only the edge functions (create-payout-request, order processing) do.
-  useEffect(() => {
-    if (!subagentStore?.id) return;
-
-    // Mirror every UPDATE on this store row directly into local state
-    const storeChannel = supabase
-      .channel(`subagent-store-row-${subagentStore.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "subagent_stores",
-          filter: `id=eq.${subagentStore.id}`,
-        },
-        (payload: any) => {
-          if (payload.new) {
-            setSubagentStore((prev) => prev ? { ...prev, ...payload.new } : prev);
-          }
-        }
-      )
-      .subscribe();
-
-    // New orders or order status changes → re-fetch for accurate stats & wallet
-    const ordersChannel = supabase
-      .channel(`subagent-orders-${subagentStore.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "orders",
-          filter: `subagent_store_id=eq.${subagentStore.id}`,
-        },
-        () => { fetchData(); }
-      )
-      .subscribe();
-
-    // payout_requests changes (withdrawal created, status updated) → re-fetch
-    const payoutsChannel = supabase
-      .channel(`subagent-payouts-${subagentStore.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "payout_requests",
-          filter: `requester_id=eq.${subagentStore.id}`,
-        },
-        () => { fetchData(); }
-      )
-      .subscribe();
-
-    // New sub-subagent registrations → re-fetch to show in list
-    const subSubagentChannel = supabase
-      .channel(`subagent-sub-subagents-${subagentStore.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "sub_subagent_stores",
-          filter: `subagent_store_id=eq.${subagentStore.id}`,
-        },
-        () => { fetchData(); }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(storeChannel);
-      supabase.removeChannel(ordersChannel);
-      supabase.removeChannel(payoutsChannel);
-      supabase.removeChannel(subSubagentChannel);
-    };
-  }, [subagentStore?.id]);
+  // This single poll re-fetches the store row, orders, payouts, sub-subagents and prices
+  // (it replaces the former postgres_changes listeners on those tables).
+  usePollingRefresh(["subagent-dashboard-data", subagentStore?.id], () => fetchData(), {
+    intervalMs: 30_000,
+    enabled: !!subagentStore?.id,
+  });
 
   // Poll data_packages every 5 minutes instead of subscribing to the entire table.
   // An unfiltered subscription on data_packages broadcasts every admin price change
@@ -545,31 +485,10 @@ const SubagentDashboard = () => {
         .from("data_packages")
         .select("*")
         .order("size_gb", { ascending: true }));
-      if (data) setPackages(data);
+      if (data) setPackages(filterVisiblePackages(data));
     };
     return startVisiblePolling(pollPackages, 5 * 60 * 1000);
   }, []);
-
-  // subagent_package_prices changes (agent updates prices for this subagent) → re-fetch prices
-  useEffect(() => {
-    if (!subagentStore?.agent_store_id) return;
-
-    const pricesChannel = supabase
-      .channel(`subagent-prices-${subagentStore.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "subagent_package_prices",
-          filter: `agent_store_id=eq.${subagentStore.agent_store_id}`,
-        },
-        () => { fetchData(); }
-      )
-      .subscribe();
-
-    return () => { supabase.removeChannel(pricesChannel); };
-  }, [subagentStore?.agent_store_id]);
 
   // Withdrawal cooldown: drive from the most recent completed payout_request
   // instead of last_withdrawal_at (column does not exist in subagent_stores).
@@ -640,14 +559,13 @@ const SubagentDashboard = () => {
           return;
         }
 
-        const store = storeData;
+        const store: any = await withStorePrivateDetail("subagent", storeData as any);
         console.log("[v0] Loaded store:", store.store_name, "with id:", store.id);
         // Always use the database value for allow_sub_subagent_registration
   setSubagentStore({
   ...store,
   allow_sub_subagent_registration: store.allow_sub_subagent_registration || false
   });
-  setShowAgentPrice(Boolean(store.theme_config?.show_agent_price));
   setShowSubSubagentPrice(Boolean(store.theme_config?.show_subsubagent_price));
   setStoreForm(store);
         setLoadError(null);
@@ -673,7 +591,7 @@ const SubagentDashboard = () => {
           subSubagentsResult,
           recipientsResult
         ] = await Promise.all([
-          supabase.from("orders").select("*", { count: "exact" }).eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
+          supabase.from("orders").select("*").eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
           supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", store.id).eq("requester_type", "subagent").order("created_at", { ascending: false }),
           supabase.from("data_packages").select("*, view_count").order("size_gb"),
           supabase.from("subagent_package_prices").select("package_id, base_price").eq("agent_store_id", store.agent_store_id).is("subagent_store_id", null).order("created_at", { ascending: false }),
@@ -711,12 +629,12 @@ const SubagentDashboard = () => {
         });
         setWithdrawals(payoutData);
         setTransferRecipients(recipientsResult.data || []);
-        setPackages(packagesResult.data || []);
+        setPackages(filterVisiblePackages(packagesResult.data || []));
         setTopupHistory(topupsResult.data || []);
         if (agentInfoResult.data) setAgentInfo(agentInfoResult.data);
         
         // Fetch sub-subagent orders and calculate profits
-        const subSubagentsData = subSubagentsResult.data || [];
+        const subSubagentsData: any[] = await withStorePrivateDetails("sub_subagent", (subSubagentsResult.data || []) as any[]);
         setSubSubagents(subSubagentsData);
         
         if (subSubagentsData.length > 0) {
@@ -828,10 +746,9 @@ const SubagentDashboard = () => {
           return;
         }
 
-        const store = storeData[0];
+        const store: any = await withStorePrivateDetail("subagent", storeData[0] as any);
         console.log("[v0] Loaded store:", store.store_name, "with id:", store.id);
   setSubagentStore(store);
-  setShowAgentPrice(Boolean(store.theme_config?.show_agent_price));
   setShowSubSubagentPrice(Boolean(store.theme_config?.show_subsubagent_price));
   setStoreForm(store);
   setLoadError(null);
@@ -857,7 +774,7 @@ const SubagentDashboard = () => {
           subSubagentsResult,
           recipientsResult
         ] = await Promise.all([
-          supabase.from("orders").select("*", { count: "exact" }).eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
+          supabase.from("orders").select("*").eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
           supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", store.id).eq("requester_type", "subagent").order("created_at", { ascending: false }),
           supabase.from("data_packages").select("*, view_count").order("size_gb"),
           supabase.from("subagent_package_prices").select("package_id, base_price").eq("agent_store_id", store.agent_store_id).is("subagent_store_id", null).order("created_at", { ascending: false }),
@@ -893,12 +810,12 @@ const SubagentDashboard = () => {
         });
         setWithdrawals(payoutData2);
         setTransferRecipients(recipientsResult.data || []);
-        setPackages(packagesResult.data || []);
+        setPackages(filterVisiblePackages(packagesResult.data || []));
         setTopupHistory(topupsResult.data || []);
         if (agentInfoResult.data) setAgentInfo(agentInfoResult.data);
         
         // Set sub-subagents
-        const subSubagentsData = subSubagentsResult.data || [];
+        const subSubagentsData: any[] = await withStorePrivateDetails("sub_subagent", (subSubagentsResult.data || []) as any[]);
         setSubSubagents(subSubagentsData);
         
         // Calculate sub-subagent stats and merge their orders into the main orders list
@@ -1202,20 +1119,17 @@ const SubagentDashboard = () => {
 
         const { data: ssa } = await supabase
           .from("sub_subagent_stores")
-          .select("id, wallet_balance")
+          .select("id")
           .eq("id", order.sub_subagent_store_id)
           .maybeSingle();
 
         if (!ssa) { errorCount++; continue; }
 
         // Deduct refund amount from this subagent's own wallet first
-        const { data: myStore } = await supabase
-          .from("subagent_stores")
-          .select("id, wallet_balance")
-          .eq("id", subagentStore?.id)
-          .maybeSingle();
+        const myStore = subagentStore?.id ? { id: subagentStore.id as string } : null;
+        const myWalletBalance = myStore ? await fetchWalletBalance("subagent", myStore.id) : null;
 
-        const myBalance = Number(myStore?.wallet_balance || 0);
+        const myBalance = Number(myWalletBalance || 0);
         if (myBalance < refundAmount) {
           toast({
             title: "Insufficient Wallet Balance",
@@ -1579,8 +1493,8 @@ const handleSaveStore = async () => {
     const amount = parseFloat(withdrawAmount);
     
     // Validate minimum withdrawal
-    if (amount < 15) {
-      toast({ title: "Error", description: "Minimum withdrawal is GHC 15.00", variant: "destructive" });
+    if (amount < 20) {
+      toast({ title: "Error", description: "Minimum withdrawal is GHC 20.00", variant: "destructive" });
       return;
     }
     
@@ -1744,7 +1658,21 @@ const handleSaveStore = async () => {
     return p.network === subSubagentNetworkFilter;
   });
 
+  const mashupMarkups = getLockedDownstreamMarkups(packages);
+  const isMashupPackageId = (packageId: string) => mashupMarkups[packageId] !== undefined;
+  const getMashupCost = (packageId: string) => Number(basePrices[packageId] || packages.find(p => p.id === packageId)?.price || 0);
+  const getLockedNetwork = (packageId: string) => packages.find(p => p.id === packageId)?.network;
+  const getLockedMax = (packageId: string) => getMashupMaxStorePrice(getMashupCost(packageId), getLockedNetwork(packageId));
+
   const handlePriceChange = (packageId: string, value: string) => {
+    if (isMashupPackageId(packageId) && value !== "") {
+      const maxPrice = getLockedMax(packageId);
+      if (parseFloat(value) > maxPrice) {
+        toast({ title: "Maximum price reached", description: `The most you can charge for this ${getNetworkLabel(getLockedNetwork(packageId))} bundle is GHC ${maxPrice.toFixed(2)} (GHC ${getLockedMaxProfit(getLockedNetwork(packageId)).toFixed(2)} profit).`, variant: "destructive" });
+        setEditedPrices(prev => ({ ...prev, [packageId]: maxPrice }));
+        return;
+      }
+    }
     // Allow empty string for clearing the box - store as string for display
     setEditedPrices(prev => ({
       ...prev,
@@ -1759,11 +1687,12 @@ const handleSaveStore = async () => {
     }
 
     const markup = parseFloat(markupPercent) / 100;
-    const networkName = networkFilter === "mtn" ? "MTN" : networkFilter === "mtn_express" ? "MTN Express" : networkFilter === "airteltigo" ? "AirtelTigo" : "Telecel";
+    const networkName = getNetworkLabel(networkFilter);
     
     filteredPackages.forEach(pkg => {
       const basePrice = basePrices[pkg.id] || pkg.price || 0;
-      const newPrice = basePrice * (1 + markup);
+      let newPrice = basePrice * (1 + markup);
+      if (isMashupPackageId(pkg.id)) newPrice = Math.min(newPrice, getMashupMaxStorePrice(basePrice, pkg.network));
       setEditedPrices(prev => ({
         ...prev,
         [pkg.id]: parseFloat(newPrice.toFixed(2))
@@ -1802,6 +1731,15 @@ const handleSaveStore = async () => {
           toast({
             title: "Invalid Price",
             description: `Your price cannot be below agent's base price (GHC ${basePrice.toFixed(2)})`,
+            variant: "destructive"
+          });
+          setSavingPrices(false);
+          return;
+        }
+        if (isMashupPackageId(packageId) && price > getLockedMax(packageId) + 0.001) {
+          toast({
+            title: "Invalid Price",
+            description: `${getNetworkLabel(getLockedNetwork(packageId))} price cannot exceed GHC ${getLockedMax(packageId).toFixed(2)} (GHC ${getLockedMaxProfit(getLockedNetwork(packageId)).toFixed(2)} maximum profit)`,
             variant: "destructive"
           });
           setSavingPrices(false);
@@ -1870,7 +1808,7 @@ const handleSaveStore = async () => {
     }
   };
 
-  const savePriceVisibility = async (key: "show_agent_price" | "show_subsubagent_price", value: boolean) => {
+  const savePriceVisibility = async (key: "show_subsubagent_price", value: boolean) => {
     if (!subagentStore?.id) return;
     const nextTheme = { ...(subagentStore.theme_config || DEFAULT_THEME), [key]: value };
     const { error } = await supabase.from("subagent_stores").update({ theme_config: nextTheme }).eq("id", subagentStore.id);
@@ -1883,7 +1821,16 @@ const handleSaveStore = async () => {
   };
 
   // Sub-Subagent pricing handlers - for setting prices we charge sub-subagents
+  const getMashupSubSubBase = (packageId: string): number | undefined => {
+    const markup = mashupMarkups[packageId];
+    return markup === undefined ? undefined : roundMoney(getMashupCost(packageId) + markup);
+  };
+
   const handleSubSubagentPriceChange = (packageId: string, value: string) => {
+    if (isMashupPackageId(packageId)) {
+      toast({ title: "Price locked", description: getLockedPriceMessage(getLockedNetwork(packageId)) });
+      return;
+    }
     setSubSubagentEditedSubSubPrices(prev => ({
       ...prev,
       [packageId]: value === "" ? "" : (parseFloat(value) || value)
@@ -1897,10 +1844,11 @@ const handleSaveStore = async () => {
     }
 
     const markup = parseFloat(subSubagentMarkupPercentForSubsub) / 100;
-    const networkName = subSubagentNetworkFilterForSubsub === "mtn" ? "MTN" : subSubagentNetworkFilterForSubsub === "mtn_express" ? "MTN Express" : subSubagentNetworkFilterForSubsub === "airteltigo" ? "AirtelTigo" : "Telecel";
+    const networkName = getNetworkLabel(subSubagentNetworkFilterForSubsub);
     
     const filteredPkgs = packages.filter(pkg => pkg.network === subSubagentNetworkFilterForSubsub);
     filteredPkgs.forEach(pkg => {
+      if (isMashupPackageId(pkg.id)) return;
       // Use your selling price as base for markup (what you charge customers)
       const basePrice = subagentPrices[pkg.id] || basePrices[pkg.id] || pkg.price || 0;
       const newPrice = basePrice * (1 + markup);
@@ -2019,10 +1967,14 @@ const handleSaveStore = async () => {
       toast({ title: "Phone number must be exactly 10 digits", variant: "destructive" });
       return;
     }
+    if (isMashupNetwork(buyingPkg.network) && !isMtnNumber(buyCustomerNumber)) {
+      toast({ title: "Network mismatch", description: MASHUP_MTN_ONLY_MESSAGE, variant: "destructive" });
+      return;
+    }
     const detected = detectNetwork(buyCustomerNumber);
     const validMashup = (buyingPkg.network === "mtn_mashup" || buyingPkg.network === "mashup") && detected === "mtn";
     if (!validMashup && !phoneMatchesNetwork(buyCustomerNumber, buyingPkg.network)) {
-      toast({ title: "Network mismatch", description: `This phone number appears to be ${detected.toUpperCase()}, but you selected ${buyingPkg.network.toUpperCase()} package`, variant: "destructive" });
+      toast({ title: "Network mismatch", description: `This phone number appears to be ${detected.toUpperCase()}, but you selected ${getNetworkLabel(buyingPkg.network).toUpperCase()} package`, variant: "destructive" });
       return;
     }
     setBuyStep("confirm");
@@ -2037,19 +1989,24 @@ const handleSaveStore = async () => {
       return;
     }
     
+    if (isMashupNetwork(buyingPkg.network) && !isMtnNumber(buyCustomerNumber)) {
+      toast({ title: "Network mismatch", description: MASHUP_MTN_ONLY_MESSAGE, variant: "destructive" });
+      return;
+    }
+
     // Validate phone matches selected network (allow mtn to buy mtn_mashup and mashup)
     const isValidForMTNMashup = (buyingPkg.network === "mtn_mashup" || buyingPkg.network === "mashup") && detectNetwork(buyCustomerNumber) === "mtn";
     if (!isValidForMTNMashup && !phoneMatchesNetwork(buyCustomerNumber, buyingPkg.network)) {
       const detected = detectNetwork(buyCustomerNumber);
-      toast({ title: "Network mismatch", description: `This phone number appears to be ${detected.toUpperCase()}, but you selected ${buyingPkg.network.toUpperCase()} package`, variant: "destructive" });
+      toast({ title: "Network mismatch", description: `This phone number appears to be ${detected.toUpperCase()}, but you selected ${getNetworkLabel(buyingPkg.network).toUpperCase()} package`, variant: "destructive" });
       return;
     }
 
     // New MTN beneficiary check — only for mtn and mtn_express packages
     const isMTNPackage = buyingPkg.network === "mtn" || buyingPkg.network === "mtn_express";
     if (isMTNPackage && !acknowledgedNewNumber.current) {
-      const { count } = await supabase.from("orders").select("id", { count: "exact", head: true }).eq("customer_number", buyCustomerNumber.trim());
-      if ((count ?? 0) === 0 && !(await isNumberSubmittedForApproval(buyCustomerNumber))) {
+      const { data: existingNumberOrders } = await supabase.from("orders").select("id").eq("customer_number", buyCustomerNumber.trim()).limit(1);
+      if ((existingNumberOrders?.length ?? 0) === 0 && !(await isNumberSubmittedForApproval(buyCustomerNumber))) {
         setShowNewNumberWarning(true);
         return;
       }
@@ -2072,17 +2029,13 @@ const handleSaveStore = async () => {
       setBuyLoading(true);
       
       // First, get the current wallet balance to ensure we have fresh data
-      const { data: freshStore, error: fetchError } = await supabase
-        .from("subagent_stores")
-        .select("wallet_balance")
-        .eq("id", subagentStore.id)
-        .single();
+      const freshBalance = await fetchWalletBalance("subagent", subagentStore.id);
       
-      if (fetchError || !freshStore) {
+      if (freshBalance === null) {
         throw new Error("Failed to fetch wallet balance");
       }
       
-      const currentBalance = freshStore.wallet_balance || 0;
+      const currentBalance = freshBalance || 0;
       
       if (price > currentBalance) {
         toast({ title: "Error", description: "Insufficient wallet balance", variant: "destructive" });
@@ -2107,6 +2060,7 @@ const handleSaveStore = async () => {
       const packageName = buyingPkg.size_gb_text || buyingPkg.size_gb?.toString() || "";
       const sizeMatch = packageName.toString().match(/(\d+(?:\.\d+)?)/);
       const extractedSize = sizeMatch ? parseFloat(sizeMatch[1]) : buyingPkg.size_gb;
+      let dataPackageId: number | undefined = undefined;
       
     // COMMENTED OUT: mashup packages deactivated
     // For mashup packages, get datahubnet ID from the hardcoded mapping
@@ -2185,7 +2139,7 @@ const handleSaveStore = async () => {
       // Update local state immediately
       setSubagentStore(prev => prev ? { ...prev, wallet_balance: newBalance } : prev);
       
-      toast({ title: "Success", description: `${buyingPkg.size_gb}GB data purchased for ${buyCustomerNumber}` });
+      toast({ title: "Success", description: `${isSpecialNetwork(buyingPkg.network) ? getPackageDisplayName(buyingPkg) : `${buyingPkg.size_gb}GB`} data purchased for ${buyCustomerNumber}` });
       setBuyingPkg(null);
       setBuyCustomerNumber("");
       fetchData();
@@ -2212,6 +2166,41 @@ const handleSaveStore = async () => {
   if (!isImpersonating && (!isSubagent || isSubSubagent)) {
     return <Navigate to="/" />;
   }
+
+  // MashUp prices charged to sub-subagents are fixed (cost + 0.30 / 0.60); persist them as template rows.
+  useEffect(() => {
+    if (loading || !subagentStore?.id) return;
+    const pending = packages
+      .map(pkg => ({ id: pkg.id as string, price: getMashupSubSubBase(pkg.id) }))
+      .filter((item): item is { id: string; price: number } =>
+        item.price !== undefined && basePrices[item.id] !== undefined && Math.abs((subSubagentPrices[item.id] ?? -1) - item.price) > 0.001);
+    if (pending.length === 0) return;
+
+    let cancelled = false;
+    (async () => {
+      const synced: Record<string, number> = {};
+      for (const { id, price } of pending) {
+        const { data: existingRows, error: fetchError } = await supabase
+          .from("sub_subagent_package_prices")
+          .select("id")
+          .eq("subagent_store_id", subagentStore.id)
+          .eq("package_id", id)
+          .is("sub_subagent_store_id", null)
+          .order("created_at", { ascending: false });
+        if (fetchError) continue;
+        const values = { base_price: price, subagent_minimum_price: price, sell_price: price };
+        const { error } = existingRows && existingRows.length > 0
+          ? await supabase.from("sub_subagent_package_prices").update(values).eq("id", existingRows[0].id)
+          : await supabase.from("sub_subagent_package_prices").insert({ subagent_store_id: subagentStore.id, package_id: id, sub_subagent_store_id: null, ...values });
+        if (!error) synced[id] = price;
+      }
+      if (!cancelled && Object.keys(synced).length > 0) {
+        setSubSubagentPrices(prev => ({ ...prev, ...synced }));
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, subagentStore?.id, packages, basePrices, subSubagentPrices]);
 
   if (loading) {
     return (
@@ -2330,14 +2319,15 @@ const handleSaveStore = async () => {
       // Cost = what subagent pays agent
       const sell = Number(order.base_price) || 0;
       const cost = agentCost;
-      return { sell, cost, profit: sell - cost };
+      return { sell, cost, profit: cost > 0 ? sell - cost : 0 };
     }
     const storedSell = order.selling_price ?? null;
     const storedCost = order.base_price ?? null;
     const storedProfit = order.profit ?? null;
     const sell = (storedSell && storedSell > 0) ? Number(storedSell) : Number(order.amount || 0);
     const cost = (storedCost && storedCost > 0) ? Number(storedCost) : agentCost;
-    const profit = (storedProfit !== null && storedProfit !== 0) ? Number(storedProfit) : (sell - cost);
+    const storedCostValue = storedCost && storedCost > 0 ? Number(storedCost) : 0;
+    const profit = (storedProfit !== null && storedProfit !== 0) ? Number(storedProfit) : (storedCostValue > 0 ? sell - storedCostValue : 0);
     return { sell, cost, profit };
   };
 
@@ -2525,6 +2515,7 @@ return (
         </Card>
 
         <DashboardTutorial storageKey="subagent" userId={user?.id} steps={SUBAGENT_TUTORIAL} onNavigate={setActiveTab} />
+        <TabIntroDialog activeTab={activeTab} storageKey="tab-intros-seen-subagent" />
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           <TabsList className="hidden" />
           <div className="grid grid-cols-3 gap-2 sm:gap-3">{[{ id: "gamehub", label: "GameHub" }, { id: "buy", label: "Buy Data" }, { id: "promo", label: "Promo Codes" }, { id: "domains", label: "Domains" }, { id: "instant-data", label: "Instant Data" }, { id: "subscription", label: "Subscription" }, { id: "subscription-price", label: "Subscription (Price Set)" }, { id: "topup", label: "Top Up" }, { id: "store", label: "Store Prices" }, { id: "notifications", label: "Notifications" }, { id: "afa-registrations", label: "AFA Registration" }, { id: "sub-subagents", label: "Subagents" }, { id: "appearance", label: "Appearance" }, { id: "sms", label: "Bulk SMS" }, { id: "products", label: "Products" }, { id: "services", label: "Utilities" }, { id: "social-boost", label: "Social Boost" }, { id: "sub-subagent-pricing", label: "Subagent Pricing" }, { id: "flyer", label: "Flyer Generator" }, { id: "marketing", label: "Marketing" }].map((item) => { const selected = activeTab === item.id; return <OverviewPill key={item.id} label={item.label} text={selected ? "Overview" : item.label} onClick={() => item.id === "gamehub" ? void openGameHubIfAvailable() : setActiveTab(selected ? "overview" : item.id)} />; })}</div>
@@ -2756,15 +2747,14 @@ const fallbackBaseCost = Number(order.agent_base_price ?? order.base_cost ?? (or
                               const subagentPaysAgent = fallbackBaseCost;
                               sellPrice = subSubagentPaidSubagent;
                               baseCost = subagentPaysAgent;
-                              profit = sellPrice - baseCost;
+                              profit = baseCost > 0 ? sellPrice - baseCost : 0;
                             } else {
                               const storedSellPrice = order.selling_price ?? null;
                               const storedBaseCost = order.base_price ?? null;
                               const storedProfit = order.profit ?? null;
-                              const fallbackProfit = order.amount - fallbackBaseCost;
                               sellPrice = (storedSellPrice && storedSellPrice > 0) ? storedSellPrice : order.amount;
                               baseCost = (storedBaseCost && storedBaseCost > 0) ? storedBaseCost : fallbackBaseCost;
-                              profit = (storedProfit !== null && storedProfit !== 0) ? storedProfit : fallbackProfit;
+                              profit = (storedProfit !== null && storedProfit !== 0) ? storedProfit : (baseCost > 0 ? sellPrice - baseCost : 0);
                             }
 
                             // Determine the order source: a sub-subagent store, or the subagent's own store (Direct)
@@ -2790,7 +2780,7 @@ const fallbackBaseCost = Number(order.agent_base_price ?? order.base_cost ?? (or
                               <TableRow key={order.id}>
                                 <TableCell className="text-sm whitespace-nowrap">{order.created_at ? new Date(order.created_at).toLocaleString() : "—"}</TableCell>
                                 <TableCell className="font-mono text-sm">{order.customer_number || "—"}</TableCell>
-                                <TableCell className="uppercase text-sm">{order.network}</TableCell>
+                                <TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</TableCell>
                                 <TableCell className="font-display font-bold">{(order as any).size_gb_text || (order.size_gb != null ? order.size_gb + "GB" : "—")}</TableCell>
                                 <TableCell className="font-semibold">GHC {Number(sellPrice).toFixed(2)}</TableCell>
                                 <TableCell className="text-muted-foreground">GHC {Number(baseCost).toFixed(2)}</TableCell>
@@ -2860,23 +2850,21 @@ const fallbackBaseCost = Number(order.agent_base_price ?? order.base_cost ?? (or
               </CardContent>
             </Card>
             <DeliveryProgressCard selectedNetwork={networkFilter} />
-  <NetworkTabs value={networkFilter as any} onChange={(value) => { setNetworkFilter(value); if (value !== "telecel") setTelecelPackageType("cheap"); }} telecelPackageType={telecelPackageType} onTelecelPackageTypeChange={setTelecelPackageType} />
+  <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} packages={packages} />
   <ScheduleDataPurchase ownerType="subagent" ownerId={subagentStore?.id} variant="bar" />
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
               {filteredPackages.map(pkg => {
                 const basePrice = basePrices[pkg.id] || pkg.price || 0;
                 const isInactive = pkg.active === false;
                 return (
-                  <Card key={pkg.id} className={`relative border-slate-700/50 bg-slate-900/5 transition-all ${isInactive ? "opacity-50 grayscale" : "hover:border-slate-600/50"}`}>
-                    {isInactive && (
-                      <div className="absolute top-2 left-1/2 -translate-x-1/2 z-10 whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground shadow">
-                        Not available
-                      </div>
-                    )}
+                  <Card key={pkg.id} className={`relative border-slate-700/50 bg-slate-900/5 transition-all ${isInactive ? "" : "hover:border-slate-600/50"}`}>
                     <CardContent>
-                      <p className="font-display text-lg font-bold text-foreground">{pkg.size_gb_text || pkg.size_gb + "GB"}</p>
-                      <p className="text-lg font-bold text-cyan-400">GHC {Number(basePrice).toFixed(2)}</p>
-                      <p className="text-xs text-muted-foreground">Agent Price</p>
+                      {isInactive && <PackageStatusIndicator status="not_available" note={pkg.inactive_note} />}
+                      <div className={isInactive ? "opacity-50 grayscale" : ""}>
+                        <p className="font-display text-lg font-bold text-foreground">{pkg.size_gb_text || pkg.size_gb + "GB"}</p>
+                        <p className="text-lg font-bold text-cyan-400">GHC {Number(basePrice).toFixed(2)}</p>
+                        <p className="text-xs text-muted-foreground">Agent Price</p>
+                      </div>
                       <Button variant="hero" size="sm" className="w-full bg-cyan-600 hover:bg-cyan-700 disabled:opacity-100 disabled:cursor-not-allowed" onClick={() => { if (!isInactive) { acknowledgedNewNumber.current = false; setShowNewNumberWarning(false); setBuyStep("phone"); setBuyCustomerNumber(""); setBuyingPkg(pkg); } }} disabled={isInactive}>{isInactive ? "Not Available" : "Buy Now"}</Button>
                     </CardContent>
                   </Card>
@@ -2888,7 +2876,7 @@ const fallbackBaseCost = Number(order.agent_base_price ?? order.base_cost ?? (or
               <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
                 <Card className="w-full max-w-md border-border">
                   <CardHeader className="flex flex-row items-center justify-between">
-                    <CardTitle className="font-display">Buy {buyingPkg.size_gb}GB {buyingPkg.network.toUpperCase()}</CardTitle>
+                    <CardTitle className="font-display">Buy {isSpecialNetwork(buyingPkg.network) ? `${getPackageDisplayName(buyingPkg)} ${getNetworkLabel(buyingPkg.network)}` : `${buyingPkg.size_gb}GB ${buyingPkg.network.toUpperCase()}`}</CardTitle>
                     <button onClick={() => { setBuyingPkg(null); setBuyCustomerNumber(""); }} className="text-muted-foreground hover:text-foreground text-2xl">x</button>
                   </CardHeader>
                   <CardContent className="space-y-4">
@@ -2927,7 +2915,7 @@ onClick={handleBuyContinue}
                     </div>
                     </> : <>
                       <div className="rounded-xl border border-border bg-secondary/50 p-4 space-y-3">
-                        <div className="flex justify-between text-sm"><span className="text-muted-foreground">Package</span><span className="font-semibold">{buyingPkg.size_gb}GB {buyingPkg.network.toUpperCase()}</span></div>
+                        <div className="flex justify-between text-sm"><span className="text-muted-foreground">Package</span><span className="font-semibold">{isSpecialNetwork(buyingPkg.network) ? `${getPackageDisplayName(buyingPkg)} ${getNetworkLabel(buyingPkg.network)}` : `${buyingPkg.size_gb}GB ${buyingPkg.network.toUpperCase()}`}</span></div>
                         <div className="flex justify-between text-sm"><span className="text-muted-foreground">Phone</span><span className="font-semibold underline">{buyCustomerNumber}</span></div>
                         {buySimName && <div className="flex justify-between gap-4 text-sm"><span className="text-muted-foreground">SIM registered to</span><span className="text-right font-semibold">{buySimName}</span></div>}
                         <div className="border-t border-border pt-3 flex justify-between text-base font-bold"><span>Agent Price</span><span className="text-cyan-400">GHC {Number(basePrices[buyingPkg.id] || buyingPkg.price || 0).toFixed(2)}</span></div>
@@ -2989,14 +2977,13 @@ onClick={handleBuyContinue}
                           const storedBaseCost = order.base_price ?? null;
                           const storedProfit = order.profit ?? null;
                           const fallbackBaseCost = order.package_id ? (basePrices[order.package_id] || 0) : 0;
-                          const fallbackProfit = order.amount - fallbackBaseCost;
                           const sellPrice = (storedSellPrice && storedSellPrice > 0) ? storedSellPrice : order.amount;
                           const baseCost = (storedBaseCost && storedBaseCost > 0) ? storedBaseCost : fallbackBaseCost;
-                          const profit = (storedProfit !== null && storedProfit !== 0) ? storedProfit : fallbackProfit;
+                          const profit = (storedProfit !== null && storedProfit !== 0) ? storedProfit : (baseCost > 0 ? sellPrice - baseCost : 0);
                           return (
                             <TableRow key={order.id}>
                               <TableCell className="font-mono text-sm">{order.customer_number || "—"}</TableCell>
-                              <TableCell>{order.network ? order.network.toUpperCase() : "—"}</TableCell>
+                              <TableCell>{order.network ? (isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network.toUpperCase()) : "—"}</TableCell>
                               <TableCell>{(order as any).size_gb_text || (order.size_gb != null ? order.size_gb + "GB" : "—")}</TableCell>
                               <TableCell className="capitalize text-sm">{order.payment_method === "wallet" ? "Wallet" : order.payment_method === "paystack" ? "Paystack" : order.payment_method || "Paystack"}</TableCell>
                               <TableCell className="font-semibold">GHC {Number(sellPrice).toFixed(2)}</TableCell>
@@ -3005,7 +2992,7 @@ onClick={handleBuyContinue}
                                 GHC {Number(profit).toFixed(2)}
                               </TableCell>
                               <TableCell>
-                                <Badge variant={order.fulfillment_status === "delivered" ? "default" : "secondary"}>
+                                <Badge variant={normalizeOrderStatus(order) === "delivered" ? "default" : "secondary"}>
                                   {getOrderStage(order)}
                                 </Badge>
                               </TableCell>
@@ -3013,7 +3000,7 @@ onClick={handleBuyContinue}
                                 {new Date(order.created_at).toLocaleString()}
                               </TableCell>
                               <TableCell>
-                                {(order.fulfillment_status === "delivered" || order.status === "delivered") ? (
+                                {normalizeOrderStatus(order) !== "refunded" ? (
                                   (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setReportOrder(order)}>Report not received</Button>)
                                 ) : <span className="text-xs text-muted-foreground">—</span>}
                               </TableCell>
@@ -3039,6 +3026,7 @@ onClick={handleBuyContinue}
 
           {/* REFUNDS TAB */}
           <TabsContent value="refunds" className="mt-0 space-y-6">
+            <StoreRefundInfoBox />
             <Card className="border-blue-500/30 bg-blue-500/5">
               <CardContent className="p-4 space-y-1">
                 <p className="text-sm text-blue-400">
@@ -3123,6 +3111,8 @@ onClick={handleBuyContinue}
                             <TableHead>Amount</TableHead>
                             <TableHead>Source</TableHead>
                             <TableHead>Status</TableHead>
+                            <TableHead>Refund</TableHead>
+                            <TableHead>Details</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -3163,8 +3153,8 @@ onClick={handleBuyContinue}
                                   {order.created_at ? new Date(order.created_at).toLocaleDateString() : "—"}
                                 </TableCell>
                                 <TableCell className="font-medium">{order.customer_number}</TableCell>
-                                <TableCell className="uppercase text-sm">{order.network}</TableCell>
-                                <TableCell>{order.size_gb}GB</TableCell>
+                                <TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</TableCell>
+                                <TableCell>{(order as any).size_gb_text || `${order.size_gb}GB`}</TableCell>
                                 <TableCell className="text-sm">GHC {Number(order.amount || 0).toFixed(2)}</TableCell>
                                 <TableCell>
                                   <Badge variant="outline" className={`text-xs ${sourceBadgeClass}`}>{sourceLabel}</Badge>
@@ -3185,6 +3175,9 @@ onClick={handleBuyContinue}
                                     </Button>
                                   ) : !isSubSub ? <span className="text-xs text-green-400">Refund submitted</span> : <span className="text-xs text-muted-foreground">Forward to sub-subagent</span>}
                                 </TableCell>
+                                <TableCell>
+                                  <StoreRefundOrderDetails order={order} ownStoreOrder={!isSubSub} />
+                                </TableCell>
                               </TableRow>
                             );
                           })}
@@ -3195,6 +3188,7 @@ onClick={handleBuyContinue}
                 </>
               );
             })()}
+            <StoreSocialBoostRefunds storeId={subagentStore?.id} />
           </TabsContent>
 
           {/* WITHDRAW TAB */}
@@ -3478,7 +3472,7 @@ handleMobileNumberChange(digits);
                   </p>
                 </div>
 
-                <p className="text-xs text-muted-foreground text-center">Minimum: GHC 15.00 | Processed Instantly</p>
+                <p className="text-xs text-muted-foreground text-center">Minimum: GHC 20.00 | Processed Instantly</p>
               </div>
             )}
           </CardContent>
@@ -3753,13 +3747,9 @@ handleMobileNumberChange(digits);
                               let latestBalance: number | null = null;
                               
                               // Get fresh wallet balance from database
-                              const { data: freshStore } = await supabase
-                                .from("subagent_stores")
-                                .select("wallet_balance")
-                                .eq("id", subagentStore.id)
-                                .single();
+                              const freshBulkBalance = await fetchWalletBalance("subagent", subagentStore.id);
                               
-                              const currentBalance = freshStore?.wallet_balance || 0;
+                              const currentBalance = freshBulkBalance || 0;
                               
                               // Check if we have enough balance
                               if (currentBalance < totalCost) {
@@ -3886,13 +3876,6 @@ handleMobileNumberChange(digits);
               </Card>
             ) : (
               <>
-                <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
-                  <p className="mb-2 text-sm font-semibold">Storefront price visibility</p>
-                  <div className="flex flex-wrap gap-4">
-                    <label className="flex items-center gap-2 text-sm"><Switch checked={showAgentPrice} onCheckedChange={(value) => { setShowAgentPrice(value); void savePriceVisibility("show_agent_price", value); }} />Show Agent price</label>
-                    <label className="flex items-center gap-2 text-sm"><Switch checked={showSubSubagentPrice} onCheckedChange={(value) => { setShowSubSubagentPrice(value); void savePriceVisibility("show_subsubagent_price", value); }} />Show Subagent price</label>
-                  </div>
-                </div>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex gap-2 flex-wrap">
                     {[
@@ -3900,8 +3883,10 @@ handleMobileNumberChange(digits);
                       { key: "mtn_express", label: "MTN Express" },
                       { key: "airteltigo", label: "AirtelTigo" },
                       { key: "telecel", label: "Telecel" },
+                      { key: "mtn_special", label: "MTN Special" },
                       { key: "telecel_special", label: "Telecel Special" },
-                    ].map(({ key, label }) => (
+                      { key: "mashup", label: "MTN MashUp" },
+                    ].filter(({ key }) => !isSpecialNetwork(key) || packages.some(p => p.network === key)).map(({ key, label }) => (
                       <Button 
                         key={key} 
                         variant={networkFilter === key ? "hero" : "outline"} 
@@ -3934,7 +3919,7 @@ handleMobileNumberChange(digits);
                 </div>
                 <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3 text-sm">
                   <p className="font-semibold">USE Markup if you feel lazy and do not want to edit each GB price one by one {"\u{1F680}"} Markup Explanation (Remember to click save after applying markup)</p>
-                  <p className="text-xs text-muted-foreground mt-2">Markup changes all your selling price for the selected network based on the percentage you want all the prices to be increase by. Markup is applied to the <strong>Base Price</strong> (agent&apos;s base price). For example, if Base Price = GHC 4.10, +10% gives GHC 4.51. After applying, you must click <strong>"Save Prices"</strong> to keep the changes. The markup affects only the currently selected network (<strong>{networkFilter === "mtn" ? "MTN" : networkFilter === "mtn_express" ? "MTN Express" : networkFilter === "airteltigo" ? "AirtelTigo" : "Telecel"}</strong>).</p>
+                  <p className="text-xs text-muted-foreground mt-2">Markup changes all your selling price for the selected network based on the percentage you want all the prices to be increase by. Markup is applied to the <strong>Base Price</strong> (agent&apos;s base price). For example, if Base Price = GHC 4.10, +10% gives GHC 4.51. After applying, you must click <strong>"Save Prices"</strong> to keep the changes. The markup affects only the currently selected network (<strong>{getNetworkLabel(networkFilter)}</strong>).</p>
                 </div>
                 <p className="text-sm text-muted-foreground">Your profit = Your Selling Price - Cost from Agent. Use markup to increase all prices by a % (based on cost).</p>
                 <Card className="border-border">
@@ -3952,15 +3937,17 @@ handleMobileNumberChange(digits);
                         {filteredPackages.length > 0 ? (
                           filteredPackages.map(pkg => {
                             const costFromAgent = basePrices[pkg.id] || pkg.price || 0;
+                            const isMashupRow = isMashupPackageId(pkg.id);
+                            const mashupMax = isMashupRow ? getMashupMaxStorePrice(costFromAgent, pkg.network) : undefined;
                             const savedPrice = subagentPrices[pkg.id];
-                            const cur = editedPrices[pkg.id] ?? savedPrice ?? costFromAgent;
-                            const profit = cur - costFromAgent;
+                            const cur = editedPrices[pkg.id] ?? savedPrice ?? (isMashupRow ? getMashupDefaultStorePrice(costFromAgent, pkg.network) : costFromAgent);
+                            const profit = Number(cur) - costFromAgent;
                             const isInvalid = editedPrices[pkg.id] !== undefined && editedPrices[pkg.id] < costFromAgent;
                             const hasSavedPrice = savedPrice !== undefined;
                             const isInactive = pkg.active === false;
                             return (
                               <TableRow key={pkg.id} className={isInactive ? "opacity-50" : ""}>
-                                <TableCell className="font-display font-bold">{pkg.size_gb}GB{isInactive && <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Not available</span>}</TableCell>
+                                <TableCell className="font-display font-bold">{isSpecialNetwork(pkg.network) ? getPackageDisplayName(pkg) : `${pkg.size_gb}GB`}{isInactive && <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Not available</span>}</TableCell>
                                 <TableCell className="text-muted-foreground">
                                   GHC {Number(costFromAgent).toFixed(2)}
                                 </TableCell>
@@ -3970,12 +3957,16 @@ handleMobileNumberChange(digits);
                                       type="number" 
                                       step="0.01" 
                                       min={costFromAgent}
+                                      max={mashupMax}
                                       value={cur} 
                                       onChange={e => handlePriceChange(pkg.id, e.target.value)} 
                                       className={`w-24 h-8 ${isInvalid ? "border-red-500" : hasSavedPrice && !editedPrices[pkg.id] ? "border-green-500" : ""}`}
                                     />
                                     {isInvalid && (
                                       <p className="text-xs text-red-500">Min: GHC {costFromAgent.toFixed(2)}</p>
+                                    )}
+                                    {mashupMax !== undefined && (
+                                      <p className="text-xs text-muted-foreground">Max: GHC {mashupMax.toFixed(2)}</p>
                                     )}
                                     {hasSavedPrice && !editedPrices[pkg.id] && (
                                       <p className="text-xs text-green-500">Saved</p>
@@ -3991,7 +3982,7 @@ handleMobileNumberChange(digits);
                         ) : (
                           <TableRow>
                             <TableCell colSpan={4} className="text-center text-muted-foreground py-4">
-                              No packages for {networkFilter === "mtn" ? "MTN" : networkFilter === "mtn_express" ? "MTN Express" : networkFilter === "airteltigo" ? "AirtelTigo" : "Telecel"}
+                              No packages for {getNetworkLabel(networkFilter)}
                             </TableCell>
                           </TableRow>
                         )}
@@ -4377,9 +4368,9 @@ handleMobileNumberChange(digits);
                   onRefresh={async () => {
                     const { data } = await supabase
                       .from("sub_subagent_stores")
-                      .select("*")
-                      .eq("subagent_store_id", subagentStore?.id);
-                    if (data) setSubSubagents(data);
+  .select(SUB_SUBAGENT_PUBLIC_COLUMNS)
+  .eq("subagent_store_id", subagentStore?.id);
+  if (data) setSubSubagents(await withStorePrivateDetails("sub_subagent", data as any[]));
                   }}
                 />
               </CardContent>
@@ -4389,6 +4380,23 @@ handleMobileNumberChange(digits);
           {/* SUB-SUBAGENT PRICING */}
           {/* SUB-SUBAGENT PRICING */}
         <TabsContent value="sub-subagent-pricing" className="space-y-4 mt-0">
+            <div className="flex flex-col gap-3 rounded-lg border border-primary/20 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-semibold">Subagent price visibility</p>
+                <p className="text-sm text-muted-foreground">Let your subagents see the prices you set for them.</p>
+              </div>
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <Switch
+                  checked={showSubSubagentPrice}
+                  onCheckedChange={(value) => {
+                    setShowSubSubagentPrice(value);
+                    void savePriceVisibility("show_subsubagent_price", value);
+                  }}
+                  aria-label="Let your subagents see the prices you set for them"
+                />
+                Show subagent prices
+              </label>
+            </div>
             {packages.length === 0 ? (
               <Card className="border-border">
                 <CardContent className="py-12 text-center">
@@ -4404,8 +4412,10 @@ handleMobileNumberChange(digits);
                       { key: "mtn_express", label: "MTN Express" },
                       { key: "airteltigo", label: "AirtelTigo" },
                       { key: "telecel", label: "Telecel" },
+                      { key: "mtn_special", label: "MTN Special" },
                       { key: "telecel_special", label: "Telecel Special" },
-                    ].map(({ key, label }) => (
+                      { key: "mashup", label: "MTN MashUp" },
+                    ].filter(({ key }) => !isSpecialNetwork(key) || packages.some(p => p.network === key)).map(({ key, label }) => (
                       <Button 
                         key={key} 
                         variant={subSubagentNetworkFilterForSubsub === key ? "hero" : "outline"} 
@@ -4438,9 +4448,14 @@ handleMobileNumberChange(digits);
                 </div>
                 <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3 text-sm">
                   <p className="font-semibold">USE Markup if you feel lazy and do not want to edit each GB price one by one {"\u{1F680}"} Markup Explanation (Remember to click save after applying markup)</p>
-                  <p className="text-xs text-muted-foreground mt-2">Markup changes all your prices to subagents for the selected network based on the percentage you want all the prices to be increase by. Markup is applied to the <strong>Base Price</strong> (your cost price). For example, if Base Price = GHC 4.10, +10% gives GHC 4.51. After applying, you must click <strong>"Save Prices"</strong> to keep the changes. The markup affects only the currently selected network (<strong>{subSubagentNetworkFilterForSubsub === "mtn" ? "MTN" : subSubagentNetworkFilterForSubsub === "airteltigo" ? "AirtelTigo" : "Telecel"}</strong>).</p>
+                  <p className="text-xs text-muted-foreground mt-2">Markup changes all your prices to subagents for the selected network based on the percentage you want all the prices to be increase by. Markup is applied to the <strong>Base Price</strong> (your cost price). For example, if Base Price = GHC 4.10, +10% gives GHC 4.51. After applying, you must click <strong>"Save Prices"</strong> to keep the changes. The markup affects only the currently selected network (<strong>{getNetworkLabel(subSubagentNetworkFilterForSubsub)}</strong>).</p>
                 </div>
                 <p className="text-sm text-muted-foreground">Your profit = Your Subagent Price - Cost from Agent. Use markup to increase all prices by a % (based on cost).</p>
+                {isLockedPricingNetwork(subSubagentNetworkFilterForSubsub) && (
+                  <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
+                    {getLockedPriceMessage(subSubagentNetworkFilterForSubsub)} {getLockedProfitDescription(subSubagentNetworkFilterForSubsub)}
+                  </div>
+                )}
                 <Card className="border-border">
                   <div className="overflow-x-auto">
                     <Table>
@@ -4456,15 +4471,17 @@ handleMobileNumberChange(digits);
                         {packages.filter(pkg => pkg.network === subSubagentNetworkFilterForSubsub).length > 0 ? (
                           packages.filter(pkg => pkg.network === subSubagentNetworkFilterForSubsub).map(pkg => {
                             const costFromAgent = basePrices[pkg.id] || pkg.price || 0;
-                            const savedPrice = subSubagentPrices[pkg.id];
-                            const cur = subSubagentEditedSubSubPrices[pkg.id] ?? savedPrice ?? costFromAgent;
+                            const lockedMashupPrice = getMashupSubSubBase(pkg.id);
+                            const isLocked = lockedMashupPrice !== undefined;
+                            const savedPrice = isLocked ? lockedMashupPrice : subSubagentPrices[pkg.id];
+                            const cur = isLocked ? lockedMashupPrice : (subSubagentEditedSubSubPrices[pkg.id] ?? savedPrice ?? costFromAgent);
                             const profit = cur - costFromAgent;
                             const isInvalid = subSubagentEditedSubSubPrices[pkg.id] !== undefined && subSubagentEditedSubSubPrices[pkg.id] < costFromAgent;
                             const hasSavedPrice = savedPrice !== undefined;
                             const isInactive = pkg.active === false;
                             return (
                               <TableRow key={pkg.id} className={isInactive ? "opacity-50" : ""}>
-                                <TableCell className="font-display font-bold">{pkg.size_gb}GB{isInactive && <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Not available</span>}</TableCell>
+                                <TableCell className="font-display font-bold">{isSpecialNetwork(pkg.network) ? getPackageDisplayName(pkg) : `${pkg.size_gb}GB`}{isInactive && <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Not available</span>}</TableCell>
                                 <TableCell className="text-muted-foreground">
                                   GHC {Number(costFromAgent).toFixed(2)}
                                 </TableCell>
@@ -4475,9 +4492,16 @@ handleMobileNumberChange(digits);
                                       step="0.01" 
                                       min={costFromAgent}
                                       value={cur} 
+                                      readOnly={isLocked}
+                                      aria-readonly={isLocked}
+                                      title={isLocked ? getLockedPriceMessage(pkg.network) : undefined}
+                                      onFocus={isLocked ? () => toast({ title: "Price locked", description: getLockedPriceMessage(pkg.network) }) : undefined}
                                       onChange={e => handleSubSubagentPriceChange(pkg.id, e.target.value)} 
-                                      className={`w-24 h-8 ${isInvalid ? "border-red-500" : hasSavedPrice && !subSubagentEditedSubSubPrices[pkg.id] ? "border-green-500" : ""}`}
+                                      className={`w-24 h-8 ${isLocked ? "cursor-not-allowed bg-muted" : isInvalid ? "border-red-500" : hasSavedPrice && !subSubagentEditedSubSubPrices[pkg.id] ? "border-green-500" : ""}`}
                                     />
+                                    {isLocked && (
+                                      <p className="text-xs text-muted-foreground">Fixed price</p>
+                                    )}
                                     {isInvalid && (
                                       <p className="text-xs text-red-500">Min: GHC {costFromAgent.toFixed(2)}</p>
                                     )}
@@ -4495,7 +4519,7 @@ handleMobileNumberChange(digits);
                         ) : (
                           <TableRow>
                             <TableCell colSpan={4} className="text-center text-muted-foreground py-4">
-                              No packages for {subSubagentNetworkFilterForSubsub === "mtn" ? "MTN" : subSubagentNetworkFilterForSubsub === "airteltigo" ? "AirtelTigo" : subSubagentNetworkFilterForSubsub === "telecel" ? "Telecel" : "MTN Special Mashup"}
+                              No packages for {getNetworkLabel(subSubagentNetworkFilterForSubsub)}
                             </TableCell>
                           </TableRow>
                         )}
@@ -4745,6 +4769,7 @@ handleMobileNumberChange(digits);
         onClose={() => setSourceDialogOpen(false)}
         info={sourceDialogInfo}
       />
+      <SenderIdApprovedPopup />
       <ChatBot page="subagent-dashboard" />
 
       {/* New MTN beneficiary number warning */}

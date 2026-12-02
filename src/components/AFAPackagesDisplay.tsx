@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from "react";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -48,103 +49,15 @@ export default function AFAPackagesDisplay({
     fetchAFAData();
   }, [agentStoreId, subagentStoreId, subsubagentStoreId]);
 
-  // Subscribe to real-time changes to afa_settings
-  useEffect(() => {
-    // First load the current state
-    const loadAfaStatus = async () => {
-      try {
-        const { data } = await supabase
-          .from('afa_settings')
-          .select('registration_enabled, registration_fee')
-          .limit(1)
-          .maybeSingle();
-        
-        if (data) {
-          setAfaEnabled(data.registration_enabled !== false);
-          setBundlePrice(data.registration_fee || 0);
-        }
-      } catch (err) {
-        // ignore
-      }
-    };
+  // Re-resolve settings and prices every 30s (paused while the tab is hidden) instead of Realtime.
+  usePollingRefresh(
+    ['afa-packages-display', agentStoreId ?? '', subagentStoreId ?? '', subsubagentStoreId ?? ''],
+    () => fetchAFAData(true),
+    { intervalMs: 30_000 },
+  );
 
-    loadAfaStatus();
-
-    const subscription = supabase
-      .channel('afa_settings_realtime')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'afa_settings',
-        },
-        (payload) => {
-          if (payload.new) {
-            setBundlePrice(payload.new.registration_fee || 0);
-            setAfaEnabled(payload.new.registration_enabled !== false);
-          }
-        }
-      )
-      .subscribe();
-
-    return () => {
-      subscription.unsubscribe();
-    };
-  }, []);
-
-  // Subscribe to real-time changes to agent_stores (for agent bundle price changes)
-  useEffect(() => {
-    if (!agentStoreId) return;
-
-    const subscription = supabase
-      .channel(`agent_stores_${agentStoreId}_afa_pricing`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'agent_stores',
-          filter: `id=eq.${agentStoreId}`,
-        },
-        (payload) => {
-          if (payload.new && 'afa_bundle_price' in payload.new) {
-            setAgentBundlePrice(payload.new.afa_bundle_price ?? 0);
-          }
-        }
-      )
-      .subscribe();
-
-    return () => { subscription.unsubscribe(); };
-  }, [agentStoreId]);
-
-  // Subscribe to subagent_stores updates
-  useEffect(() => {
-    if (!subagentStoreId) return;
-
-    const subscription = supabase
-      .channel(`subagent_stores_${subagentStoreId}_afa_pricing`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'subagent_stores',
-          filter: `id=eq.${subagentStoreId}`,
-        },
-        (payload) => {
-          if (payload.new && 'afa_bundle_price' in payload.new) {
-            setAgentBundlePrice(payload.new.afa_bundle_price ?? 0);
-          }
-        }
-      )
-      .subscribe();
-
-    return () => { subscription.unsubscribe(); };
-  }, [subagentStoreId]);
-
-  const fetchAFAData = async () => {
-    setLoading(true);
+  const fetchAFAData = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       // Fetch active AFA packages
       const { data: pkgsData, error: pkgsError } = await supabase

@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { announceOrderReported } from "@/hooks/useReportedOrders";
+import { getNetworkLabel, getOrderPackageName, isSpecialNetwork } from "@/lib/networkConfig";
 
 interface ReportComplaintDialogProps {
   open: boolean;
@@ -16,6 +17,8 @@ interface ReportComplaintDialogProps {
     customer_number: string;
     network: string;
     size_gb: number;
+    size_gb_text?: string | null;
+    package_id?: string | null;
     amount: number;
     created_at: string;
     fulfillment_status: string;
@@ -28,7 +31,7 @@ interface ReportComplaintDialogProps {
 }
 
 const formatNetworkName = (n: string) =>
-  n === "mtn" ? "MTN" : n === "mtn_express" ? "MTN Express" : n === "airteltigo" ? "AirtelTigo" : n === "telecel" ? "Telecel" : n;
+  isSpecialNetwork(n) ? getNetworkLabel(n) : n === "mtn" ? "MTN" : n === "mtn_express" ? "MTN Express" : n === "airteltigo" ? "AirtelTigo" : n === "telecel" ? "Telecel" : n;
 
 const isMTN = (n: string) => n === "mtn" || n === "mtn_express";
 
@@ -58,6 +61,9 @@ export default function ReportComplaintDialog({
   // network must be declared before requiresTwoScreenshots which references it
   const network = order.network;
   const networkLabel = formatNetworkName(network);
+  const packageLabel = isSpecialNetwork(network)
+    ? getOrderPackageName(order) || "Special bundle"
+    : `${order.size_gb}GB`;
 
   // Screenshot 2: MTN SMS confirmation message thread (required for MTN orders)
   const smsFileInputRef = useRef<HTMLInputElement>(null);
@@ -160,7 +166,7 @@ export default function ReportComplaintDialog({
       const { data: alreadyReported } = await (supabase as any).rpc("get_reported_order_ids", { p_order_ids: [order.id] });
       if (Array.isArray(alreadyReported) && alreadyReported.length > 0) {
         announceOrderReported(order.id);
-        toast({ title: "Already reported", description: "This order has already been reported. Our team is working on it." });
+        toast({ title: "Already reported", description: "A complaint for this order has already been submitted. We are working on it." });
         handleClose();
         return;
       }
@@ -211,15 +217,24 @@ Checklist Answers:
 ${screenshotUrl ? `\nData Balance Screenshot: ${screenshotUrl}` : "\nNo data balance screenshot provided"}
 ${smsScreenshotUrl ? `\nSMS Confirmation Screenshot: ${smsScreenshotUrl}` : ""}`;
 
+      const rawOrderStatus = String(order.fulfillment_status || order.status || "").toLowerCase();
+      const isDeliveredOrder = rawOrderStatus === "delivered" || rawOrderStatus === "completed";
+      const statusLabel = rawOrderStatus
+        ? rawOrderStatus.charAt(0).toUpperCase() + rawOrderStatus.slice(1)
+        : "Unknown";
+      const statusLine = isDeliveredOrder
+        ? "Delivered (Not Received)"
+        : `${statusLabel} (customer reports a problem)`;
+
       const complaintDetails = `📱 Order Complaint Report
 ━━━━━━━━━━━━━━━━━━━━━━━━
 Order Date: ${new Date(order.created_at).toLocaleString()}
 Network: ${networkLabel}
-Package Size: ${order.size_gb}GB
-Data: ${order.size_gb}GB
+Package Size: ${packageLabel}
+Data: ${packageLabel}
 Amount: GHC ${Number(order.amount).toFixed(2)}
 Customer: ${order.customer_number}
-Status: Delivered (Not Received)
+Status: ${statusLine}
 Order ID: ${order.id}
 ${checklistSummary}
 ⚠️ Issue: Data shows delivered but not received.
@@ -310,13 +325,13 @@ Please investigate and assist. Thank You.`;
       const message = String((error as { message?: string })?.message || "");
       if (message.includes("ORDER_ALREADY_REPORTED")) {
         announceOrderReported(order.id);
-        toast({ title: "Already reported", description: "This order has already been reported. Our team is working on it." });
+        toast({ title: "Already reported", description: "A complaint for this order has already been submitted. We are working on it." });
         handleClose();
         return;
       }
       console.error("Error submitting complaint:", error);
       setStep("screenshot");
-      toast({ title: "Error", description: "Failed to submit complaint. Please try again.", variant: "destructive" });
+      toast({ title: "Error", description: message || "Failed to submit complaint. Please try again.", variant: "destructive" });
     } finally {
       setSending(false);
     }
@@ -396,7 +411,7 @@ Please investigate and assist. Thank You.`;
                     <span className="text-muted-foreground">Network</span>
                     <span className="font-medium">{networkLabel}</span>
                     <span className="text-muted-foreground">Package</span>
-                    <span className="font-medium">{order.size_gb}GB</span>
+                    <span className="font-medium">{packageLabel}</span>
                   </div>
                 </CardContent>
               </Card>
@@ -426,7 +441,7 @@ Please investigate and assist. Thank You.`;
                   <span className="text-muted-foreground">Network</span>
                   <span className="font-medium">{networkLabel}</span>
                   <span className="text-muted-foreground">Package</span>
-                  <span className="font-medium">{order.size_gb}GB</span>
+                  <span className="font-medium">{packageLabel}</span>
                   <span className="text-muted-foreground">Number</span>
                   <span className="font-medium">{order.customer_number}</span>
                   <span className="text-muted-foreground">Amount</span>

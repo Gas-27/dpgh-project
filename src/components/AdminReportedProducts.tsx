@@ -40,7 +40,7 @@ export default function AdminReportedProducts() {
     setLoading(true);
     const { data, error } = await supabase.rpc("admin_list_reported_products" as never);
     if (error) toast({ title: "Could not load reports", description: error.message, variant: "destructive" });
-    else setRows((data ?? []) as ReportedProduct[]);
+    else setRows(((data ?? []) as ReportedProduct[]).filter((r) => r.report_status === "open"));
     setLoading(false);
   }, [toast]);
 
@@ -58,7 +58,7 @@ export default function AdminReportedProducts() {
       return;
     }
     toast({ title: "Post deleted", description: "It no longer shows anywhere on the site." });
-    void load();
+    setRows((prev) => prev.filter((r) => r.product_id !== row.product_id));
   }
 
   async function dismiss(row: ReportedProduct) {
@@ -69,7 +69,7 @@ export default function AdminReportedProducts() {
       toast({ title: "Could not dismiss report", description: error.message, variant: "destructive" });
       return;
     }
-    void load();
+    setRows((prev) => prev.filter((r) => r.report_id !== row.report_id));
   }
 
   return (

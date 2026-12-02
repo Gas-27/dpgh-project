@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { toPublicStoreSelect } from '@/utils/storeUtils';
 
 /**
  * Hook for searching data directly from Supabase
@@ -21,7 +22,7 @@ export function useDatabaseSearch<T>(
   const baseQuery = () =>
     table === 'agent_stores'
       ? (supabase as any).rpc('get_agent_stores_private').select(selectColumns)
-      : (supabase as any).from(table).select(selectColumns);
+      : (supabase as any).from(table).select(toPublicStoreSelect(table, selectColumns));
 
   const search = async (query: string) => {
     if (!query || query.length === 0) {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from "react";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -48,73 +49,11 @@ export default function AFABundleSection({
     }
   };
 
-  // Subscribe to real-time changes in agent_stores for bundle price updates
-  useEffect(() => {
-    if (!agentStoreId) return;
-
-    console.log('[v0] AFABundleSection: Setting up agent subscription for', agentStoreId);
-    const subscription = supabase
-      .channel(`agent_stores_${agentStoreId}_realtime`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'agent_stores',
-          filter: `id=eq.${agentStoreId}`,
-        },
-        (payload) => {
-          console.log('[v0] AFABundleSection: Agent store updated, refreshing bundle price:', payload);
-          if (payload.new && 'afa_bundle_price' in payload.new) {
-            const newPrice = payload.new.afa_bundle_price ?? 0;
-            console.log('[v0] AFABundleSection: Updating price to', newPrice);
-            setAgentBundlePrice(newPrice);
-          }
-        }
-      )
-      .subscribe((status) => {
-        console.log('[v0] AFABundleSection: Agent subscription status:', status);
-      });
-
-    return () => {
-      console.log('[v0] AFABundleSection: Unsubscribing from agent channel');
-      subscription.unsubscribe();
-    };
-  }, [agentStoreId]);
-
-  // Subscribe to real-time changes in subagent_stores for bundle price updates
-  useEffect(() => {
-    if (!subagentStoreId) return;
-
-    console.log('[v0] AFABundleSection: Setting up subagent subscription for', subagentStoreId);
-    const subscription = supabase
-      .channel(`subagent_stores_${subagentStoreId}_realtime`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'subagent_stores',
-          filter: `id=eq.${subagentStoreId}`,
-        },
-        (payload) => {
-          console.log('[v0] AFABundleSection: Subagent store updated, refreshing bundle price:', payload);
-          if (payload.new && 'afa_bundle_price' in payload.new) {
-            const newPrice = payload.new.afa_bundle_price ?? 0;
-            console.log('[v0] AFABundleSection: Updating subagent price to', newPrice);
-            setAgentBundlePrice(newPrice);
-          }
-        }
-      )
-      .subscribe((status) => {
-        console.log('[v0] AFABundleSection: Subagent subscription status:', status);
-      });
-
-    return () => {
-      console.log('[v0] AFABundleSection: Unsubscribing from subagent channel');
-      subscription.unsubscribe();
-    };
-  }, [subagentStoreId]);
+  // Poll the store's bundle price every 30s (paused while the tab is hidden).
+  usePollingRefresh(['afa-bundle-section', agentStoreId ?? '', subagentStoreId ?? ''], () => loadAFABundlePrice(), {
+    intervalMs: 30_000,
+    enabled: Boolean(agentStoreId || subagentStoreId),
+  });
 
   const loadAFABundlePrice = async () => {
     try {

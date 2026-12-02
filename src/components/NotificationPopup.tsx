@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -6,6 +6,7 @@ import {
   DialogContent,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import AnnouncementTicker from "@/components/AnnouncementTicker";
 import {
   Bell,
   CheckCircle2,
@@ -64,13 +65,38 @@ const getMeta = (text: string) => {
   };
 };
 
+const guestViewKey = (id: string) => `notification_views_${id}`;
+
+const readGuestViews = (id: string) => {
+  try {
+    return Number(window.localStorage.getItem(guestViewKey(id))) || 0;
+  } catch {
+    return 0;
+  }
+};
+
+const writeGuestViews = (id: string, count: number) => {
+  try {
+    window.localStorage.setItem(guestViewKey(id), String(count));
+  } catch {
+    // Storage can be unavailable (private mode); the session counter still applies.
+  }
+};
+
 const NotificationPopup = ({ surface = "all" }: { surface?: string }) => {
   const { user, roles } = useAuth();
+  const sessionViews = useRef(new Map<string, number>());
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [tickerItems, setTickerItems] = useState<Notification[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
 
   useEffect(() => {
-    const fetchNotifications = async () => {
+    let cancelled = false;
+
+    const isActive = (n: { expires_at?: string | null }) =>
+      !n.expires_at || new Date(n.expires_at).getTime() > Date.now();
+
+    const fetchNotifications = async (refreshPopupQueue: boolean) => {
       const userRole = roles.includes("admin")
         ? "admin"
         : roles.includes("sub_subagent") || roles.includes("subsubagent")
@@ -92,67 +118,111 @@ const NotificationPopup = ({ surface = "all" }: { surface?: string }) => {
         (dismissed ?? []).forEach((d: any) => dismissedCounts.set(d.notification_id, d.view_count ?? 1));
       }
 
+      // Sub-subagent notifications are stored as either "subsubagent" (admin form) or "sub_subagent" (agent dashboards).
       const roleTargets = !user
         ? ["user", "customer"]
         : userRole === "customer" || userRole === "user"
         ? ["customer", "user"]
+        : userRole === "subsubagent"
+        ? ["subsubagent", "sub_subagent"]
         : [userRole];
       const roleFilter = ["all", ...roleTargets].map((role) => `target_role.eq.${role}`).join(",");
       const { data: notifs } = await supabase
         .from("notifications")
         .select("*")
         .or(roleFilter)
+        .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
         .order("created_at", { ascending: false });
 
-      const unseen = (notifs ?? []).filter(
-        (n: any) => surfaceMatches(n.target_surfaces, surface) &&
-          (n.display_limit === 0 || (dismissedCounts.get(n.id) ?? 0) < (n.display_limit ?? 1))
-      );
+      if (cancelled) return;
 
-      setNotifications(unseen);
-      setCurrentIndex(0);
+      // The rolling ticker shows every live notification until it expires or is deleted.
+      const live = (notifs ?? []).filter(
+        (n: any) => surfaceMatches(n.target_surfaces, surface) && isActive(n)
+      );
+      setTickerItems(live);
+
+      const viewCount = (id: string) =>
+        Math.max(dismissedCounts.get(id) ?? 0, sessionViews.current.get(id) ?? 0, user ? 0 : readGuestViews(id));
+
+      // The popup only shows notifications this user has not dismissed yet.
+      if (refreshPopupQueue) {
+        const unseen = live.filter(
+          (n: any) => n.display_limit === 0 || viewCount(n.id) < (n.display_limit ?? 1)
+        );
+        setNotifications(unseen);
+        setCurrentIndex(0);
+      } else {
+        // Drop queued popups that expired while the page was open.
+        setNotifications((items) => items.filter((item) => live.some((n: any) => n.id === item.id)));
+      }
     };
 
-    fetchNotifications();
+    fetchNotifications(true);
+    // Re-check so expired or deleted notifications leave the ticker without a page refresh.
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void fetchNotifications(false);
+    }, 60000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
   }, [user, roles, surface]);
 
-  const dismiss = async () => {
+  const dismiss = () => {
     if (notifications.length === 0) return;
+    const notif = notifications[currentIndex];
+
+    // Remove it from the screen right away; saving the dismissal happens in the background.
+    setNotifications((items) => items.filter((item) => item.id !== notif.id));
+    setCurrentIndex((index) => Math.min(index, Math.max(0, notifications.length - 2)));
+
+    sessionViews.current.set(notif.id, (sessionViews.current.get(notif.id) ?? 0) + 1);
+
     if (!user) {
-      setNotifications((items) => items.filter((_, index) => index !== currentIndex));
-      setCurrentIndex((index) => Math.min(index, Math.max(0, notifications.length - 2)));
+      writeGuestViews(notif.id, readGuestViews(notif.id) + 1);
       return;
     }
 
-    const notif = notifications[currentIndex];
-
-    const { data: existing } = await supabase
-      .from("notification_dismissals")
-      .select("view_count")
-      .eq("notification_id", notif.id)
-      .eq("user_id", user.id)
-      .maybeSingle();
-    await supabase.from("notification_dismissals").upsert({
-      notification_id: notif.id,
-      user_id: user.id,
-      view_count: (existing?.view_count ?? 0) + 1,
-    }, { onConflict: "notification_id,user_id" });
-
-    if (currentIndex < notifications.length - 1) {
-      setCurrentIndex((i) => i + 1);
-    } else {
-      setNotifications([]);
-    }
+    void (async () => {
+      try {
+        const { data: existing } = await supabase
+          .from("notification_dismissals")
+          .select("view_count")
+          .eq("notification_id", notif.id)
+          .eq("user_id", user.id)
+          .maybeSingle();
+        await supabase.from("notification_dismissals").upsert({
+          notification_id: notif.id,
+          user_id: user.id,
+          view_count: (existing?.view_count ?? 0) + 1,
+        }, { onConflict: "notification_id,user_id" });
+      } catch (error) {
+        console.warn("Failed to save notification dismissal:", error);
+      }
+    })();
   };
 
-  if (notifications.length === 0) return null;
+  if (notifications.length === 0 && tickerItems.length === 0) return null;
 
+  const tickerMessage = tickerItems
+    .map((notification) => `${notification.title}: ${notification.message}`)
+    .join("  •  ");
   const notif = notifications[currentIndex];
-  const meta = getMeta(notif.message);
-  const Icon = meta.icon;
+  const meta = notif ? getMeta(notif.message) : null;
+  const Icon = meta?.icon;
 
   return (
-    <Dialog open={true} onOpenChange={() => dismiss()}>
+    <>
+      {tickerItems.length > 0 && (
+        <div className="fixed inset-x-0 top-16 z-[45] px-3 pt-3">
+          <AnnouncementTicker message={tickerMessage} />
+        </div>
+      )}
+      {notif && meta && Icon && (
+      <Dialog open={true} onOpenChange={(open) => { if (!open) dismiss(); }}>
       <DialogContent className="sm:max-w-md p-0 overflow-hidden rounded-3xl border-0 shadow-2xl">
 
         {/* HEADER */}
@@ -215,7 +285,9 @@ const NotificationPopup = ({ surface = "all" }: { surface?: string }) => {
           </Button>
         </div>
       </DialogContent>
-    </Dialog>
+      </Dialog>
+      )}
+    </>
   );
 };
 

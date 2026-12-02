@@ -1,7 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
 
-const SELLER_KINDS = ['agent', 'subagent', 'subsubagent'];
 const SUBSCRIPTION_COLUMNS = 'id, payment_status, confirmation_status, whatsapp_url, payment_reference, service_name';
 
 const adminSupabase = () =>
@@ -37,8 +36,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!isSubscription) return res.status(400).json({ error: 'Not a private-share subscription payment' });
 
   const supabase = adminSupabase();
-  const paystackEmail = String(tx.customer?.email || '').trim().toLowerCase();
-  const authenticatedUserId = String(metadata.user_id || metadata.customer_id || '').trim();
 
   let { data: subscription } = await supabase
     .from('private_share_subscriptions')
@@ -47,61 +44,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     .maybeSingle();
 
   if (!subscription) {
-    const serviceId = metadata.service_id ? String(metadata.service_id) : null;
-    const { data: service } = serviceId
-      ? await supabase.from('digital_services').select('name').eq('id', serviceId).maybeSingle()
-      : { data: null };
-    const amountPaid = Number(tx.amount || 0) / 100;
-    const sellerKind = String(
-      metadata.seller_store_kind ||
-        (metadata.subsubagent_store_id ? 'subsubagent' : metadata.subagent_store_id ? 'subagent' : metadata.agent_store_id ? 'agent' : ''),
-    ).trim();
-    const sellerStoreId =
-      metadata.seller_store_id || metadata.subsubagent_store_id || metadata.subagent_store_id || metadata.agent_store_id || null;
-    const baseAmount = Number(metadata.base_amount || amountPaid);
-    const paidAt = new Date().toISOString();
-
-    const { data: inserted, error: insertError } = await supabase
-      .from('private_share_subscriptions')
-      .insert({
-        payment_reference: reference,
-        customer_id: authenticatedUserId || null,
-        customer_name: String(metadata.customer_name || tx.customer?.first_name || '').trim() || null,
-        customer_email: paystackEmail || null,
-        customer_phone: String(metadata.customer_phone || metadata.phone || tx.customer?.phone || '').trim() || null,
-        service_id: serviceId,
-        service_name: String(metadata.service_name || service?.name || 'Private-share subscription').trim(),
-        amount: amountPaid,
-        fee_amount: Number(metadata.fee_amount || 0),
-        selling_price: baseAmount,
-        seller_store_kind: SELLER_KINDS.includes(sellerKind) ? sellerKind : null,
-        seller_store_id: sellerStoreId,
-        payment_status: 'paid',
-        confirmation_status: 'pending',
-        paid_at: paidAt,
-        delivery_mode: 'onsite',
-        provider_payload: { event: 'api-verify', data: tx },
-        updated_at: paidAt,
-      })
-      .select(SUBSCRIPTION_COLUMNS)
-      .single();
-
-    if (inserted) {
-      subscription = inserted;
-      if (sellerStoreId && SELLER_KINDS.includes(sellerKind)) {
-        const table = sellerKind === 'agent' ? 'agent_stores' : sellerKind === 'subagent' ? 'subagent_stores' : 'sub_subagent_stores';
-        const { data: store } = await supabase.from(table).select('wallet_balance').eq('id', sellerStoreId).maybeSingle();
-        if (store) await supabase.from(table).update({ wallet_balance: Number(store.wallet_balance || 0) + baseAmount }).eq('id', sellerStoreId);
-      }
-    } else {
-      console.error('[private-share/verify] insert failed', { code: insertError?.code, message: insertError?.message, reference });
-      const { data: raced } = await supabase
-        .from('private_share_subscriptions')
-        .select(SUBSCRIPTION_COLUMNS)
-        .eq('payment_reference', reference)
-        .maybeSingle();
-      subscription = raced;
+    const { error: creditError } = await supabase.rpc('credit_private_share_subscription', {
+      p_reference: reference,
+      p_amount_paid: Number(tx.amount) / 100,
+      p_metadata: metadata,
+      p_payload: { event: 'vercel-verify', data: tx },
+    });
+    if (creditError) {
+      console.error('[private-share/verify] credit_private_share_subscription failed', { code: creditError.code, message: creditError.message, reference });
     }
+    const { data: recorded } = await supabase
+      .from('private_share_subscriptions')
+      .select(SUBSCRIPTION_COLUMNS)
+      .eq('payment_reference', reference)
+      .maybeSingle();
+    subscription = recorded;
   }
 
   if (!subscription) {
@@ -137,6 +94,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const verificationRequired = Boolean(verificationEmail && (account?.verification_required || /netflix/i.test(subscription.service_name || '')));
   const assignmentPending = Boolean(assignmentError || !assignment || assignment.status !== 'active');
+  const entitlementActive = Boolean(
+    assignment?.status === 'active' &&
+      assignment.entitlement_expires_at &&
+      new Date(assignment.entitlement_expires_at).getTime() > Date.now(),
+  );
+  const loginIdentifier = entitlementActive ? account?.login_identifier || null : null;
+  const loginPassword = entitlementActive ? account?.login_password || null : null;
 
   return res.status(200).json({
     success: true,
@@ -149,12 +113,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     assignment_id: assignment?.id || null,
     assignment_status: assignment?.status || 'pending_fulfillment',
     entitlement_expires_at: assignment?.entitlement_expires_at || null,
-    login_identifier: account?.login_identifier || null,
-    login_password: account?.login_password || null,
+    login_identifier: loginIdentifier,
+    login_password: loginPassword,
     customer_instructions: account?.customer_instructions || null,
     verification_required: verificationRequired,
     verification_email: verificationEmail,
-    credentials_ready: Boolean(assignment?.status === 'active' && account?.login_identifier && account?.login_password && !verificationRequired),
+    credentials_ready: Boolean(entitlementActive && loginIdentifier && loginPassword && !verificationRequired),
     assignment_error: assignmentError ? 'Assignment is pending' : null,
     retryable: assignmentPending,
     whatsapp_url: subscription.whatsapp_url,

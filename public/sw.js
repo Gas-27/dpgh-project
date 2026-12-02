@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dataapp-v3';
+const CACHE_NAME = 'dataapp-v4';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
