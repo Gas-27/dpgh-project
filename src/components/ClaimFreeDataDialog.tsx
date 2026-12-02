@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { getFriendlyBlockedMessage } from "@/lib/blockedMessages";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Gift, Loader2, CheckCircle, X, Trophy } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { detectNetwork, normalizePhone as normalizePhoneUtil, isValidPhone as isValidPhoneUtil, phoneMatchesNetwork } from "@/lib/phoneUtils";
+import { normalizePhone as normalizePhoneUtil, isValidPhone as isValidPhoneUtil, phoneMatchesNetwork } from "@/lib/phoneUtils";
 import NetworkIndicator from "@/components/NetworkIndicator";
 
 interface ClaimFreeDataDialogProps {
@@ -48,6 +48,8 @@ export default function ClaimFreeDataDialog({ open, onOpenChange, storeId, subag
   const [canClaim, setCanClaim] = useState(false);
   const [claimSuccess, setClaimSuccess] = useState(false);
   const [claimOrderId, setClaimOrderId] = useState<string | null>(null);
+  const [claimMessage, setClaimMessage] = useState<string | null>(null);
+  const claimInFlight = useRef(false);
   
   const freeRewardGb = Number(validatedCode?.size_gb ?? FREE_REWARD_GB);
 
@@ -62,6 +64,7 @@ export default function ClaimFreeDataDialog({ open, onOpenChange, storeId, subag
       setCanClaim(false);
       setClaimSuccess(false);
       setClaimOrderId(null);
+      setClaimMessage(null);
     }
   }, [open]);
 
@@ -125,79 +128,36 @@ export default function ClaimFreeDataDialog({ open, onOpenChange, storeId, subag
   };
 
   const handleClaim = async () => {
-    if (!canClaim || !validatedCode) return;
+    if (!canClaim || !validatedCode || claimInFlight.current) return;
 
+    claimInFlight.current = true;
     setLoading(true);
     try {
       const normalizedPhone = normalizePhone(phone.trim());
 
-      const detectedNetwork = detectNetwork(normalizedPhone);
-      const claimNetwork = detectedNetwork !== "unknown" ? detectedNetwork : String(validatedCode.network || "mtn").toLowerCase();
-      
-      // Get a valid package_id for the free data (find package matching detected network and reward GB)
-      const { data: packageData, error: packageError } = await supabase
-        .from("data_packages")
-        .select("id, size_gb")
-        .eq("id", validatedCode.package_id)
-        .eq("network", claimNetwork)
-        .eq("size_gb", freeRewardGb)
-        .eq("active", true)
-        .single();
-
-      if (packageError || !packageData) {
-        throw new Error(`The ${validatedCode.network} package for ${freeRewardGb}GB is unavailable.`);
-      }
-      const packageId = packageData.id;
-
-      // Create a pending order for admin to fulfill
-      const { data: createdOrderId, error: orderError } = await supabase.rpc("create_free_claim_order", {
-        p_phone: normalizedPhone, p_network: claimNetwork, p_size_gb: freeRewardGb, p_package_id: packageId,
-        p_agent_store_id: storeId || null, p_subagent_store_id: subagentStoreId || null,
-      });
-      const createdOrder = { id: createdOrderId as string };
-
-      if (orderError) throw orderError;
-
-      const { data: claimed, error: codeClaimError } = await supabase.rpc("claim_promo_code", {
-        p_code_id: validatedCode.id,
+      const { data, error } = await supabase.rpc("redeem_promo_free_data", {
+        p_code: promoCode.trim().toUpperCase(),
         p_phone: normalizedPhone,
       });
-      if (codeClaimError) {
-        await supabase.rpc("discard_unfulfilled_claim_order", { p_id: createdOrder.id });
-        throw new Error("We could not verify this promo code right now. Please try again.");
-      }
-      if (!claimed) {
-        await supabase.rpc("discard_unfulfilled_claim_order", { p_id: createdOrder.id });
-        throw new Error("This promo code has already been used, refunded, or expired. Please use another code.");
+      if (error) throw new Error("We could not complete your claim right now. Please try again.");
+
+      const result = data as unknown as { ok?: boolean; order_id?: string; message?: string } | null;
+      if (!result?.ok) {
+        throw new Error(result?.message || "We could not complete your claim. Please try again.");
       }
 
-      const { error: claimError } = await supabase
-        .from("free_data_claims")
-        .insert({
-          phone_number: normalizedPhone,
-          gb_amount: freeRewardGb,
-          total_gb_purchased: 0,
-          agent_store_id: storeId || null,
-          subagent_store_id: subagentStoreId || null,
-        });
-      if (claimError) {
-        await Promise.all([
-          supabase.from("promo_codes").update({ claimed_at: null }).eq("id", validatedCode.id),
-          supabase.rpc("discard_unfulfilled_claim_order", { p_id: createdOrder.id }),
-        ]);
-        throw claimError;
-      }
-
-      setClaimOrderId(createdOrder?.id ?? null);
+      setClaimOrderId(result.order_id ?? null);
+      setClaimMessage(result.message ?? null);
       setClaimSuccess(true);
-      toast({ 
-        title: "Congratulations!", 
-        description: `You've claimed your free ${freeRewardGb}GB! It will be sent to ${normalizedPhone} shortly.` 
+      toast({
+        title: "Congratulations!",
+        description: result.message || `You've claimed your free ${freeRewardGb}GB! It will be sent to ${normalizedPhone} shortly.`,
       });
     } catch (err: any) {
       console.error("Error claiming free data:", err);
       toast({ title: "Error", description: err.message || "Failed to claim free data", variant: "destructive" });
     } finally {
+      claimInFlight.current = false;
       setLoading(false);
     }
   };
@@ -300,7 +260,7 @@ export default function ClaimFreeDataDialog({ open, onOpenChange, storeId, subag
               </div>
               <h3 className="text-xl font-bold text-white mb-2">Claim Successful!</h3>
               <p className="text-green-300 text-sm">
-                {freeRewardGb}GB {validatedCode?.network?.toUpperCase() || "data"} will be sent to {phone} shortly.
+                {claimMessage || `${freeRewardGb}GB ${validatedCode?.network?.toUpperCase() || "data"} will be sent to ${phone} shortly.`}
               </p>
               {claimOrderId && (
                 <p className="mt-2 text-xs text-green-200/80">
