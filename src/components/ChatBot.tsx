@@ -334,6 +334,33 @@ async function submitReport(args: {
 // Order Tracking Card component
 // ---------------------------------------------------------------------------
 
+function statusExplanation(status: string, network: string): string | null {
+  const s = status.toLowerCase();
+  const net = (network || '').toLowerCase();
+  const isNonMtn = ['telecel', 'telecel_special', 'airteltigo', 'at-bigtime', 'at bigtime', 'atbigtime'].includes(net);
+  if (s === 'delivered' || s === 'completed') {
+    return 'Your data bundle has been delivered successfully. Check your network messages. If you still did not receive it, tap Report.';
+  }
+  if (s === 'waiting' || s === 'in-queue') {
+    return isNonMtn
+      ? 'Your order is in the queue. It has been received and will be sent to the network shortly. No action is needed, please check back in a few minutes.'
+      : 'Your number is being added to our beneficiary list. MTN requires this one-time approval before delivery. Once MTN approves, your order will start processing immediately.';
+  }
+  if (s === 'processing') {
+    return 'Your order has been sent to the network for delivery. The status will update automatically once it is delivered.';
+  }
+  if (s === 'pending') {
+    return 'Your order is placed and waiting for the portal to pick it up for processing. This usually takes a short while.';
+  }
+  if (s === 'failed') {
+    return 'This order could not be fulfilled. Please tap Report or contact support for assistance.';
+  }
+  if (s === 'refunded') {
+    return 'This order has been refunded. Check your wallet or payment account for the refund.';
+  }
+  return null;
+}
+
 function OrderCard({
   order,
   onReport,
@@ -363,6 +390,12 @@ function OrderCard({
           {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
         </button>
       </div>
+
+      {statusExplanation(order.status, order.network) && (
+        <p className="px-3 py-2 text-[11px] leading-relaxed text-slate-300 border-t border-slate-700/60">
+          {statusExplanation(order.status, order.network)}
+        </p>
+      )}
 
       {/* Summary row */}
       <div className="px-3 py-2 flex items-center justify-between gap-2">
