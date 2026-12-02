@@ -1580,7 +1580,7 @@ case "api-key":
                         )}
                       </TableCell>
                       <TableCell>
-{normalizeOrderStatus(order) === "delivered" ? (
+  {normalizeOrderStatus(order) !== "refunded" ? (
   (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>)
   ) : <span className="text-xs text-muted-foreground">—</span>}
                       </TableCell>
@@ -1789,7 +1789,7 @@ case "api-key":
                           })()}
                         </TableCell>
                         <TableCell>
-{((order as any).source === "api" || order.payment_method === "api_wallet") && normalizeOrderStatus(order) === "delivered" ? (
+{((order as any).source === "api" || order.payment_method === "api_wallet") && normalizeOrderStatus(order) !== "refunded" ? (
                             (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>)
                           ) : <span className="text-xs text-muted-foreground">—</span>}
                         </TableCell>
@@ -2597,7 +2597,7 @@ const renderApiDocs = () => (
   <OrderStatusBadge status={fs} network={order.network} />
   </td>
   <td className="px-3 py-2 text-xs">
-  {fs === "delivered" ? (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>) : <span className="text-muted-foreground">—</span>}
+  {fs !== "refunded" ? (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>) : <span className="text-muted-foreground">—</span>}
   </td>
   </tr>
                         );

@@ -3002,7 +3002,7 @@ onClick={handleBuyContinue}
                                 {new Date(order.created_at).toLocaleString()}
                               </TableCell>
                               <TableCell>
-                                {normalizeOrderStatus(order) === "delivered" ? (
+                                {normalizeOrderStatus(order) !== "refunded" ? (
                                   (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setReportOrder(order)}>Report not received</Button>)
                                 ) : <span className="text-xs text-muted-foreground">—</span>}
                               </TableCell>

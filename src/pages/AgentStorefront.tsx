@@ -351,7 +351,7 @@ statusMessage = "Your number is new on our portal.";
   const showSupportButton = currentStep !== 4;
   
   // Report button: show only when order status is "delivered"
-  const showReportButton = orderStatus === "delivered";
+  const showReportButton = orderStatus !== "refunded";
 
   const isRefunded = orderStatus === "refunded";
   const stepLabels = ["Order Placed", "Number Verifying", "Processing", isRefunded ? "Refunded" : "Delivered"];

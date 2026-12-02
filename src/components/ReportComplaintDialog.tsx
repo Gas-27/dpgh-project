@@ -166,7 +166,7 @@ export default function ReportComplaintDialog({
       const { data: alreadyReported } = await (supabase as any).rpc("get_reported_order_ids", { p_order_ids: [order.id] });
       if (Array.isArray(alreadyReported) && alreadyReported.length > 0) {
         announceOrderReported(order.id);
-        toast({ title: "Already reported", description: "This order has already been reported. Our team is working on it." });
+        toast({ title: "Already reported", description: "A complaint for this order has already been submitted. We are working on it." });
         handleClose();
         return;
       }
@@ -316,13 +316,13 @@ Please investigate and assist. Thank You.`;
       const message = String((error as { message?: string })?.message || "");
       if (message.includes("ORDER_ALREADY_REPORTED")) {
         announceOrderReported(order.id);
-        toast({ title: "Already reported", description: "This order has already been reported. Our team is working on it." });
+        toast({ title: "Already reported", description: "A complaint for this order has already been submitted. We are working on it." });
         handleClose();
         return;
       }
       console.error("Error submitting complaint:", error);
       setStep("screenshot");
-      toast({ title: "Error", description: "Failed to submit complaint. Please try again.", variant: "destructive" });
+      toast({ title: "Error", description: message || "Failed to submit complaint. Please try again.", variant: "destructive" });
     } finally {
       setSending(false);
     }

@@ -182,10 +182,9 @@ async function callEdgeFunction(
 // Fetch orders directly via publicSupabase client (correct column names)
 // ---------------------------------------------------------------------------
 
-// Determine if an order is reportable: status must be delivered/completed
+// Every order can be reported except refunded ones
 function isRowDelivered(row: Record<string, unknown>): boolean {
-  const st = String(row.order_status ?? row.fulfillment_status ?? row.status ?? '').toLowerCase();
-  return st === 'delivered' || st === 'completed';
+  return row.status !== 'refunded' && row.fulfillment_status !== 'refunded' && row.order_status !== 'refunded';
 }
 
 // Derive display status from the three status columns (mirrors UserDashboard logic)
@@ -290,25 +289,29 @@ async function submitReport(args: {
 
     // Try tier 1: full payload with owing fields
     const tier1 = { ...basePayload, owing_airtime: args.owes_airtime, owing_bundle: args.owes_bundles, owing_momo: args.owes_momo };
-    let result = await publicSupabase.from('complaints').insert(tier1).select('id').single();
+    // No .select(): guests cannot read complaints back.
+    let result = await publicSupabase.from('complaints').insert(tier1);
 
-    if (result.error) {
+    if (result.error && !String(result.error.message || '').includes('ORDER_ALREADY_REPORTED')) {
       // Tier 2: base only (schema may not have owing columns)
-      result = await publicSupabase.from('complaints').insert(basePayload).select('id').single();
+      result = await publicSupabase.from('complaints').insert(basePayload);
     }
 
     if (result.error) {
       console.error('[ChatBot] submitReport error:', result.error.message);
+      const dbMessage = String(result.error.message || '');
       return {
         success: false,
-        message: 'Could not submit the report right now. Please go to the Track Order tab, find the Delivered order, and tap the Report button there.',
+        message: dbMessage.includes('ORDER_ALREADY_REPORTED')
+          ? 'A complaint for this order has already been submitted. We are working on it.'
+          : dbMessage || 'Could not submit the report right now. Please go to the Track Order tab, find the order, and tap the Report button there.',
       };
     }
 
-    const id = result.data?.id ?? `REF-${Date.now()}`;
+    const id = `REF-${Date.now()}`;
     return {
       success: true,
-      complaint_id: String(id),
+      complaint_id: id,
       message: `Report submitted. Reference: **${id}**. The team will review it and follow up with you.`,
     };
   } catch (err) {
@@ -360,7 +363,7 @@ function OrderCard({
           <p className="text-slate-200 font-medium truncate">{order.package}</p>
           <p className="text-slate-500">{order.recipient} &middot; {order.amount}</p>
         </div>
-        {delivered && (
+        {order.status !== 'refunded' && (
           <button
             onClick={() => onReport(order)}
             className="flex items-center gap-1 bg-orange-600 hover:bg-orange-500 text-white px-2.5 py-1.5 rounded-md font-semibold text-[10px] whitespace-nowrap transition-colors flex-shrink-0"
