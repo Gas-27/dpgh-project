@@ -9,6 +9,7 @@ import {
 import ReactMarkdown from 'react-markdown';
 import { callLocalEngine } from '@/lib/chatEngine';
 import { publicSupabase } from '@/integrations/supabase/public-client';
+import { canReportChatOrder, chatOrderStatus } from '@/lib/chatOrderStatus';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -182,22 +183,6 @@ async function callEdgeFunction(
 // Fetch orders directly via publicSupabase client (correct column names)
 // ---------------------------------------------------------------------------
 
-// Every order can be reported except refunded ones
-function isRowDelivered(row: Record<string, unknown>): boolean {
-  return row.status !== 'refunded' && row.fulfillment_status !== 'refunded' && row.order_status !== 'refunded';
-}
-
-// Derive display status from the three status columns (mirrors UserDashboard logic)
-function deriveStatus(row: Record<string, unknown>): string {
-  if (row.status === 'refunded' || row.fulfillment_status === 'refunded') return 'refunded';
-  const raw = String(row.order_status ?? row.fulfillment_status ?? row.status ?? 'pending').toLowerCase();
-  if (raw === 'completed' || raw === 'delivered') return 'delivered';
-  if (raw === 'failed') return 'failed';
-  if (raw === 'processing') return 'processing';
-  if (raw === 'pending') return 'pending';
-  return raw;
-}
-
 async function fetchOrdersByPhone(phone: string): Promise<TrackingResult> {
   const normalised = phone.replace(/^\+233/, '0').replace(/\s+/g, '').trim();
 
@@ -221,7 +206,7 @@ async function fetchOrdersByPhone(phone: string): Promise<TrackingResult> {
     }
 
     const orders: OrderRow[] = (data as Record<string, unknown>[]).map(r => {
-      const status = deriveStatus(r);
+      const status = chatOrderStatus(r);
       const sizeGb = r.size_gb ? `${r.size_gb}GB Bundle` : 'Data Bundle';
       const rawAmount = typeof r.amount === 'number' ? r.amount : Number(r.amount ?? 0);
       const dateStr = r.created_at
@@ -244,7 +229,7 @@ async function fetchOrdersByPhone(phone: string): Promise<TrackingResult> {
         amount: `GHS ${rawAmount.toFixed(2)}`,
         recipient: String(r.customer_number ?? normalised),
         refunded: status === 'refunded' || Boolean(r.refunded_amount && Number(r.refunded_amount) > 0),
-        can_report: isRowDelivered(r),
+        can_report: status === 'delivered',
       };
     });
 
@@ -276,12 +261,11 @@ async function submitReport(args: {
   sms_screenshot_url?: string;
 }): Promise<{ success: boolean; complaint_id?: string; message: string; blocked?: boolean; reason?: string }> {
   try {
-    const orderStatus = (args.order_status ?? '').toLowerCase();
-    const wasDelivered = !orderStatus || orderStatus === 'delivered' || orderStatus === 'completed';
-    const statusLabel = orderStatus.charAt(0).toUpperCase() + orderStatus.slice(1);
-    const defaultDetails = wasDelivered
-      ? 'Customer reports data bundle was not received after delivery was confirmed. Submitted via support chat.'
-      : `Status: ${statusLabel} (customer reports a problem). Submitted via support chat.`;
+    const orderStatus = (args.order_status ?? '').trim().toLowerCase();
+    if (!args.order_id || orderStatus !== 'delivered') {
+      return { success: false, message: 'Only delivered orders can be reported. Please track your order again to check its current status.' };
+    }
+    const defaultDetails = 'Customer reports data bundle was not received after delivery was confirmed. Submitted via support chat.';
     const basePayload: Record<string, unknown> = {
       complaint_type: 'not_received',
       complaint_title: 'Delivered but Data Not Received',
@@ -299,7 +283,7 @@ async function submitReport(args: {
     // No .select(): guests cannot read complaints back.
     let result = await publicSupabase.from('complaints').insert(tier1);
 
-    if (result.error && !String(result.error.message || '').includes('ORDER_ALREADY_REPORTED')) {
+    if (result.error && ['PGRST204', '42703'].includes(result.error.code || '')) {
       // Tier 2: base only (schema may not have owing columns)
       result = await publicSupabase.from('complaints').insert(basePayload);
     }
@@ -311,7 +295,9 @@ async function submitReport(args: {
         success: false,
         message: dbMessage.includes('ORDER_ALREADY_REPORTED')
           ? 'A complaint for this order has already been submitted. We are working on it.'
-          : dbMessage || 'Could not submit the report right now. Please go to the Track Order tab, find the order, and tap the Report button there.',
+          : dbMessage.includes('ORDER_NOT_DELIVERED')
+            ? 'Only delivered orders can be reported. Please track your order again to check its current status.'
+            : 'Could not submit the report right now. Please go to the Track Order tab, find the delivered order, and tap the Report button there.',
       };
     }
 
@@ -353,7 +339,7 @@ function statusExplanation(status: string, network: string): string | null {
     return 'Your order is placed and waiting for the portal to pick it up for processing. This usually takes a short while.';
   }
   if (s === 'failed') {
-    return 'This order could not be fulfilled. Please tap Report or contact support for assistance.';
+    return 'This order could not be fulfilled. Please contact support for assistance.';
   }
   if (s === 'refunded') {
     return 'This order has been refunded. Check your wallet or payment account for the refund.';
@@ -403,7 +389,7 @@ function OrderCard({
           <p className="text-slate-200 font-medium truncate">{order.package}</p>
           <p className="text-slate-500">{order.recipient} &middot; {order.amount}</p>
         </div>
-        {order.status !== 'refunded' && (
+        {canReportChatOrder(order) && (
           <button
             onClick={() => onReport(order)}
             className="flex items-center gap-1 bg-orange-600 hover:bg-orange-500 text-white px-2.5 py-1.5 rounded-md font-semibold text-[10px] whitespace-nowrap transition-colors flex-shrink-0"
@@ -1386,6 +1372,7 @@ export default function ChatBot({ page }: ChatBotProps) {
   // ---------- Report flow ----------
 
   const handleOpenReport = useCallback((order: OrderRow, sourceMsgId: string) => {
+    if (!canReportChatOrder(order)) return;
     setActiveReportMsgId(sourceMsgId);
     setActiveReportOrder(order);
     // Append a report form message after the tracking message
