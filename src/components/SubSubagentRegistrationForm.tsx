@@ -8,6 +8,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Eye, EyeOff, AlertCircle } from "lucide-react";
+import { EmailProblemNotice } from "@/components/EmailProblemNotice";
+import {
+  applySuggestedDomain,
+  getEmailProblem,
+  INVALID_EMAIL_SIGNUP_MESSAGE,
+  isInvalidEmailSignupError,
+  normalizeEmail,
+} from "@/lib/emailCheck";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface SubSubagentRegistrationFormProps {
@@ -29,6 +37,7 @@ export default function SubSubagentRegistrationForm({
 
   const [loading, setLoading] = useState(false);
   const [fetchingStore, setFetchingStore] = useState(true);
+  const [emailProblem, setEmailProblem] = useState<string | null>(null);
   const [storeNameError, setStoreNameError] = useState("");
   const [checkingStoreName, setCheckingStoreName] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -95,7 +104,7 @@ export default function SubSubagentRegistrationForm({
       try {
         const { data, error } = await supabase
           .from("subagent_stores")
-          .select("*")
+          .select("id, user_id, agent_store_id, store_name, approved, allow_registration, suspended")
           .eq("id", subagentStoreId)
           .single();
 
@@ -133,6 +142,13 @@ export default function SubSubagentRegistrationForm({
       });
       return false;
     }
+
+    const problem = await getEmailProblem(normalizeEmail(formData.email));
+    if (problem) {
+      setEmailProblem(problem);
+      return false;
+    }
+    setEmailProblem(null);
 
     if (formData.password.length < 6) {
       toast({
@@ -188,7 +204,7 @@ export default function SubSubagentRegistrationForm({
       // sub_subagent is a valid app_role in this project. Passing user here
       // was the reason these registrations were classified as normal users.
       const { data: authData, error: authError } = await signUpWithoutVerification({
-        email: formData.email,
+        email: normalizeEmail(formData.email),
         password: formData.password,
         data: {
           role: "sub_subagent",
@@ -254,9 +270,13 @@ export default function SubSubagentRegistrationForm({
       const isUserAlreadyExists = error?.status === 422 || error?.message?.toLowerCase().includes("already registered") || error?.message?.toLowerCase().includes("already been registered");
       const isTriggerError = error?.message?.includes("top_reference") || error?.message?.includes("record \"new\"");
       const isConflict = error?.code === "23505" || error?.status === 409;
+      const isInvalidEmail = isInvalidEmailSignupError(error?.message);
+      if (isInvalidEmail) setEmailProblem(INVALID_EMAIL_SIGNUP_MESSAGE);
       toast({
         title: "Registration Failed",
-        description: isUserAlreadyExists
+        description: isInvalidEmail
+          ? INVALID_EMAIL_SIGNUP_MESSAGE
+          : isUserAlreadyExists
           ? "This email is already registered. Please use a different email address."
           : isConflict
             ? "An account already exists with these details. Please try signing in instead."
@@ -295,8 +315,21 @@ export default function SubSubagentRegistrationForm({
               placeholder="your@email.com"
               className="bg-background border-border"
               value={formData.email}
-              onChange={handleInputChange}
+              onChange={(e) => {
+                setEmailProblem(null);
+                handleInputChange(e);
+              }}
+              aria-invalid={emailProblem ? true : undefined}
+              aria-describedby={emailProblem ? "email-problem" : undefined}
               disabled={loading || fetchingStore}
+            />
+            <EmailProblemNotice
+              id="email-problem"
+              message={emailProblem}
+              onUseSuggestion={(domain) => {
+                setFormData((prev) => ({ ...prev, email: applySuggestedDomain(prev.email, domain) }));
+                setEmailProblem(null);
+              }}
             />
           </div>
 

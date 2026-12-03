@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { getOrderProfit } from "@/lib/orderProfit";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Search, ChevronRight, AlertCircle, Ban, CheckCircle, ExternalLink, Wallet, ShoppingCart, TrendingUp } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { DOMAINS } from "@/config/domains";
+import { getNetworkLabel, getOrderPackageName, isSpecialNetwork } from "@/lib/networkConfig";
 
 interface SubagentStore {
   id: string;
@@ -67,9 +69,7 @@ export default function SubagentsList({ agentStoreId, subagents, onRefresh }: Su
       const customerOrders = orders.filter((o: any) => o.payment_method !== "wallet");
       const totalProfit = customerOrders.reduce((sum: number, order: any) => {
         if (order.status !== "completed" && order.status !== "paid") return sum;
-        if (order.profit) return sum + Number(order.profit);
-        const baseCost = order.base_price || 0;
-        return sum + (Number(order.selling_price || order.amount) - baseCost);
+        return sum + getOrderProfit(order);
       }, 0);
       const walletPurchases = orders.filter((o: any) => o.payment_method === "wallet").reduce((sum: number, o: any) => sum + Number(o.amount || 0), 0);
       const totalTopups = topups.reduce((sum: number, t: any) => sum + Number(t.amount || 0), 0);
@@ -256,7 +256,7 @@ export default function SubagentsList({ agentStoreId, subagents, onRefresh }: Su
                     {selectedSubagent.orders.map((order: any) => (
                       <div key={order.id} className="text-sm p-3 rounded border border-border flex items-center justify-between">
                         <div>
-                          <p className="font-medium">{order.network.toUpperCase()} - {order.size_gb}GB</p>
+                          <p className="font-medium">{isSpecialNetwork(order.network) ? `${getNetworkLabel(order.network)} - ${getOrderPackageName(order)}` : `${order.network.toUpperCase()} - ${order.size_gb}GB`}</p>
                           <p className="text-xs text-muted-foreground">{order.customer_number}</p>
                         </div>
                         <div className="text-right">

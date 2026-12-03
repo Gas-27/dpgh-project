@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import ClaimFreeDataDialog from "@/components/ClaimFreeDataDialog";
 import { DraggableFAB } from "@/components/DraggableFAB";
 import PromoCodeFreeDataIcon from "@/components/PromoCodeFreeDataIcon";
@@ -7,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 export default function FreeDataPromoButton() {
   const [enabled, setEnabled] = useState(false);
   const [open, setOpen] = useState(false);
+  const refreshRef = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
     let active = true;
@@ -20,14 +22,10 @@ export default function FreeDataPromoButton() {
       if (active) setEnabled(data?.[0]?.claim_visible === true);
     };
     loadSetting();
-    const channel = supabase
-      .channel("free-data-visibility")
-      .on("postgres_changes", { event: "*", schema: "public", table: "promo_code_settings", filter: "store_type=eq.admin" }, () => {
-        loadSetting();
-      })
-      .subscribe();
-    return () => { active = false; supabase.removeChannel(channel); };
+    refreshRef.current = loadSetting;
+    return () => { active = false; };
   }, []);
+  usePollingRefresh(["free-data-visibility"], () => refreshRef.current(), { intervalMs: 30_000 });
 
   if (!enabled) return null;
   return (

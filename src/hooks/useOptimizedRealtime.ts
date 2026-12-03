@@ -1,70 +1,23 @@
-import { useEffect, useRef } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { usePollingRefresh } from '@/hooks/usePollingRefresh';
 
 /**
- * Hook for optimized realtime subscriptions with debouncing
- * Prevents excessive refreshes when multiple changes occur rapidly
- * 
- * @param callback - Function to call after debounce period
- * @param debounceMs - Milliseconds to wait before executing callback (default: 2000)
- * @param tables - Array of table names to listen to
- * @returns Cleanup function
+ * Calls `callback` on a fixed interval (default 30s, paused while the tab is hidden).
+ * This replaces the previous `postgres_changes` subscriptions, so the table list is
+ * only used to decide whether polling is needed at all.
+ *
+ * @param callback - Function to call on every poll
+ * @param intervalMs - Milliseconds between polls (default: 30000)
+ * @param tables - Tables the caller cares about; an empty list disables polling
  */
 export function useOptimizedRealtime(
   callback: () => void,
-  debounceMs: number = 2000,
+  intervalMs: number = 30_000,
   tables: { name: string; filter?: { column: string; value: string } }[] = []
 ) {
-  const timeoutRef = useRef<NodeJS.Timeout>();
-  const channelsRef = useRef<any[]>([]);
-  const subscriptionSetupRef = useRef(false);
-
-  useEffect(() => {
-    if (tables.length === 0 || subscriptionSetupRef.current) return;
-
-    subscriptionSetupRef.current = true;
-
-    // Create debounced callback
-    const debouncedCallback = () => {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-      timeoutRef.current = setTimeout(() => {
-        console.log('[v0] Realtime update triggered, refreshing data...');
-        callback();
-      }, debounceMs);
-    };
-
-    // Subscribe to each table
-    tables.forEach(({ name, filter }) => {
-      const channel = supabase.channel(`optimized-${name}`)
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: name,
-            ...(filter && { filter: `${filter.column}=eq.${filter.value}` }),
-          },
-          () => debouncedCallback()
-        )
-        .subscribe((status) => {
-          if (status === 'SUBSCRIBED') {
-            console.log(`[v0] Subscribed to ${name} updates`);
-          }
-        });
-
-      channelsRef.current.push(channel);
-    });
-
-    // Cleanup
-    return () => {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-      channelsRef.current.forEach((channel) => {
-        supabase.removeChannel(channel);
-      });
-      channelsRef.current = [];
-      subscriptionSetupRef.current = false;
-    };
-  }, []); // Empty dependency array - setup once on mount
+  usePollingRefresh(['optimized', ...tables.map((table) => table.name)], callback, {
+    intervalMs,
+    enabled: tables.length > 0,
+  });
 }
 
 /**

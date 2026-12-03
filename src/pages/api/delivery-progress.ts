@@ -31,6 +31,65 @@ function hasApiAccess(value: unknown) {
   return typeof value === "string" && value.trim().length >= 12;
 }
 
+const NETWORK_ALIASES: Record<Network, string[]> = {
+  mtn: ["mtn", "mtn_4g", "mtn_data"],
+  mtn_express: ["mtn_express", "mtnexpress", "express_mtn", "mtn"],
+  telecel: ["telecel", "vodafone"],
+  airteltigo: ["airteltigo", "airtel_tigo", "airtel", "tigo"],
+};
+
+const SUMMARY_TTL_MS = 60_000;
+const RECENT_DELIVERED_LIMIT = 50;
+
+type DeliveredRow = { id: string | number; customer_number: string | null; created_at: string | null; updated_at: string | null };
+type NetworkSummary = {
+  lastDelivered: { orderId: string | number; customerNumber: string | null; placedAt: string | null; deliveredAt: string | null; durationMinutes: number | null } | null;
+  recentDurations: { minMinutes: number; maxMinutes: number } | null;
+};
+
+async function loadNetworkSummary(network: Network): Promise<NetworkSummary> {
+  const { data, error } = await supabase
+    .from("orders")
+    .select("id,customer_number,created_at,updated_at")
+    .in("network", NETWORK_ALIASES[network])
+    .in("fulfillment_status", ["completed", "delivered"])
+    .order("updated_at", { ascending: false })
+    .limit(RECENT_DELIVERED_LIMIT);
+  if (error) throw error;
+
+  const rows = (data || []) as DeliveredRow[];
+  const latest = rows[0] || null;
+  const durations = rows
+    .map((row) => durationMinutes(row.created_at, row.updated_at))
+    .filter((value): value is number => value !== null);
+
+  return {
+    lastDelivered: latest ? {
+      orderId: latest.id,
+      customerNumber: maskNumber(latest.customer_number),
+      placedAt: latest.created_at,
+      deliveredAt: latest.updated_at,
+      durationMinutes: durationMinutes(latest.created_at, latest.updated_at),
+    } : null,
+    recentDurations: durations.length ? { minMinutes: Math.min(...durations), maxMinutes: Math.max(...durations) } : null,
+  };
+}
+
+// Per-instance cache: every browser poll within 60s shares one database read per network.
+const summaryCache = new Map<Network, { expiresAt: number; promise: Promise<NetworkSummary> }>();
+
+function getNetworkSummary(network: Network): Promise<NetworkSummary> {
+  const cached = summaryCache.get(network);
+  if (cached && cached.expiresAt > Date.now()) return cached.promise;
+
+  const promise = loadNetworkSummary(network);
+  summaryCache.set(network, { expiresAt: Date.now() + SUMMARY_TTL_MS, promise });
+  promise.catch(() => {
+    if (summaryCache.get(network)?.promise === promise) summaryCache.delete(network);
+  });
+  return promise;
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
 
@@ -47,6 +106,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (apiUserError || !apiUser || apiUser.is_active === false) return res.status(401).json({ error: "Invalid or inactive API key" });
   }
 
+  if (String(req.query.network || "").trim().toLowerCase() === "all") {
+    try {
+      const summaries = await Promise.all(NETWORKS.map((name) => getNetworkSummary(name)));
+      const networks = Object.fromEntries(NETWORKS.map((name, index) => [name, summaries[index]]));
+      res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=120");
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Access-Control-Allow-Headers", "x-api-key, content-type");
+      return res.status(200).json({ success: true, data: { networks }, meta: { version: "1", generatedAt: new Date().toISOString() } });
+    } catch {
+      return res.status(500).json({ error: "Unable to load delivery history" });
+    }
+  }
+
   const network = normalizeNetwork(req.query.network);
   const { data: setting, error: settingError } = await supabase
     .from("delivery_progress_settings")
@@ -55,16 +127,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .maybeSingle();
   if (settingError) return res.status(500).json({ error: "Unable to load delivery settings" });
 
-  const { data: orders, error: orderError } = await supabase
-    .from("orders")
-    .select("id,customer_number,network,status,fulfillment_status,order_status,created_at,updated_at")
-    .in("network", network === "mtn_express" ? ["mtn_express", "mtn"] : [network])
-    .in("fulfillment_status", ["completed", "delivered"])
-    .order("updated_at", { ascending: false })
-    .limit(1);
-  if (orderError) return res.status(500).json({ error: "Unable to load delivery history" });
+  let summary: NetworkSummary;
+  try {
+    summary = await getNetworkSummary(network);
+  } catch {
+    return res.status(500).json({ error: "Unable to load delivery history" });
+  }
 
-  const latest = orders?.[0] || null;
   const payload = {
     success: true,
     data: {
@@ -77,13 +146,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         minMinutes: Number(setting?.min_minutes || 30),
         maxMinutes: Number(setting?.max_minutes || 240),
       },
-      lastDelivered: latest ? {
-        orderId: latest.id,
-        customerNumber: maskNumber(latest.customer_number),
-        placedAt: latest.created_at,
-        deliveredAt: latest.updated_at,
-        durationMinutes: durationMinutes(latest.created_at, latest.updated_at),
-      } : null,
+      lastDelivered: summary.lastDelivered,
       updatedAt: setting?.updated_at || null,
     },
     meta: { version: "1", generatedAt: new Date().toISOString() },

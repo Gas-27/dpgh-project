@@ -9,6 +9,9 @@ import {
 import ReactMarkdown from 'react-markdown';
 import { callLocalEngine } from '@/lib/chatEngine';
 import { publicSupabase } from '@/integrations/supabase/public-client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { announceOrderReported, ORDER_REPORTED_EVENT } from '@/hooks/useReportedOrders';
+import { canReportChatOrder, chatOrderStatus, isDeliveredChatOrder } from '@/lib/chatOrderStatus';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -182,23 +185,6 @@ async function callEdgeFunction(
 // Fetch orders directly via publicSupabase client (correct column names)
 // ---------------------------------------------------------------------------
 
-// Determine if an order is reportable: status must be delivered/completed
-function isRowDelivered(row: Record<string, unknown>): boolean {
-  const st = String(row.order_status ?? row.fulfillment_status ?? row.status ?? '').toLowerCase();
-  return st === 'delivered' || st === 'completed';
-}
-
-// Derive display status from the three status columns (mirrors UserDashboard logic)
-function deriveStatus(row: Record<string, unknown>): string {
-  if (row.status === 'refunded' || row.fulfillment_status === 'refunded') return 'refunded';
-  const raw = String(row.order_status ?? row.fulfillment_status ?? row.status ?? 'pending').toLowerCase();
-  if (raw === 'completed' || raw === 'delivered') return 'delivered';
-  if (raw === 'failed') return 'failed';
-  if (raw === 'processing') return 'processing';
-  if (raw === 'pending') return 'pending';
-  return raw;
-}
-
 async function fetchOrdersByPhone(phone: string): Promise<TrackingResult> {
   const normalised = phone.replace(/^\+233/, '0').replace(/\s+/g, '').trim();
 
@@ -222,7 +208,7 @@ async function fetchOrdersByPhone(phone: string): Promise<TrackingResult> {
     }
 
     const orders: OrderRow[] = (data as Record<string, unknown>[]).map(r => {
-      const status = deriveStatus(r);
+      const status = chatOrderStatus(r);
       const sizeGb = r.size_gb ? `${r.size_gb}GB Bundle` : 'Data Bundle';
       const rawAmount = typeof r.amount === 'number' ? r.amount : Number(r.amount ?? 0);
       const dateStr = r.created_at
@@ -245,7 +231,7 @@ async function fetchOrdersByPhone(phone: string): Promise<TrackingResult> {
         amount: `GHS ${rawAmount.toFixed(2)}`,
         recipient: String(r.customer_number ?? normalised),
         refunded: status === 'refunded' || Boolean(r.refunded_amount && Number(r.refunded_amount) > 0),
-        can_report: isRowDelivered(r),
+        can_report: isDeliveredChatOrder(r),
       };
     });
 
@@ -257,6 +243,23 @@ async function fetchOrdersByPhone(phone: string): Promise<TrackingResult> {
       error: 'Could not retrieve orders right now. Please try again shortly.',
     };
   }
+}
+
+async function fetchCurrentOrder(orderId: string): Promise<Record<string, unknown> | null> {
+  const { data, error } = await publicSupabase.rpc('search_orders_public', { p_term: orderId });
+  if (error) throw error;
+  return (data as Record<string, unknown>[] | null)?.[0] ?? null;
+}
+
+async function fetchReportedOrderIds(orderIds: string[]): Promise<Set<string>> {
+  if (!orderIds.length) return new Set();
+  const rpc = publicSupabase.rpc as unknown as (name: string, args: { p_order_ids: string[] }) => PromiseLike<{
+    data: Array<{ order_id: string }> | null;
+    error: { message: string } | null;
+  }>;
+  const { data, error } = await rpc.call(publicSupabase, 'get_reported_order_ids', { p_order_ids: orderIds });
+  if (error) throw error;
+  return new Set((data ?? []).map(row => String(row.order_id)));
 }
 
 // ---------------------------------------------------------------------------
@@ -272,14 +275,20 @@ async function submitReport(args: {
   owes_momo: boolean;
   owes_bundles: boolean;
   notes?: string;
+  order_status?: string;
   screenshot_url?: string;
   sms_screenshot_url?: string;
 }): Promise<{ success: boolean; complaint_id?: string; message: string; blocked?: boolean; reason?: string }> {
   try {
+    const orderStatus = (args.order_status ?? '').trim().toLowerCase();
+    if (!args.order_id || orderStatus !== 'delivered') {
+      return { success: false, message: 'Only delivered orders can be reported. Please track your order again to check its current status.' };
+    }
+    const defaultDetails = 'Customer reports data bundle was not received after delivery was confirmed. Submitted via support chat.';
     const basePayload: Record<string, unknown> = {
       complaint_type: 'not_received',
       complaint_title: 'Delivered but Data Not Received',
-      complaint_details: args.notes ?? 'Customer reports data bundle was not received after delivery was confirmed. Submitted via support chat.',
+      complaint_details: args.notes ?? defaultDetails,
       customer_number: args.phone_number,
       status: 'in-progress',
     };
@@ -290,25 +299,31 @@ async function submitReport(args: {
 
     // Try tier 1: full payload with owing fields
     const tier1 = { ...basePayload, owing_airtime: args.owes_airtime, owing_bundle: args.owes_bundles, owing_momo: args.owes_momo };
-    let result = await publicSupabase.from('complaints').insert(tier1).select('id').single();
+    // No .select(): guests cannot read complaints back.
+    let result = await publicSupabase.from('complaints').insert(tier1);
 
-    if (result.error) {
+    if (result.error && ['PGRST204', '42703'].includes(result.error.code || '')) {
       // Tier 2: base only (schema may not have owing columns)
-      result = await publicSupabase.from('complaints').insert(basePayload).select('id').single();
+      result = await publicSupabase.from('complaints').insert(basePayload);
     }
 
     if (result.error) {
       console.error('[ChatBot] submitReport error:', result.error.message);
+      const dbMessage = String(result.error.message || '');
       return {
         success: false,
-        message: 'Could not submit the report right now. Please go to the Track Order tab, find the Delivered order, and tap the Report button there.',
+        message: dbMessage.includes('ORDER_ALREADY_REPORTED')
+          ? 'A complaint for this order has already been submitted. We are working on it.'
+          : dbMessage.includes('ORDER_NOT_DELIVERED')
+            ? 'Only delivered orders can be reported. Please track your order again to check its current status.'
+            : 'Could not submit the report right now. Please go to the Track Order tab, find the delivered order, and tap the Report button there.',
       };
     }
 
-    const id = result.data?.id ?? `REF-${Date.now()}`;
+    const id = `REF-${Date.now()}`;
     return {
       success: true,
-      complaint_id: String(id),
+      complaint_id: id,
       message: `Report submitted. Reference: **${id}**. The team will review it and follow up with you.`,
     };
   } catch (err) {
@@ -324,12 +339,41 @@ async function submitReport(args: {
 // Order Tracking Card component
 // ---------------------------------------------------------------------------
 
+function statusExplanation(status: string, network: string): string | null {
+  const s = status.toLowerCase();
+  const net = (network || '').toLowerCase();
+  const isNonMtn = ['telecel', 'telecel_special', 'airteltigo', 'at-bigtime', 'at bigtime', 'atbigtime'].includes(net);
+  if (s === 'delivered' || s === 'completed') {
+    return 'Your data bundle has been delivered successfully. Check your network messages.';
+  }
+  if (s === 'waiting' || s === 'in-queue') {
+    return isNonMtn
+      ? 'Your order is in the queue. It has been received and will be sent to the network shortly. No action is needed, please check back in a few minutes.'
+      : 'Your number is being added to our beneficiary list. MTN requires this one-time approval before delivery. Once MTN approves, your order will start processing immediately.';
+  }
+  if (s === 'processing') {
+    return 'Your order has been sent to the network for delivery. The status will update automatically once it is delivered.';
+  }
+  if (s === 'pending') {
+    return 'Your order is placed and waiting for the portal to pick it up for processing. This usually takes a short while.';
+  }
+  if (s === 'failed') {
+    return 'This order could not be fulfilled. Please contact support for assistance.';
+  }
+  if (s === 'refunded') {
+    return 'This order has been refunded. Check your wallet or payment account for the refund.';
+  }
+  return null;
+}
+
 function OrderCard({
   order,
   onReport,
+  reported,
 }: {
   order: OrderRow;
   onReport: (order: OrderRow) => void;
+  reported: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const delivered = order.status === 'delivered';
@@ -354,13 +398,22 @@ function OrderCard({
         </button>
       </div>
 
+      {statusExplanation(order.status, order.network) && (
+        <p className="px-3 py-2 text-[11px] leading-relaxed text-slate-300 border-t border-slate-700/60">
+          {statusExplanation(order.status, order.network)}
+        </p>
+      )}
+
       {/* Summary row */}
       <div className="px-3 py-2 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="text-slate-200 font-medium truncate">{order.package}</p>
           <p className="text-slate-500">{order.recipient} &middot; {order.amount}</p>
         </div>
-        {delivered && (
+        {canReportChatOrder(order) && reported && (
+          <span className="text-slate-300 font-semibold">Already reported</span>
+        )}
+        {canReportChatOrder(order) && !reported && (
           <button
             onClick={() => onReport(order)}
             className="flex items-center gap-1 bg-orange-600 hover:bg-orange-500 text-white px-2.5 py-1.5 rounded-md font-semibold text-[10px] whitespace-nowrap transition-colors flex-shrink-0"
@@ -382,7 +435,7 @@ function OrderCard({
           <div className="flex justify-between"><span>Amount</span><span className="text-slate-300">{order.amount}</span></div>
           <div className="flex justify-between"><span>Recipient</span><span className="text-slate-300">{order.recipient}</span></div>
           {order.refunded && <p className="text-purple-400 text-[10px] pt-1">Refund processed to wallet</p>}
-          {delivered && (
+          {delivered && canReportChatOrder(order) && !reported && (
             <p className="text-orange-400/80 text-[10px] pt-1">
               Data not showing? Tap Report above after checking *124# &rarr; Master Beneficiary Data Bundle.
             </p>
@@ -397,13 +450,35 @@ function OrderCard({
 // Tracking message bubble
 // ---------------------------------------------------------------------------
 
-function TrackingBubble({
+export function TrackingBubble({
   data,
   onReport,
 }: {
   data: TrackingResult;
   onReport: (order: OrderRow) => void;
 }) {
+  const queryClient = useQueryClient();
+  const orderIds = (data.orders ?? []).map(order => order.order_id).filter(Boolean);
+  const queryKey = ['chat-order-report-status', orderIds.join(',')];
+  const { data: current, isError } = useQuery({
+    queryKey,
+    enabled: orderIds.length > 0,
+    queryFn: async () => {
+      const [orders, reported] = await Promise.all([
+        Promise.all(orderIds.map(fetchCurrentOrder)),
+        fetchReportedOrderIds(orderIds),
+      ]);
+      return { orders, reported: Array.from(reported) };
+    },
+    refetchOnWindowFocus: true,
+  });
+
+  useEffect(() => {
+    const refresh = () => void queryClient.invalidateQueries({ queryKey: ['chat-order-report-status'] });
+    window.addEventListener(ORDER_REPORTED_EVENT, refresh);
+    return () => window.removeEventListener(ORDER_REPORTED_EVENT, refresh);
+  }, [queryClient]);
+
   if (data.error) {
     return (
       <div className="bg-red-900/30 border border-red-700/50 rounded-lg px-3 py-2 text-xs text-red-300">
@@ -421,7 +496,16 @@ function TrackingBubble({
     );
   }
 
-  const deliveredCount = data.orders.filter(o => o.status === 'delivered').length;
+  const orders = data.orders.map(order => {
+    const latest = isError ? undefined : current?.orders.find(row => String(row?.id) === order.order_id);
+    return {
+      ...order,
+      status: latest ? chatOrderStatus(latest) : order.status,
+      refunded: latest ? chatOrderStatus(latest) === 'refunded' : order.refunded,
+      can_report: latest ? isDeliveredChatOrder(latest) : false,
+    };
+  });
+  const deliveredCount = orders.filter(order => canReportChatOrder(order) && !current?.reported.includes(order.order_id)).length;
 
   return (
     <div className="space-y-2">
@@ -433,8 +517,9 @@ function TrackingBubble({
           </span>
         )}
       </p>
-      {data.orders.map(order => (
-        <OrderCard key={order.order_id} order={order} onReport={onReport} />
+      {isError && <p className="text-xs text-slate-300">Unable to check report eligibility. Please track your order again.</p>}
+      {orders.map(order => (
+        <OrderCard key={order.order_id} order={order} reported={current?.reported.includes(order.order_id) ?? false} onReport={onReport} />
       ))}
     </div>
   );
@@ -509,7 +594,7 @@ function ReportForm({ order, onSubmit, onCancel }: ReportFormProps) {
     try {
       const { error } = await publicSupabase.storage
         .from('complaint-screenshots')
-        .upload(path, file, { contentType: file.type, upsert: true });
+        .upload(path, file, { contentType: file.type, upsert: false });
       if (error) { console.error('[ChatBot] screenshot upload:', error.message); return null; }
       const { data } = publicSupabase.storage.from('complaint-screenshots').getPublicUrl(path);
       return data.publicUrl ?? null;
@@ -539,6 +624,7 @@ function ReportForm({ order, onSubmit, onCancel }: ReportFormProps) {
       owes_momo: false,
       owes_bundles: false,
       notes: notes.trim() || undefined,
+      order_status: order.status,
       screenshot_url: s1Url ?? undefined,
       sms_screenshot_url: s2Url ?? undefined,
     });
@@ -1341,29 +1427,51 @@ export default function ChatBot({ page }: ChatBotProps) {
 
   // ---------- Report flow ----------
 
-  const handleOpenReport = useCallback((order: OrderRow, sourceMsgId: string) => {
-    setActiveReportMsgId(sourceMsgId);
-    setActiveReportOrder(order);
-    // Append a report form message after the tracking message
-    const formMsg: Message = {
-      id: `rf-${Date.now()}`,
-      role: 'assistant',
-      type: 'report_form',
-      content: '',
-      reportOrder: order,
-      timestamp: Date.now(),
-    };
-    setMessages(prev => {
-      const updated = [...prev, formMsg];
-      persist(updated);
-      return updated;
-    });
+  const checkingReportRef = useRef(false);
+  const handleOpenReport = useCallback(async (order: OrderRow, sourceMsgId: string) => {
+    if (!canReportChatOrder(order) || checkingReportRef.current) return;
+    checkingReportRef.current = true;
+    try {
+      const [latest, reported] = await Promise.all([
+        fetchCurrentOrder(order.order_id),
+        fetchReportedOrderIds([order.order_id]),
+      ]);
+      let message: Message;
+      if (reported.has(order.order_id)) {
+        announceOrderReported(order.order_id);
+        message = { id: `rs-${Date.now()}`, role: 'assistant', type: 'text', content: 'A report for this order has already been submitted. Our team will review it.', timestamp: Date.now() };
+      } else if (!latest || !isDeliveredChatOrder(latest)) {
+        message = { id: `rs-${Date.now()}`, role: 'assistant', type: 'text', content: 'Only delivered orders can be reported. Please track your order again to check its current status.', timestamp: Date.now() };
+      } else {
+        const currentOrder = { ...order, status: chatOrderStatus(latest), can_report: true };
+        setActiveReportMsgId(sourceMsgId);
+        setActiveReportOrder(currentOrder);
+        message = { id: `rf-${Date.now()}`, role: 'assistant', type: 'report_form', content: '', reportOrder: currentOrder, timestamp: Date.now() };
+      }
+      setMessages(prev => {
+        const updated = [...prev, message];
+        persist(updated);
+        return updated;
+      });
+    } catch {
+      const message: Message = { id: `rs-${Date.now()}`, role: 'assistant', type: 'text', content: 'Could not check this order right now. Please try again shortly.', timestamp: Date.now(), error: true };
+      setMessages(prev => {
+        const updated = [...prev, message];
+        persist(updated);
+        return updated;
+      });
+    } finally {
+      checkingReportRef.current = false;
+    }
   }, [persist]);
 
   const handleReportSubmitted = useCallback((
     formMsgId: string,
     result: { success: boolean; complaint_id?: string; message: string },
   ) => {
+    if (activeReportOrder && (result.success || result.message.includes('already been submitted'))) {
+      announceOrderReported(activeReportOrder.order_id);
+    }
     setActiveReportMsgId(null);
     setActiveReportOrder(null);
 
@@ -1385,7 +1493,7 @@ export default function ChatBot({ page }: ChatBotProps) {
       persist(updated);
       return updated;
     });
-  }, [persist]);
+  }, [activeReportOrder, persist]);
 
   const handleCancelReport = useCallback((formMsgId: string) => {
     setActiveReportMsgId(null);

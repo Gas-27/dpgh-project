@@ -9,6 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
+import AlreadyReportedButton from "@/components/AlreadyReportedButton";
 
 // ── Stage thresholds ──────────────────────────────────────────────────────────
 const STAGE_SENT_TO_AGENT_MINS  = 10;       // 10 minutes after registration
@@ -97,6 +98,7 @@ export default function AFARegistrationTracker({ storeLabel }: AFATrackerProps) 
   const [dialed1848, setDialed1848] = useState(false);
   const [reportNote, setReportNote] = useState("");
   const [submittingReport, setSubmittingReport] = useState(false);
+  const [reportedIds, setReportedIds] = useState<Set<string>>(() => new Set());
   // Screenshot upload for report
   const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
   const [screenshotPreview, setScreenshotPreview] = useState<string | null>(null);
@@ -113,7 +115,14 @@ export default function AFARegistrationTracker({ storeLabel }: AFATrackerProps) 
         p_phone: cleaned,
       });
       if (error) throw error;
-      setRegistrations((data as Registration[]) || []);
+      const found = (data as Registration[]) || [];
+      setRegistrations(found);
+      if (found.length > 0) {
+        const { data: reported } = await (supabase as any).rpc("get_reported_afa_registration_ids", {
+          p_ids: found.map((r) => r.id),
+        });
+        setReportedIds(new Set(((reported ?? []) as Array<{ registration_id: string }>).map((r) => String(r.registration_id))));
+      }
     } catch (err: any) {
       toast({ title: "Error", description: err.message || "Could not fetch registration.", variant: "destructive" });
     } finally {
@@ -156,9 +165,10 @@ export default function AFARegistrationTracker({ storeLabel }: AFATrackerProps) 
       // Upload screenshot to Supabase storage
       const ext = screenshotFile.name.split('.').pop() || 'jpg';
       const path = `afa-reports/${reg.id}-${Date.now()}.${ext}`;
+      // No upsert: visitors may insert but not update, and upsert asks for update rights.
       const { error: uploadErr } = await supabase.storage
         .from("complaint-screenshots")
-        .upload(path, screenshotFile, { contentType: screenshotFile.type, upsert: true });
+        .upload(path, screenshotFile, { contentType: screenshotFile.type, upsert: false });
       if (uploadErr) throw uploadErr;
 
       const { data: urlData } = supabase.storage.from("complaint-screenshots").getPublicUrl(path);
@@ -174,12 +184,20 @@ const { error } = await (supabase as any).rpc("submit_afa_registration_report", 
       });
       if (error) throw error;
       toast({ title: "Report submitted", description: "Our team will review your case shortly." });
+      setReportedIds((prev) => new Set(prev).add(reg.id));
       setReportingId(null);
       setDialed1848(false);
       setReportNote("");
       clearScreenshot();
     } catch (err: any) {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      if (String(err?.message ?? "").includes("ALREADY_REPORTED")) {
+        setReportedIds((prev) => new Set(prev).add(reg.id));
+        setReportingId(null);
+        clearScreenshot();
+        toast({ title: "Already reported", description: "A report has already been sent for this number. Our team is working on it." });
+      } else {
+        toast({ title: "Error", description: err.message, variant: "destructive" });
+      }
     } finally {
       setSubmittingReport(false);
     }
@@ -296,7 +314,9 @@ const { error } = await (supabase as any).rpc("submit_afa_registration_report", 
               {/* Report button — only available once MTN has approved */}
               {!isReporting && (
                 <div className="pt-2 border-t border-border">
-                  {isApproved ? (
+                  {reportedIds.has(reg.id) ? (
+                    <AlreadyReportedButton />
+                  ) : isApproved ? (
                     <>
                       <p className="text-xs text-muted-foreground mb-2">
                         If you dialed <strong>*1848#</strong> and still cannot see AFA bundles on the menu, click below to report it.

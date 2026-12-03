@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { loadProviders, resolveActionProvider, resolveRoute } from "../_shared/social-boost-providers.ts";
+import { authorizeApiKey, withHeaders } from "../_shared/api-authorize.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -111,7 +112,7 @@ async function failAndRefundOrder(supabase: SupabaseAdmin, orderNumber: unknown,
   return true;
 }
 
-Deno.serve(async (req) => {
+async function handleRequest(req: Request, rateHeaders: Record<string, string>): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Use POST for Social Boost requests." }, 405);
   let input: Record<string, unknown>;
@@ -154,9 +155,19 @@ Deno.serve(async (req) => {
     }
     return json({ processed: results.length, results });
   }
-  const { data: apiUser } = await supabase.from("api_users").select("id,identity_id,api_wallet,wallet,active,order_count").eq("api_key", bearer).maybeSingle();
+  // The bearer may be a reseller API key, the service-role key or a user session JWT, so a 401 here
+  // only means "not an API key" and falls through to the other checks.
+  const authorization = await authorizeApiKey(supabase, bearer, "social-boost", corsHeaders);
+  if (!authorization.ok && authorization.response.status !== 401) return authorization.response;
+  // deno-lint-ignore no-explicit-any
+  let apiUser: any = null;
+  if (authorization.ok) {
+    Object.assign(rateHeaders, authorization.rateHeaders);
+    const { data: apiUserRow } = await supabase.from("api_users").select("id,identity_id,api_wallet,wallet,order_count").eq("id", authorization.auth.api_user_id).maybeSingle();
+    apiUser = apiUserRow;
+  }
   let actorUserId: string | null = null;
-  const isApiUser = Boolean(apiUser?.active);
+  const isApiUser = Boolean(apiUser);
   // The paystack-webhook calls this function with the service-role key after it has verified the payment.
   // Only an exact match counts: a JWT's payload is not signed-checked here, so its "role" claim cannot be trusted.
   const isServiceCaller = !isApiUser && (await isServiceBearer(bearer));
@@ -441,4 +452,10 @@ Deno.serve(async (req) => {
     await (target.id === "exoboost" ? ownedByTarget.or("provider.is.null,provider.eq.exoboost") : ownedByTarget.eq("provider", target.id));
   }
   return json(payload, upstream.status);
+}
+
+Deno.serve(async (req) => {
+  const rateHeaders: Record<string, string> = {};
+  const response = await handleRequest(req, rateHeaders);
+  return withHeaders(response, rateHeaders);
 });

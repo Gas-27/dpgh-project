@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { startVisiblePolling } from "@/lib/visiblePolling";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { adminAdjustWallet, type AdminWalletOwnerType } from "@/lib/wallet";
 
 const WALLET_TABLE_OWNER: Record<string, AdminWalletOwnerType> = {
@@ -10,10 +11,12 @@ const WALLET_TABLE_OWNER: Record<string, AdminWalletOwnerType> = {
   sub_subagent_stores: "subsubagent",
 };
 import { APIPricingTab } from "@/components/APIPricingTab";
-import { useAuth } from "@/hooks/useAuth";
+  import { useAuth } from "@/hooks/useAuth";
+  import { withStorePrivateDetails, fetchWalletBalance, SUB_SUBAGENT_PUBLIC_COLUMNS } from "@/lib/storePrivateDetails";
 import { useOptimizedRealtime } from "@/hooks/useOptimizedRealtime";
 import { useDatabaseSearch } from "@/hooks/useDatabaseSearch";
 import { usePaginatedData } from "@/hooks/usePaginatedData";
+import { toPublicStoreSelect } from "@/utils/storeUtils";
 import { getAPIErrorLogs, markErrorAsResolved, deleteAPIError, retryFailedOrder, retryAllFailedOrders } from "@/hooks/useAPIErrorLogging";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,9 +45,11 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import AdminSocialBoostPricing from "@/components/AdminSocialBoostPricing";
+import AdminStorePricesManager from "@/components/AdminStorePricesManager";
 import AdminSocialBoostProviders from "@/components/AdminSocialBoostProviders";
 import PromoCodesPanel from "@/components/PromoCodesPanel";
 import AdminSocialBoostOrders from "@/components/AdminSocialBoostOrders";
+import AdminKorbaPurchases from "@/components/AdminKorbaPurchases";
 import { Link } from "react-router-dom";
 import ComplaintsManager from "@/components/ComplaintsManager";
 import ReportCenter from "@/components/ReportCenter";
@@ -54,7 +59,8 @@ import SubscriptionPaymentsPanel from "@/components/SubscriptionPaymentsPanel";
 import AdminPublicProductsManager from "@/components/AdminPublicProductsManager";
 import AdminProductsBoostManager from "@/components/AdminProductsBoostManager";
 import AdminReportedProducts from "@/components/AdminReportedProducts";
-import { Flag, Trophy } from "lucide-react";
+import { Flag, Trophy, Info } from "lucide-react";
+import { isSpecialNetwork, getNetworkLabel, getPackageDisplayName, filterAdminPackages, isMashupNetwork, MASHUP_BUNDLE_IDS } from "@/lib/networkConfig";
 import AdminDomainPurchasesPanel from "@/components/AdminDomainPurchasesPanel";
 import AdminDomainRenewalsPanel from "@/components/AdminDomainRenewalsPanel";
 import PushNotificationManager from "@/components/PushNotificationManager";
@@ -82,14 +88,18 @@ import AdminOrderNumberApprovals from "@/components/AdminOrderNumberApprovals";
 import AdminWaitingOrders from "@/components/AdminWaitingOrders";
   import AdminBlockedSenderIds from "@/components/AdminBlockedSenderIds";
 import AdminBlockedContacts from "@/components/AdminBlockedContacts";
+import AdminKorbaBlock from "@/components/AdminKorbaBlock";
 import AdminBlockedNumbers from "@/components/AdminBlockedNumbers";
 import WeeklyOrderTargetAdmin from "@/components/WeeklyOrderTargetAdmin";
 import PriceReductionRequestsAdmin from "@/components/PriceReductionRequestsAdmin";
 import SmsAdmin from "@/components/SmsAdmin";
 import { DOMAINS } from "@/config/domains";
+import { openStoreAsAdmin, type ImpersonateKind } from "@/lib/adminImpersonate";
 import { normalizeOrderStatus } from "@/utils/orderStatus";
+import FailedOrderReasonCell from "@/components/FailedOrderReasonCell";
+import { FULFILLMENT_STATUS_OPTIONS, FULFILLMENT_STATUS_VALUES } from "@/lib/failedFulfillment";
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger, DialogFooter,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import {
@@ -100,9 +110,9 @@ import {
 // Interfaces
 // ============================================================
 interface DataPackage {
-  id: string; network: string; size_gb: number; price: number; agent_price: number; api_price: number; active: boolean;
-}
-interface AgentStore {
+  id: string; network: string; size_gb: number; price: number; agent_price: number; api_price: number; active: boolean; inactive_note?: string | null; bundle_id?: number | string | null; size_gb_text?: string | null;
+  }
+  interface AgentStore {
     id: string; user_id: string; store_name: string; whatsapp_number: string; support_number: string;
     whatsapp_group: string | null; momo_number: string; momo_name: string; momo_network: string;
     approved: boolean; created_at: string; wallet_balance: number; topup_reference: string;
@@ -119,7 +129,7 @@ interface Order {
   api_user?: string | null; package_id?: string | null; base_price?: number | null;
   agent_price?: number | null; refunded_amount?: number | null; fulfillment_provider?: string | null; purchase_provider?: string | null; purchase_provider_source?: string | null; provider_attempts?: Array<{ provider?: string; status?: string; created_at?: string }> | null;
   admin_seen?: boolean; admin_seen_at?: string | null; order_status?: string; sub_subagent_store_id?: string | null;
-  provider_send_count?: number | null;
+  provider_send_count?: number | null; last_provider_sent_at?: string | null;
 }
   interface WithdrawalRequest {
     id: string; agent_store_id: string | null; subagent_store_id?: string | null; sub_subagent_store_id?: string | null; amount: number; status: string;
@@ -141,6 +151,13 @@ type Section = "prices" | "orders" | "agents" | "subagents" | "sub_subagents" | 
 const AdminDashboard = () => {
   const { signOut, user: currentUser } = useAuth();
   const { toast } = useToast();
+
+  const loginAsStore = async (storeKind: ImpersonateKind, storeId: string) => {
+    const result = await openStoreAsAdmin(storeKind, storeId);
+    if (!result.ok) {
+      toast({ title: "Could not sign in as store", description: result.error, variant: "destructive" });
+    }
+  };
 
   // ======================== State ========================
   const [packages, setPackages] = useState<DataPackage[]>([]);
@@ -170,6 +187,8 @@ const AdminDashboard = () => {
   const [saving, setSaving] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [noteDialog, setNoteDialog] = useState<{ pkgId: string; label: string; note: string; turnOff: boolean } | null>(null);
+  const [savingNote, setSavingNote] = useState(false);
   const [newPkg, setNewPkg] = useState({ network: "mtn", size_gb: "", price: "", agent_price: "", api_price: "" });
   const [retryingOrders, setRetryingOrders] = useState<Set<string>>(new Set());
   const [retryingAllOrders, setRetryingAllOrders] = useState(false);
@@ -196,6 +215,13 @@ const AdminDashboard = () => {
   const [orderPaymentStatusFilter, setOrderPaymentStatusFilter] = useState<string>("all");
   const [orderSourceFilter, setOrderSourceFilter] = useState<string>("all");
   const [orderDeliveryFilter, setOrderDeliveryFilter] = useState<string>("all");
+  const [orderFulfillmentStatusFilter, setOrderFulfillmentStatusFilter] = useState<string>("all");
+  const [failedFulfillmentCount, setFailedFulfillmentCount] = useState(0);
+  const [fulfillmentResultsCapped, setFulfillmentResultsCapped] = useState(false);
+  const [confirmBulkRetry, setConfirmBulkRetry] = useState(false);
+  const [bulkRetrying, setBulkRetrying] = useState(false);
+  const [bulkRetryProgress, setBulkRetryProgress] = useState({ done: 0, total: 0 });
+  const stopBulkRetryRef = useRef(false);
   const [agentApprovalFilter, setAgentApprovalFilter] = useState<string>("all");
   const [subagentStatusFilter, setSubagentStatusFilter] = useState<string>("all");
 
@@ -281,6 +307,8 @@ const AdminDashboard = () => {
   const [apiTopupUser, setApiTopupUser] = useState<{ id: string; store_name?: string; user_email?: string; email?: string; wallet: number; topup_reference: string } | null>(null);
   const [apiTopupAmount, setApiTopupAmount] = useState("");
   const [apiTopupLoading, setApiTopupLoading] = useState(false);
+  const [apiTopupFoundVia, setApiTopupFoundVia] = useState<string | null>(null);
+  const [agentApiFoundVia, setAgentApiFoundVia] = useState<string | null>(null);
   const [agentApiSearch, setAgentApiSearch] = useState("");
   const [agentApiUser, setAgentApiUser] = useState<{ id: string; wallet: number; topup_reference: string; store_name?: string; momo_name?: string; store_slug?: string } | null>(null);
   const [agentApiAmount, setAgentApiAmount] = useState("");
@@ -406,10 +434,10 @@ const AdminDashboard = () => {
     try {
       const { data: ssData } = await supabase
         .from("sub_subagent_stores")
-        .select("*, subagent_stores(id, store_name, agent_store_id)")
+        .select(`${SUB_SUBAGENT_PUBLIC_COLUMNS}, subagent_stores(id, store_name, agent_store_id)`)
         .order("created_at", { ascending: false })
         .limit(200);
-      setSubSubagents(ssData || []);
+      setSubSubagents((await withStorePrivateDetails("sub_subagent", (ssData as any[]) || [])) as any[]);
       setLoadedTabs(prev => new Set([...prev, "sub_subagents"]));
     } catch {
       setSubSubagents([]);
@@ -424,7 +452,7 @@ const AdminDashboard = () => {
     try {
       let query: any = table === "agent_stores"
         ? (supabase as any).rpc("get_agent_stores_private").select(select)
-        : supabase.from(table).select(select);
+        : supabase.from(table).select(toPublicStoreSelect(table, select));
       if (orderBy) {
         query = query.order(orderBy.column, { ascending: orderBy.ascending });
       }
@@ -531,8 +559,12 @@ const AdminDashboard = () => {
 
       const [agentStoresRes, subagentStoresRes, subSubStoresRes, recipientsRes] = await Promise.all([
         agentIds.length > 0 ? (supabase as any).rpc("get_agent_stores_private", { p_ids: agentIds }) : { data: [] },
-        subagentIds.length > 0 ? supabase.from("subagent_stores").select("id, store_name, user_id, momo_name, momo_number, momo_network, wallet_balance").in("id", subagentIds) : { data: [] },
-        subSubIds.length > 0 ? supabase.from("sub_subagent_stores").select("id, store_name, user_id, momo_name, momo_number, momo_network, wallet_balance").in("id", subSubIds) : { data: [] },
+        subagentIds.length > 0
+          ? supabase.from("subagent_stores").select("id, store_name, user_id").in("id", subagentIds).then(async (res: any) => ({ ...res, data: await withStorePrivateDetails("subagent", res.data || []) }))
+          : { data: [] },
+        subSubIds.length > 0
+          ? supabase.from("sub_subagent_stores").select("id, store_name, user_id").in("id", subSubIds).then(async (res: any) => ({ ...res, data: await withStorePrivateDetails("sub_subagent", res.data || []) }))
+          : { data: [] },
         recipientIds.length > 0 ? supabase.from("transfer_recipients").select("id, account_holder_name, mobile_money_number, mobile_money_network, account_number, bank_name").in("id", recipientIds) : { data: [] },
       ]);
 
@@ -736,8 +768,15 @@ const AdminDashboard = () => {
         const data = await fetchRecords("agent_stores", "id, user_id, store_name, whatsapp_number, support_number, whatsapp_group, momo_number, momo_name, momo_network, approved, created_at, wallet_balance, topup_reference, subagent_commission_balance", { column: "created_at", ascending: false }, 1000);
         setAgents(data ?? []);
       } else if (tabValue === "subagents") {
-        const data = await fetchRecords("subagent_stores", "id, store_name, agent_store_id, created_at, whatsapp_number, support_number, momo_number, momo_name, momo_network, wallet_balance, agent_stores(store_name, id, user_id)", { column: "created_at", ascending: false }, 1000);
-        setSubagents(data ?? []);
+        const { data: rows, error: rpcError } = await (supabase as any).rpc("get_subagent_stores_private");
+        if (rpcError) throw rpcError;
+        const list = ((rows ?? []) as any[]).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 1000);
+        const agentIds = Array.from(new Set(list.map((s) => s.agent_store_id).filter(Boolean)));
+        const { data: parents } = agentIds.length
+          ? await supabase.from("agent_stores").select("id, store_name, user_id").in("id", agentIds as string[])
+          : { data: [] as any[] };
+        const parentMap = new Map((parents ?? []).map((p: any) => [p.id, p]));
+        setSubagents(list.map((s) => ({ ...s, agent_stores: parentMap.get(s.agent_store_id) ?? null })));
       } else if (tabValue === "users") {
         const data = await fetchRecords("profiles", "id, full_name, phone, created_at", { column: "created_at", ascending: false }, 10000);
         setUsers(data ?? []);
@@ -758,7 +797,7 @@ const AdminDashboard = () => {
     try {
       // Load packages and app settings only — withdrawals/agents/etc load lazily via handleTabChange
       const [pkgResult, appSettingsResult] = await Promise.all([
-        supabase.from("data_packages").select("id, network, size_gb, price, agent_price, api_price, active").order("size_gb").limit(100),
+        supabase.from("data_packages").select("id, network, size_gb, size_gb_text, bundle_id, price, agent_price, api_price, active, inactive_note").order("size_gb").limit(500),
         supabase
           .from("app_settings")
           .select("agent_registration_fee, chatbot_enabled, show_price_breakdown, show_api_price, show_agent_price, tab_controls")
@@ -766,7 +805,7 @@ const AdminDashboard = () => {
           .single(),
       ]);
 
-      setPackages(pkgResult.data ?? []);
+      setPackages(filterAdminPackages((pkgResult.data ?? []) as DataPackage[]));
 
       const appSettings = appSettingsResult.data;
       setTabControls((appSettings?.tab_controls as TabControls) ?? {});
@@ -793,11 +832,16 @@ const AdminDashboard = () => {
   // Fetch sub-subagents with their parent subagent info
   const fetchSubSubagents = async () => {
     try {
-      const { data, error } = await supabase
-        .from("sub_subagent_stores")
-        .select("*, subagent_stores(id, store_name, agent_store_id)")
-        .order("created_at", { ascending: false })
-        .limit(200);
+      const [subSubRes, subRes] = await Promise.all([
+        (supabase as any).rpc("get_sub_subagent_stores_private"),
+        (supabase as any).rpc("get_subagent_stores_private"),
+      ]);
+      const error = subSubRes.error || subRes.error;
+      const parentMap = new Map(((subRes.data ?? []) as any[]).map((p) => [p.id, { id: p.id, store_name: p.store_name, agent_store_id: p.agent_store_id }]));
+      const data = ((subSubRes.data ?? []) as any[])
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+        .slice(0, 200)
+        .map((s) => ({ ...s, subagent_stores: parentMap.get(s.subagent_store_id) ?? null }));
       
       if (error) {
         console.error("[v0] Supabase error:", error);
@@ -806,7 +850,7 @@ const AdminDashboard = () => {
         return;
       }
       
-      setSubSubagents(data || []);
+      setSubSubagents((await withStorePrivateDetails("sub_subagent", (data as any[]) || [])) as any[]);
       setLoadedTabs(prev => new Set([...prev, "sub_subagents"]));
     } catch (error) {
       console.error("[v0] Exception fetching sub-subagents:", error);
@@ -924,6 +968,30 @@ const AdminDashboard = () => {
   const saveSpecialMTNPricing = async () => {
     setSavingSpecialMTN(true);
     try {
+      const { data: mashupPackages, error: packageError } = await supabase
+        .from("data_packages")
+        .select("id, bundle_id, size_gb")
+        .in("network", ["mashup", "mtn_mashup"])
+        .order("size_gb");
+
+      if (packageError) throw packageError;
+
+      const currentMashupPackages = Array.from(new Map(
+        (mashupPackages ?? [])
+          .filter((pkg) => MASHUP_BUNDLE_IDS.includes(Number(pkg.bundle_id)))
+          .map((pkg) => [Number(pkg.bundle_id), pkg])
+      ).values());
+      if (currentMashupPackages.length < 4) {
+        throw new Error("Could not find all four active MTN Mashup packages to update.");
+      }
+
+      const tierValues = [
+        { userPrice: parseFloat(specialMTNPricing.tier1_user_price), agentPrice: parseFloat(specialMTNPricing.tier1_agent_price), enabled: specialMTNEnabled.tier1 },
+        { userPrice: parseFloat(specialMTNPricing.tier2_user_price), agentPrice: parseFloat(specialMTNPricing.tier2_agent_price), enabled: specialMTNEnabled.tier2 },
+        { userPrice: parseFloat(specialMTNPricing.tier3_user_price), agentPrice: parseFloat(specialMTNPricing.tier3_agent_price), enabled: specialMTNEnabled.tier3 },
+        { userPrice: parseFloat(specialMTNPricing.tier4_user_price), agentPrice: parseFloat(specialMTNPricing.tier4_agent_price), enabled: specialMTNEnabled.tier4 },
+      ];
+
       const { error } = await supabase
         .from("afa_settings")
         .update({
@@ -944,6 +1012,14 @@ const AdminDashboard = () => {
       
       if (error) {
         throw error;
+      }
+
+      for (const [index, tier] of tierValues.entries()) {
+        const { error: tierError } = await supabase
+          .from("data_packages")
+          .update({ price: tier.userPrice, agent_price: tier.agentPrice, active: tier.enabled })
+          .eq("bundle_id", currentMashupPackages[index].bundle_id);
+        if (tierError) throw tierError;
       }
       
       toast({ title: "Special MTN Mashup pricing saved!" });
@@ -1299,37 +1375,33 @@ const AdminDashboard = () => {
     }
   }, []);
 
-  // Subscribe to real-time package changes — set up once on mount only
-  useEffect(() => {
-    const channel = supabase
-      .channel('admin_packages_realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'data_packages' }, (payload) => {
-        if (payload.eventType === 'UPDATE') {
-          setPackages(prev => prev.map(pkg => pkg.id === payload.new.id ? { ...pkg, ...payload.new } : pkg).sort((a, b) => a.size_gb - b.size_gb));
-        } else if (payload.eventType === 'INSERT') {
-          setPackages(prev => [...prev, payload.new as DataPackage].sort((a, b) => a.size_gb - b.size_gb));
-        } else if (payload.eventType === 'DELETE') {
-          setPackages(prev => prev.filter(pkg => pkg.id !== payload.old.id));
-        }
-      })
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, []);
+  // Package list refreshes by polling (30s, paused while the tab is hidden) instead of Realtime.
+  // Admin price edits live in editedPrices, so a refresh never overwrites what the admin is typing.
+  usePollingRefresh(["admin-packages"], async () => {
+    const { data } = await supabase
+      .from("data_packages")
+      .select("id, network, size_gb, size_gb_text, bundle_id, price, agent_price, api_price, active, inactive_note")
+      .order("size_gb")
+      .limit(500);
+    if (data) setPackages(filterAdminPackages(data as DataPackage[]));
+  }, { intervalMs: 30_000 });
 
-  // Lightweight background refresh - only fetch counts every 10 seconds
+  // Dashboard totals use estimated counts (planner statistics) so large tables are never scanned.
+  // Complaints is a small table, so it keeps an exact count.
   useEffect(() => {
     const refreshCountsOnly = async () => {
       try {
-        const [ordersCount, agentsCount, subagentsCount, subSubagentsCount, usersCount, withdrawalsCount, topupsCount] = await Promise.all([
-          supabase.from("orders").select("id", { count: "exact", head: true }),
-          supabase.from("agent_stores").select("id", { count: "exact", head: true }),
-          supabase.from("subagent_stores").select("id", { count: "exact", head: true }),
-          supabase.from("sub_subagent_stores").select("id", { count: "exact", head: true }),
-          supabase.from("profiles").select("id", { count: "exact", head: true }),
-          supabase.from("withdrawal_requests").select("id", { count: "exact", head: true }),
-          supabase.from("wallet_topups").select("id", { count: "exact", head: true }),
+        const [ordersCount, agentsCount, subagentsCount, subSubagentsCount, usersCount, withdrawalsCount, topupsCount, complaintsCount] = await Promise.all([
+          supabase.from("orders").select("id", { count: "estimated", head: true }),
+          supabase.from("agent_stores").select("id", { count: "estimated", head: true }),
+          supabase.from("subagent_stores").select("id", { count: "estimated", head: true }),
+          supabase.from("sub_subagent_stores").select("id", { count: "estimated", head: true }),
+          supabase.from("profiles").select("id", { count: "estimated", head: true }),
+          supabase.from("withdrawal_requests").select("id", { count: "estimated", head: true }),
+          supabase.from("wallet_topups").select("id", { count: "estimated", head: true }),
+          supabase.from("complaints").select("id", { count: "estimated", head: true }),
         ]);
-        
+
         setTotalCounts({
           orders: ordersCount.count ?? 0,
           agents: agentsCount.count ?? 0,
@@ -1338,17 +1410,14 @@ const AdminDashboard = () => {
           users: usersCount.count ?? 0,
           withdrawals: withdrawalsCount.count ?? 0,
           topups: topupsCount.count ?? 0,
-          complaints: 0,
+          complaints: complaintsCount.count ?? 0,
         });
       } catch (error) {
         console.error("[v0] Error refreshing counts:", error);
       }
     };
 
-    // Initial count refresh
     refreshCountsOnly();
-    
-    // Refresh counts every 60 seconds (lightweight - counts only, no record data)
     return startVisiblePolling(refreshCountsOnly, 60000);
   }, []);
   
@@ -1382,47 +1451,6 @@ const AdminDashboard = () => {
     }
   }, [withdrawals]);
 
-  // Background auto-refresh every 1 second (silent, no page flicker)
-  // ONLY refreshes display data - does NOT touch form edits or editedPrices
-  useEffect(() => {
-    {
-      // Silently refresh ONLY display data in background
-      const refreshBackgroundData = async () => {
-        try {
-          // Fetch counts only (lightweight) - DO NOT touch form data
-          const [ordersCount, agentsCount, subagentsCount, usersCount, withdrawalsCount, topupsCount, complaintRes] = await Promise.all([
-            supabase.from("orders").select("id", { count: "exact", head: true }),
-            supabase.from("agent_stores").select("id", { count: "exact", head: true }),
-            supabase.from("subagent_stores").select("id", { count: "exact", head: true }),
-            supabase.from("profiles").select("id", { count: "exact", head: true }),
-            supabase.from("withdrawal_requests").select("id", { count: "exact", head: true }),
-            supabase.from("wallet_topups").select("id", { count: "exact", head: true }),
-            supabase.from("complaints").select("id", { count: "exact", head: true }),
-          ]);
-
-          // Update ONLY display counts - never touches editedPrices or any forms
-          if (ordersCount.count !== undefined) {
-            setTotalCounts((prev) => ({
-              ...prev,
-              orders: ordersCount.count ?? 0,
-              agents: agentsCount.count ?? 0,
-              subagents: subagentsCount.count ?? 0,
-              users: usersCount.count ?? 0,
-              withdrawals: withdrawalsCount.count ?? 0,
-              topups: topupsCount.count ?? 0,
-              complaints: complaintRes.count ?? 0,
-            }));
-          }
-        } catch (error) {
-          console.error("[v0] Background refresh error:", error);
-          // Fail silently - no error toast to avoid interrupting admin
-        }
-      };
-
-      return startVisiblePolling(refreshBackgroundData, 60000);
-    }
-  }, []);
-
   // Debounced server-side search for topups
   useEffect(() => {
     const debounceTimer = setTimeout(() => {
@@ -1439,60 +1467,76 @@ const AdminDashboard = () => {
   // (declared AFTER processRefunds) drains the queue and runs the actual refund.
   const pendingAutoRefundIds = useRef<Set<string>>(new Set());
 
-  // ======================== Real-time order status listener ========================
-  useEffect(() => {
-    const channel = supabase
-      .channel("order-updates")
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "orders" },
-        (payload) => {
-          // Update only the affected order in state — avoid full refreshData() which hammers the DB
-          const updated = payload.new as Order;
-          const prev = payload.old as Partial<Order>;
-          setOrders(prevOrders => prevOrders.map(o => o.id === updated.id ? { ...o, ...updated } : o));
+  // ======================== Order status polling ========================
+  // Polls only orders updated since the last poll (uses the updated_at index), merges them into
+  // state and queues an auto-refund when an order has newly failed and is not yet refunded.
+  const ordersRef = useRef<Order[]>([]);
+  ordersRef.current = orders;
+  const ordersWatermarkRef = useRef<string | null>(null);
+  const autoRefundQueuedRef = useRef<Set<string>>(new Set());
 
-          // Queue auto-refund when order_status transitions TO "failed" and the
-          // order has not already been refunded.  The actual processRefunds call
-          // happens in the effect below (declared after processRefunds).
-          const newStatus = ((updated as any).order_status || "").toLowerCase();
-          const oldStatus = ((prev as any).order_status || "").toLowerCase();
-          const alreadyRefunded =
-            updated.status === "refunded" ||
-            updated.fulfillment_status === "refunded" ||
-            Number((updated as any).refunded_amount) > 0;
+  usePollingRefresh(["admin-order-updates"], async () => {
+    const watermark = ordersWatermarkRef.current;
+    let query = supabase
+      .from("orders")
+      .select("id, customer_number, network, size_gb, amount, status, fulfillment_status, order_status, api_response, paystack_reference, created_at, agent_store_id, payment_method, subagent_store_id, customer_id, api_user, package_id, refunded_amount, sub_subagent_store_id, fulfillment_provider, provider_attempts, admin_seen, admin_seen_at, updated_at")
+      .order("updated_at", { ascending: false })
+      .limit(100);
+    if (watermark) query = query.gt("updated_at", watermark);
+    else query = query.limit(1);
+    const { data, error } = await query;
+    if (error || !data || data.length === 0) return;
 
-          if (newStatus === "failed" && oldStatus !== "failed" && !alreadyRefunded) {
-            pendingAutoRefundIds.current.add(updated.id);
-            // Trigger the draining effect by updating a state counter
-            setPendingAutoRefundTick(t => t + 1);
-          }
-        }
-      )
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, []);
+    const newest = (data[0] as any).updated_at as string | null;
+    if (newest) ordersWatermarkRef.current = newest;
+    // The first poll only establishes the watermark so existing failures are not re-queued.
+    if (!watermark) return;
 
-  // ======================== Withdrawal email listener + UI refresh ========================
-  useEffect(() => {
-    const channel = supabase
-      .channel("withdrawal-inserts")
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "withdrawal_requests" },
-        async (payload) => {
-          // Refresh withdrawal list if withdrawals tab is loaded
-          if (loadedTabs.has("withdrawals")) {
-            const updatedWithdrawals = await fetchWithdrawalsWithStores(1000);
-            setWithdrawals(updatedWithdrawals ?? []);
-          }
+    const known = new Map(ordersRef.current.map((o) => [o.id, o]));
+    const updatedById = new Map((data as any[]).map((o) => [o.id as string, o]));
+    setOrders((prevOrders) => prevOrders.map((o) => (updatedById.has(o.id) ? { ...o, ...updatedById.get(o.id) } : o)));
 
-          const newWithdrawal = payload.new as WithdrawalRequest;
-          const { data: agent } = await (supabase as any)
+    let queued = false;
+    for (const updated of data as any[]) {
+      const newStatus = (updated.order_status || "").toLowerCase();
+      const oldStatus = ((known.get(updated.id) as any)?.order_status || "").toLowerCase();
+      const alreadyRefunded =
+        updated.status === "refunded" ||
+        updated.fulfillment_status === "refunded" ||
+        Number(updated.refunded_amount) > 0;
+      if (newStatus === "failed" && oldStatus !== "failed" && !alreadyRefunded && !autoRefundQueuedRef.current.has(updated.id)) {
+        autoRefundQueuedRef.current.add(updated.id);
+        pendingAutoRefundIds.current.add(updated.id);
+        queued = true;
+      }
+    }
+    if (queued) setPendingAutoRefundTick((t) => t + 1);
+  }, { intervalMs: 30_000 });
+
+  // ======================== New withdrawal polling (email + UI refresh) ========================
+  const withdrawalsWatermarkRef = useRef<string | null>(null);
+  usePollingRefresh(["admin-withdrawal-inserts"], async () => {
+    const watermark = withdrawalsWatermarkRef.current;
+    let query = supabase.from("withdrawal_requests").select("*").order("created_at", { ascending: false }).limit(20);
+    if (watermark) query = query.gt("created_at", watermark);
+    else query = query.limit(1);
+    const { data, error } = await query;
+    if (error || !data || data.length === 0) return;
+    withdrawalsWatermarkRef.current = (data[0] as any).created_at as string;
+    if (!watermark) return;
+
+    if (loadedTabs.has("withdrawals")) {
+      const updatedWithdrawals = await fetchWithdrawalsWithStores(1000);
+      setWithdrawals(updatedWithdrawals ?? []);
+    }
+
+    for (const row of data as any[]) {
+      const newWithdrawal = row as WithdrawalRequest;
+      const { data: agent } = await (supabase as any)
             .rpc("get_agent_stores_private", { p_ids: [newWithdrawal.agent_store_id] })
             .maybeSingle();
-          if (!agent) return;
-          const currentBalance = Number(agent.wallet_balance);
+  if (!agent) continue;
+  const currentBalance = Number(agent.wallet_balance);
           const requestedAmount = Number(newWithdrawal.amount);
           const remainingBalance = currentBalance - requestedAmount;
           try {
@@ -1508,13 +1552,10 @@ const AdminDashboard = () => {
               },
             });
           } catch (err) {
-            console.error("Failed to send withdrawal email:", err);
-          }
-        }
-      )
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, []);
+  console.error("Failed to send withdrawal email:", err);
+  }
+  }
+  }, { intervalMs: 30_000 });
 
   // ======================== Price management ========================
   const handlePriceChange = (id: string, field: "price" | "agent_price" | "api_price", value: string) => {
@@ -1534,9 +1575,28 @@ const AdminDashboard = () => {
   };
 
   const toggleActive = async (pkgId: string, active: boolean) => {
-    await supabase.from("data_packages").update({ active }).eq("id", pkgId);
-    setPackages((prev) => prev.map((p) => (p.id === pkgId ? { ...p, active } : p)));
-    toast({ title: active ? "Package activated" : "Package deactivated" });
+    const pkg = packages.find((p) => p.id === pkgId);
+    if (!active) {
+      setNoteDialog({ pkgId, label: `${pkg?.size_gb ?? ""}GB`, note: pkg?.inactive_note ?? "", turnOff: true });
+      return;
+    }
+    const { error } = await supabase.from("data_packages").update({ active: true, inactive_note: null }).eq("id", pkgId);
+    if (error) { toast({ title: "Error", description: error.message, variant: "destructive" }); return; }
+    setPackages((prev) => prev.map((p) => (p.id === pkgId ? { ...p, active: true, inactive_note: null } : p)));
+    toast({ title: "Package activated" });
+  };
+
+  const saveInactiveNote = async () => {
+    if (!noteDialog) return;
+    setSavingNote(true);
+    const note = noteDialog.note.trim() || null;
+    const update = noteDialog.turnOff ? { active: false, inactive_note: note } : { inactive_note: note };
+    const { error } = await supabase.from("data_packages").update(update).eq("id", noteDialog.pkgId);
+    setSavingNote(false);
+    if (error) { toast({ title: "Error", description: error.message, variant: "destructive" }); return; }
+    setPackages((prev) => prev.map((p) => (p.id === noteDialog.pkgId ? { ...p, ...update } : p)));
+    toast({ title: noteDialog.turnOff ? "Package deactivated" : "Note saved" });
+    setNoteDialog(null);
   };
 
   const deletePackage = async (pkgId: string) => {
@@ -1643,7 +1703,7 @@ const AdminDashboard = () => {
   };
 
   // ======================== Orders ========================
-  const queryOrdersFromDB = async (network: string, fulfillment: string, paymentStatus: string, delivery: string = orderDeliveryFilter, source: string = orderSourceFilter, contactSearch: string = orderSearchTerm) => {
+  const queryOrdersFromDB = async (network: string, fulfillment: string, paymentStatus: string, delivery: string = orderDeliveryFilter, source: string = orderSourceFilter, contactSearch: string = orderSearchTerm, fulfillmentStatus: string = orderFulfillmentStatusFilter) => {
     setIsFilteringOrders(true);
     try {
       // Build query with DB-side filters — do NOT filter in memory
@@ -1666,7 +1726,9 @@ const AdminDashboard = () => {
       if (network !== "all") {
         if (network === "airtel") {
           query = query.in("network", ["airteltigo", "atbigtime", "atbigshare"]);
-  } else {
+        } else if (network === "telecel_special") {
+          query = query.or("network.ilike.telecel special,network.ilike.telecel_special,network.ilike.telecel-special");
+        } else {
           query = query.eq("network", network);
         }
       }
@@ -1679,6 +1741,18 @@ const AdminDashboard = () => {
       // Apply payment/status filter directly on DB
       if (paymentStatus !== "all") {
         query = query.eq("status", paymentStatus);
+      }
+
+      // Fulfillment filter: matches orders.fulfillment_status only (API orders keep order_status = "processing" when fulfillment fails)
+      const fulfillmentStatusValues = FULFILLMENT_STATUS_VALUES[fulfillmentStatus];
+      if (fulfillmentStatus !== "all" && fulfillmentStatusValues) {
+        query = fulfillmentStatusValues.length === 1
+          ? query.eq("fulfillment_status", fulfillmentStatusValues[0])
+          : query.in("fulfillment_status", fulfillmentStatusValues);
+      }
+      if (fulfillmentStatus === "failed") {
+        const failedSince = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+        query = query.gte("created_at", failedSince);
       }
 
       // Apply normalized delivery status directly on DB. Some historical orders
@@ -1711,7 +1785,10 @@ const AdminDashboard = () => {
       // returns a short page so filters apply to every matching order, not only
       // the first 1,000/5,000 rows.
       const pageSize = 1000;
+      // Broad fulfillment filters (e.g. Completed) can match a huge number of rows, so only the newest are loaded.
+      const maxRows = fulfillmentStatus !== "all" && fulfillmentStatus !== "failed" ? 5000 : Infinity;
       const filtered: Order[] = [];
+      let capped = false;
       for (let page = 0; ; page += 1) {
         const { data, error } = await query.range(page * pageSize, page * pageSize + pageSize - 1);
         if (error) {
@@ -1721,8 +1798,10 @@ const AdminDashboard = () => {
         }
         filtered.push(...((data || []) as Order[]));
         if (!data || data.length < pageSize) break;
+        if (filtered.length >= maxRows) { capped = true; break; }
       }
 
+      setFulfillmentResultsCapped(capped);
       setFilteredOrdersFromDB(filtered);
     } catch (error) {
       console.error("[v0] Error querying orders from DB:", error);
@@ -1731,6 +1810,36 @@ const AdminDashboard = () => {
       setIsFilteringOrders(false);
     }
   };
+
+  const applyFulfillmentStatusFilter = (value: string) => {
+    setOrderFulfillmentStatusFilter(value);
+    setOrderPage(1);
+    setSelectedOrderIds(new Set());
+    const otherFiltersOff = orderNetworkFilter === "all" && orderFulfillmentFilter === "all" && orderPaymentStatusFilter === "all" && orderSourceFilter === "all" && orderDeliveryFilter === "all" && orderSearchTerm.trim().length === 0;
+    if (value === "all" && otherFiltersOff) {
+      setFulfillmentResultsCapped(false);
+      setFilteredOrdersFromDB([]);
+      return;
+    }
+    queryOrdersFromDB(orderNetworkFilter, orderFulfillmentFilter, orderPaymentStatusFilter, orderDeliveryFilter, orderSourceFilter, orderSearchTerm, value);
+  };
+
+  // Count of failed, not-yet-refunded orders (head-only count query, no rows are downloaded).
+  const refreshFailedFulfillmentCount = async () => {
+    const { count, error } = await supabase
+      .from("orders")
+      .select("id", { count: "estimated", head: true })
+      .eq("fulfillment_status", "failed")
+      .gte("created_at", new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString())
+      .or("refunded_amount.is.null,refunded_amount.eq.0");
+    if (!error && typeof count === "number") setFailedFulfillmentCount(count);
+  };
+
+  useEffect(() => {
+    if (activeTab !== "orders") return;
+    const timer = window.setTimeout(() => { refreshFailedFulfillmentCount(); }, 400);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, orders, filteredOrdersFromDB]);
 
   const [confirmRetryOrderId, setConfirmRetryOrderId] = useState<string | null>(null);
 
@@ -1833,6 +1942,36 @@ const AdminDashboard = () => {
     });
   };
 
+  const getSelectedRetryTargets = () =>
+    filteredOrders.filter((o) => selectedOrderIds.has(o.id) && isRetryableFailedOrder(o));
+
+  // Manual only: one order at a time with a gap between sends, because the provider rate-limits. Uses the same retryOrder as the per-row Retry button.
+  const retrySelectedFailed = async () => {
+    if (bulkRetrying || retryingAllOrders) return;
+    const targets = getSelectedRetryTargets();
+    if (targets.length === 0) return;
+    stopBulkRetryRef.current = false;
+    setBulkRetrying(true);
+    setBulkRetryProgress({ done: 0, total: targets.length });
+    let processed = 0;
+    for (let i = 0; i < targets.length; i += 1) {
+      if (stopBulkRetryRef.current) break;
+      await retryOrder(targets[i].id);
+      processed += 1;
+      setBulkRetryProgress({ done: processed, total: targets.length });
+      if (i < targets.length - 1 && !stopBulkRetryRef.current) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+    }
+    setBulkRetrying(false);
+    setSelectedOrderIds(new Set());
+    refreshFailedFulfillmentCount();
+    toast({
+      title: stopBulkRetryRef.current ? "Retry stopped" : "Retry selected finished",
+      description: `${processed} of ${targets.length} order(s) were sent for retry. Check each row for the result.`,
+    });
+  };
+
   const updateOrderProvider = async (order: Order, provider: string) => {
     const attempts = Array.isArray((order as any).provider_attempts) ? (order as any).provider_attempts : [];
     const nextAttempts = provider && provider !== (order as any).fulfillment_provider
@@ -1905,11 +2044,29 @@ const AdminDashboard = () => {
     let successCount = 0;
     let errorCount = 0;
     const refundErrors: string[] = [];
+    const refundMessages: string[] = [];
 
     // Refunds are executed atomically by the database. The dashboard must never
     // credit a wallet directly because the order update can invoke refund logic too.
     for (const orderId of refundableIds) {
-      const { data, error } = await supabase.rpc("admin_refund_order_wallet", { p_order_id: orderId });
+      const target: any = orders.find((candidate) => candidate.id === orderId);
+      const paidWithPaystack = !!target && String(target.payment_method ?? "").toLowerCase().includes("paystack") && !!target.paystack_reference && !target.api_user;
+      let data: any = null;
+      let error: { message?: string } | null = null;
+      if (paidWithPaystack) {
+        const result = await supabase.functions.invoke("admin-refund-order", { body: { order_id: orderId } });
+        data = result.data;
+        error = result.error;
+        if (result.error && (result.error as any).context?.json) {
+          const detail = await (result.error as any).context.json().catch(() => null);
+          if (detail?.error) error = { message: detail.error };
+        }
+        if (!error && data?.success) data = { ...data, status: data.already_allocated ? "already_refunded" : "refunded" };
+      } else {
+        const result = await supabase.rpc("admin_refund_order_wallet", { p_order_id: orderId });
+        data = result.data;
+        error = result.error;
+      }
       if (error) {
         console.error("[v0] Database refund failed:", orderId, error);
         const failureMessage = error.message || "The database refund could not be completed.";
@@ -1920,6 +2077,7 @@ const AdminDashboard = () => {
       }
       if (data?.success || data?.status === "refunded" || data?.status === "already_refunded") {
         successCount++;
+        if (data?.message) refundMessages.push(String(data.message));
         setOrders((prev) => prev.map((o) => o.id === orderId
           ? { ...o, status: "refunded", fulfillment_status: "refunded", order_status: "refunded", refunded_amount: Number(data.amount ?? 0), refunded_at: new Date().toISOString(), refund_allocation_status: data.status ?? "allocated", refund_allocation_amount: Number(data.amount ?? 0), refund_allocation_owner_type: data.owner_type, refund_allocation_owner_id: data.owner_id }
           : o));
@@ -1933,7 +2091,7 @@ const AdminDashboard = () => {
     setRefundAction("");
     toast({
       title: "Refund actions complete",
-      description: `${successCount} completed, ${errorCount} failed${skippedCount ? `, ${skippedCount} already refunded (skipped)` : ""}.${refundErrors.length ? ` ${refundErrors[0]}` : ""} The base price at purchase is credited to the user, agent, parent agent (subagent orders), parent subagent (subsubagent orders), or API wallet.`,
+      description: `${successCount} completed, ${errorCount} failed${skippedCount ? `, ${skippedCount} already refunded (skipped)` : ""}.${refundErrors.length ? ` ${refundErrors[0]}` : ""}${refundMessages.length ? ` ${refundMessages.slice(0, 3).join(" ")}${refundMessages.length > 3 ? ` (+${refundMessages.length - 3} more)` : ""}` : ""} Storefront Paystack orders are refunded directly to the customer through Paystack and the seller's profit is deducted from their wallet. Other orders credit the base price to the user, agent, or API wallet.`,
       variant: errorCount > 0 ? "destructive" : "default",
     });
     return;
@@ -2057,7 +2215,7 @@ const AdminDashboard = () => {
 
         if ((order as any).sub_subagent_store_id) {
           refundAmount = await resolveAgentBasePrice(order, order.agent_store_id ?? null);
-          const { data: subSubagent } = await supabase.from("sub_subagent_stores").select("id, subagent_store_id, wallet_balance").eq("id", (order as any).sub_subagent_store_id).maybeSingle();
+          const { data: subSubagent } = await supabase.from("sub_subagent_stores").select("id, subagent_store_id").eq("id", (order as any).sub_subagent_store_id).maybeSingle();
           if (subSubagent && await creditWallet("sub_subagent_stores", subSubagent.id, refundAmount)) {
             targetWalletUpdated = true;
             if (subSubagent.subagent_store_id) {
@@ -2309,14 +2467,10 @@ const AdminDashboard = () => {
         }
       } else if (order.subagent_store_id) {
         // Subagent refund reversal: deduct from subagent wallet
-        const { data: subagent } = await supabase
-          .from("subagent_stores")
-          .select("id, wallet_balance")
-          .eq("id", order.subagent_store_id)
-          .maybeSingle();
+        const subagentBalance = await fetchWalletBalance("subagent", order.subagent_store_id);
 
-        if (subagent) {
-          targetWalletUpdated = await reverseDebit("subagent", subagent.id, Number(subagent.wallet_balance) || 0);
+        if (subagentBalance !== null) {
+          targetWalletUpdated = await reverseDebit("subagent", order.subagent_store_id, Number(subagentBalance) || 0);
         }
       } else if (order.customer_id) {
         // Check if this customer_id belongs to an agent (e.g. bought via Packages page
@@ -2402,8 +2556,30 @@ const AdminDashboard = () => {
   };
 
   // ======================== API User Wallet topup ========================
+  // An API user can also own a customer wallet and/or an agent store, each with its own
+  // top-up reference. When the entered reference isn't an api_users reference, resolve the
+  // owning user via customers / agent_stores and load their api_users row by identity_id.
+  const findApiUserViaAccountRef = async (raw: string, agentOnly?: boolean) => {
+    const refs = Array.from(new Set([raw, raw.toLowerCase(), raw.toUpperCase()]));
+    const [customerRes, storeRes] = await Promise.all([
+      supabase.from("customers").select("user_id").in("topup_reference", refs).limit(1).maybeSingle(),
+      (supabase as any).from("agent_stores").select("user_id").in("topup_reference", refs).limit(1).maybeSingle(),
+    ]);
+    const ownerId: string | null = customerRes.data?.user_id ?? storeRes.data?.user_id ?? null;
+    if (!ownerId) return null;
+    let query = supabase
+      .from("api_users")
+      .select("id, store_name, user_email, email, wallet, topup_reference")
+      .eq("identity_id", ownerId);
+    if (agentOnly) query = query.eq("is_agent", true);
+    const { data, error } = await query.limit(1).maybeSingle();
+    if (error) throw error;
+    return data;
+  };
+
   const searchApiTopupRef = async () => {
     const raw = apiTopupSearch.trim();
+    setApiTopupFoundVia(null);
     if (!raw) { setApiTopupUser(null); return; }
     try {
       // Build variants: exact, with "us" suffix, and without "us" suffix
@@ -2420,12 +2596,18 @@ const AdminDashboard = () => {
         .limit(1)
         .maybeSingle();
       if (error) throw error;
-      if (!data) {
+      if (data) {
+        setApiTopupUser(data);
+        return;
+      }
+      const viaAccount = await findApiUserViaAccountRef(raw);
+      if (!viaAccount) {
         toast({ title: "Not found", description: "No API user found with that top-up reference.", variant: "destructive" });
         setApiTopupUser(null);
         return;
       }
-      setApiTopupUser(data);
+      setApiTopupUser(viaAccount);
+      setApiTopupFoundVia(viaAccount.topup_reference);
     } catch (err: any) {
       toast({ title: "Search failed", description: err.message, variant: "destructive" });
       setApiTopupUser(null);
@@ -2453,9 +2635,10 @@ const AdminDashboard = () => {
 
   const searchAgentApiRef = async () => {
     const raw = agentApiSearch.trim();
+    setAgentApiFoundVia(null);
     if (!raw) { setAgentApiUser(null); return; }
     try {
-      const { data: apiUser, error } = await supabase
+      let { data: apiUser, error } = await supabase
         .from("api_users")
         .select("id, wallet, topup_reference")
         .eq("is_agent", true)
@@ -2463,13 +2646,22 @@ const AdminDashboard = () => {
         .limit(1)
         .maybeSingle();
       if (error) throw error;
+      let foundVia = false;
+      if (!apiUser) {
+        const viaAccount = await findApiUserViaAccountRef(raw, true);
+        if (viaAccount) {
+          apiUser = { id: viaAccount.id, wallet: viaAccount.wallet, topup_reference: viaAccount.topup_reference };
+          foundVia = true;
+        }
+      }
       if (!apiUser) {
         toast({ title: "Not found", description: "No agent API wallet found with that top-up reference.", variant: "destructive" });
         setAgentApiUser(null);
         return;
       }
+      if (foundVia) setAgentApiFoundVia(apiUser.topup_reference);
       const { data: store } = await (supabase as any)
-        .rpc("get_agent_stores_private", { p_topup_reference: raw })
+        .rpc("get_agent_stores_private", { p_topup_reference: apiUser.topup_reference })
         .limit(1)
         .maybeSingle();
       setAgentApiUser({ ...apiUser, store_name: store?.store_name, momo_name: store?.momo_name, store_slug: store?.slug });
@@ -2736,7 +2928,7 @@ const AdminDashboard = () => {
   const filteredUsers = userSearchTerm.length > 0 ? profileSearch.results : users;
   
   // Use database filtered results if filters are active, otherwise use search results
-  let baseOrders = (orderNetworkFilter !== "all" || orderFulfillmentFilter !== "all" || orderPaymentStatusFilter !== "all" || orderSourceFilter !== "all" || orderDeliveryFilter !== "all" || orderSearchTerm.trim().length > 0)
+  let baseOrders = (orderNetworkFilter !== "all" || orderFulfillmentFilter !== "all" || orderPaymentStatusFilter !== "all" || orderSourceFilter !== "all" || orderDeliveryFilter !== "all" || orderFulfillmentStatusFilter !== "all" || orderSearchTerm.trim().length > 0)
     ? filteredOrdersFromDB
     : orders;
 
@@ -2889,6 +3081,7 @@ const AdminDashboard = () => {
         <Tabs value={activeTab} onValueChange={handleTabChange} defaultValue="prices">
           <TabsList className="mb-6 flex-wrap gap-1 h-auto p-1 md:p-2 bg-background border border-border rounded-lg overflow-x-auto w-full flex">
             <TabsTrigger value="prices" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap">Prices</TabsTrigger>
+<TabsTrigger value="store-prices" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap">Store Prices</TabsTrigger>
             <TabsTrigger value="profit" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><DollarSign className="h-3 w-3 md:h-4 md:w-4" /> Profit</TabsTrigger>
   <TabsTrigger value="social-boost" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap">Social Boost</TabsTrigger>
   <TabsTrigger value="promo-codes" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap">Promo Codes</TabsTrigger>
@@ -2901,8 +3094,10 @@ const AdminDashboard = () => {
               <TabsTrigger value="withdrawal-controls" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap">Withdrawal Controls</TabsTrigger>
               <TabsTrigger value="gamehub-tournaments" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Trophy className="h-3 w-3 md:h-4 md:w-4" /> Game Hub Tournaments</TabsTrigger>
 <TabsTrigger value="social-boost-orders" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap">Boost Orders</TabsTrigger>
+<TabsTrigger value="korba-purchases" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><ShoppingCart className="h-3 w-3 md:h-4 md:w-4" /> Korba Purchases</TabsTrigger>
             <TabsTrigger value="order_approvals" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><ClipboardList className="h-3 w-3 md:h-4 md:w-4" /> Approvals</TabsTrigger>
             <TabsTrigger value="blocked_numbers" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><ShieldAlert className="h-3 w-3 md:h-4 md:w-4" /> Blocked Numbers</TabsTrigger>
+            <TabsTrigger value="korba_block" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><ShieldAlert className="h-3 w-3 md:h-4 md:w-4" /> Korba Block</TabsTrigger>
             <TabsTrigger value="waiting_numbers" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Eye className="h-3 w-3 md:h-4 md:w-4" /> Waiting numbers</TabsTrigger>
 <TabsTrigger value="subscriptions" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap">Paid subscriptions</TabsTrigger>
 <TabsTrigger value="orders" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1">
@@ -2914,7 +3109,7 @@ const AdminDashboard = () => {
             <TabsTrigger value="sub_subagents" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Users className="h-3 w-3 md:h-4 md:w-4" /> Sub-Subagents ({subSubagents.filter((s) => !s.approved).length})</TabsTrigger>
             <TabsTrigger value="topup" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Wallet className="h-3 w-3 md:h-4 md:w-4" /> Topup</TabsTrigger>
             <TabsTrigger value="withdrawals" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1">
-              <DollarSign className="h-3 w-3 md:h-4 md:w-4" /> Withdrawals ({totalCounts.withdrawals})
+              <DollarSign className="h-3 w-3 md:h-4 md:w-4" /> Withdrawals (~{totalCounts.withdrawals})
             </TabsTrigger>
             <TabsTrigger value="users" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Users className="h-3 w-3 md:h-4 md:w-4" /> Users</TabsTrigger>
             <TabsTrigger value="customers" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Users className="h-3 w-3 md:h-4 md:w-4" /> Customers</TabsTrigger>
@@ -2947,6 +3142,7 @@ const AdminDashboard = () => {
           <TabsContent value="price_reduction_requests" className="space-y-6"><PriceReductionRequestsAdmin /></TabsContent>
 <TabsContent value="order_approvals" className="space-y-6"><AdminOrderNumberApprovals /><AdminBlockedContacts /><AdminBlockedSenderIds /></TabsContent>
           <TabsContent value="blocked_numbers" className="space-y-6"><AdminBlockedNumbers /></TabsContent>
+          <TabsContent value="korba_block" className="space-y-6"><AdminKorbaBlock /></TabsContent>
           <TabsContent value="waiting_numbers" className="space-y-6"><AdminWaitingOrders orders={orders as any[]} onRefresh={() => { setLoadedTabs((current) => { const next = new Set(current); next.delete("orders"); return next; }); setActiveTab("orders"); }} /></TabsContent>
           <TabsContent value="domain_purchases" className="space-y-6"><AdminDomainPurchasesPanel /></TabsContent>
   <TabsContent value="domain_renewals" className="space-y-6"><AdminDomainRenewalsPanel /></TabsContent>
@@ -2962,10 +3158,18 @@ const AdminDashboard = () => {
             <TabsContent value="gamehub-tournaments" className="space-y-6"><AdminGameTournaments /><AdminSnakeContests /></TabsContent>
             <TabsContent value="withdrawal-controls" className="space-y-6"><AdminWithdrawalControls /></TabsContent>
 <TabsContent value="social-boost-orders" className="space-y-6"><AdminSocialBoostOrders /></TabsContent>
+<TabsContent value="korba-purchases" className="space-y-6"><AdminKorbaPurchases /></TabsContent>
+
+  {/* STORE PRICES TAB */}
+  {canSee("prices") && (
+    <TabsContent value="store-prices" className="space-y-6">
+      <AdminStorePricesManager />
+    </TabsContent>
+  )}
 
   {/* PRICES TAB */}
   {canSee("prices") && (
-            <TabsContent value="prices" className="space-y-6">
+<TabsContent value="prices" className="space-y-6">
               <div className="rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm text-muted-foreground">
                 <p className="font-semibold text-foreground">How package pricing works</p>
                 <p className="mt-1">User Price is used on the main site. Agent Price is used through an agent storefront. API Price is used for API purchases. Payment collects the money; the provider selected for the order fulfills the data after payment.</p>
@@ -2974,9 +3178,12 @@ const AdminDashboard = () => {
                 <div className="flex gap-2">
                   {[
                     { key: "mtn", label: "MTN" },
+                    { key: "mtn_special", label: "MTN Special" },
                     { key: "mtn_express", label: "MTN Express" },
                     { key: "airteltigo", label: "AirtelTigo" },
                     { key: "telecel", label: "Telecel" },
+                    { key: "telecel_special", label: "Telecel Special" },
+                    { key: "mashup", label: "MTN MashUp" },
                                     ].map(({ key, label }) => (
                     <Button
                       key={key}
@@ -2998,15 +3205,25 @@ const AdminDashboard = () => {
               </div>
               <Card className="border-border">
                 <Table>
-                  <TableHeader><TableRow><TableHead>Size</TableHead><TableHead>User Price (GHC)</TableHead><TableHead>Agent Price (GHC)</TableHead><TableHead>API Price (GHC)</TableHead><TableHead>Active</TableHead><TableHead>Actions</TableHead></TableRow></TableHeader>
+                  <TableHeader><TableRow><TableHead>Size</TableHead><TableHead>User Price (GHC)</TableHead><TableHead>Agent Price (GHC)</TableHead><TableHead>API Price (GHC)</TableHead><TableHead>Active</TableHead><TableHead>Offline note</TableHead><TableHead>Actions</TableHead></TableRow></TableHeader>
                   <TableBody>
                     {filteredPackages.map((pkg) => (
                       <TableRow key={pkg.id}>
-                        <TableCell className="font-display font-bold">{pkg.size_gb}GB</TableCell>
+                        <TableCell className="font-display font-bold">{isSpecialNetwork(pkg.network) ? getPackageDisplayName(pkg) : `${pkg.size_gb}GB`}</TableCell>
                         <TableCell><Input type="number" step="0.01" defaultValue={pkg.price} onChange={(e) => handlePriceChange(pkg.id, "price", e.target.value)} className="w-24 h-8" /></TableCell>
                         <TableCell><Input type="number" step="0.01" defaultValue={pkg.agent_price} onChange={(e) => handlePriceChange(pkg.id, "agent_price", e.target.value)} className="w-24 h-8" /></TableCell>
                         <TableCell><Input type="number" step="0.01" defaultValue={pkg.api_price} onChange={(e) => handlePriceChange(pkg.id, "api_price", e.target.value)} className="w-24 h-8" /></TableCell>
                         <TableCell><Switch checked={pkg.active} onCheckedChange={(checked) => toggleActive(pkg.id, checked)} /></TableCell>
+                        <TableCell>
+                          {pkg.active ? (
+                            <span className="text-xs text-muted-foreground">-</span>
+                          ) : (
+                            <Button variant="outline" size="sm" className="h-8 max-w-[180px] gap-1" onClick={() => setNoteDialog({ pkgId: pkg.id, label: isSpecialNetwork(pkg.network) ? getPackageDisplayName(pkg) : `${pkg.size_gb}GB`, note: pkg.inactive_note ?? "", turnOff: false })}>
+                              <Info className="h-3.5 w-3.5 shrink-0" />
+                              <span className="truncate text-xs">{pkg.inactive_note ? pkg.inactive_note : "Add note"}</span>
+                            </Button>
+                          )}
+                        </TableCell>
                         <TableCell><Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => deletePackage(pkg.id)}><Trash2 className="h-4 w-4" /></Button></TableCell>
                       </TableRow>
                     ))}
@@ -3167,10 +3384,36 @@ const AdminDashboard = () => {
               </div>
 
               {/* Order Filters */}
-              <div className="flex gap-2 flex-wrap">
+              <div className="flex gap-2 flex-wrap items-center">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={orderFulfillmentStatusFilter === "failed" ? "destructive" : "outline"}
+                  className={orderFulfillmentStatusFilter === "failed" ? "" : "border-destructive/50 text-destructive hover:bg-destructive/10"}
+                  aria-pressed={orderFulfillmentStatusFilter === "failed"}
+                  onClick={() => applyFulfillmentStatusFilter(orderFulfillmentStatusFilter === "failed" ? "all" : "failed")}
+                >
+                  <AlertCircle className="h-4 w-4 mr-1" />
+                  Failed fulfillment (last 48 hours)
+                  <span className={`ml-2 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold ${orderFulfillmentStatusFilter === "failed" ? "bg-background text-destructive" : failedFulfillmentCount > 0 ? "bg-destructive text-destructive-foreground" : "bg-muted text-muted-foreground"}`}>
+                    {failedFulfillmentCount}
+                  </span>
+                </Button>
+
+                <Select value={orderFulfillmentStatusFilter} onValueChange={applyFulfillmentStatusFilter}>
+                  <SelectTrigger className="w-52" aria-label="Fulfillment status"><SelectValue placeholder="Fulfillment" /></SelectTrigger>
+                  <SelectContent>
+                    {FULFILLMENT_STATUS_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.value === "all" ? "Fulfillment: All" : option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
                 <Select value={orderNetworkFilter} onValueChange={(value) => {
                   setOrderNetworkFilter(value);
-                  if (value === "all" && orderFulfillmentFilter === "all" && orderPaymentStatusFilter === "all" && orderDeliveryFilter === "all") {
+                  if (value === "all" && orderFulfillmentFilter === "all" && orderPaymentStatusFilter === "all" && orderDeliveryFilter === "all" && orderFulfillmentStatusFilter === "all") {
                     setFilteredOrdersFromDB([]);
                   } else {
                     queryOrdersFromDB(value, orderFulfillmentFilter, orderPaymentStatusFilter, orderDeliveryFilter);
@@ -3183,13 +3426,15 @@ const AdminDashboard = () => {
                     <SelectItem value="mtn_express">MTN Express</SelectItem>
                     <SelectItem value="airtel">AirtelTigo</SelectItem>
                     <SelectItem value="telecel">Telecel</SelectItem>
-                    
+                    <SelectItem value="mtn_special">MTN Special</SelectItem>
+                    <SelectItem value="telecel_special">Telecel Special</SelectItem>
+                    <SelectItem value="mashup">MTN MashUp</SelectItem>
                   </SelectContent>
                 </Select>
 
                 <Select value={orderFulfillmentFilter} onValueChange={(value) => {
                   setOrderFulfillmentFilter(value);
-                  if (orderNetworkFilter === "all" && value === "all" && orderPaymentStatusFilter === "all" && orderDeliveryFilter === "all") {
+                  if (orderNetworkFilter === "all" && value === "all" && orderPaymentStatusFilter === "all" && orderDeliveryFilter === "all" && orderFulfillmentStatusFilter === "all") {
                     setFilteredOrdersFromDB([]);
                   } else {
                     queryOrdersFromDB(orderNetworkFilter, value, orderPaymentStatusFilter, orderDeliveryFilter);
@@ -3207,7 +3452,7 @@ const AdminDashboard = () => {
 
                 <Select value={orderPaymentStatusFilter} onValueChange={(value) => {
                   setOrderPaymentStatusFilter(value);
-                  if (orderNetworkFilter === "all" && orderFulfillmentFilter === "all" && value === "all" && orderDeliveryFilter === "all") {
+                  if (orderNetworkFilter === "all" && orderFulfillmentFilter === "all" && value === "all" && orderDeliveryFilter === "all" && orderFulfillmentStatusFilter === "all") {
                     setFilteredOrdersFromDB([]);
                   } else {
                     queryOrdersFromDB(orderNetworkFilter, orderFulfillmentFilter, value, orderDeliveryFilter);
@@ -3225,7 +3470,7 @@ const AdminDashboard = () => {
 
                 <Select value={orderSourceFilter} onValueChange={(value) => {
                   setOrderSourceFilter(value);
-                  if (orderNetworkFilter === "all" && orderFulfillmentFilter === "all" && orderPaymentStatusFilter === "all" && value === "all" && orderDeliveryFilter === "all") {
+                  if (orderNetworkFilter === "all" && orderFulfillmentFilter === "all" && orderPaymentStatusFilter === "all" && value === "all" && orderDeliveryFilter === "all" && orderFulfillmentStatusFilter === "all") {
                     setFilteredOrdersFromDB([]);
                   } else {
                     queryOrdersFromDB(orderNetworkFilter, orderFulfillmentFilter, orderPaymentStatusFilter, orderDeliveryFilter, value);
@@ -3244,7 +3489,7 @@ const AdminDashboard = () => {
 
                 <Select value={orderDeliveryFilter} onValueChange={(value) => {
                   setOrderDeliveryFilter(value);
-                  if (orderNetworkFilter === "all" && orderFulfillmentFilter === "all" && orderPaymentStatusFilter === "all" && orderSourceFilter === "all" && value === "all") {
+                  if (orderNetworkFilter === "all" && orderFulfillmentFilter === "all" && orderPaymentStatusFilter === "all" && orderSourceFilter === "all" && value === "all" && orderFulfillmentStatusFilter === "all") {
                     setFilteredOrdersFromDB([]);
                   } else {
                     queryOrdersFromDB(orderNetworkFilter, orderFulfillmentFilter, orderPaymentStatusFilter, value, orderSourceFilter);
@@ -3282,12 +3527,44 @@ const AdminDashboard = () => {
                 return (
                   <>
                     <p className="text-sm text-muted-foreground">
-                      Showing {filteredOrders.length === 0 ? 0 : (orderPage - 1) * PAGE_SIZE + 1} - {Math.min(orderPage * PAGE_SIZE, filteredOrders.length)} of {totalCounts.orders} orders
+                      Showing {filteredOrders.length === 0 ? 0 : (orderPage - 1) * PAGE_SIZE + 1} - {Math.min(orderPage * PAGE_SIZE, filteredOrders.length)} of {orderFulfillmentStatusFilter !== "all" ? filteredOrders.length : `~${totalCounts.orders}`} orders
+                      {fulfillmentResultsCapped && " (showing the newest 5,000 matching orders — narrow with date, search or network filters)"}
                     </p>
                     <Card className="border-border">
                       {selectedOrderIds.size > 0 && (
-                        <div className="p-3 bg-cyan-500/10 border-b border-cyan-500/30 flex items-center justify-between">
+                        <div className="p-3 bg-cyan-500/10 border-b border-cyan-500/30 flex flex-wrap items-center justify-between gap-2">
                           <p className="text-sm font-medium text-cyan-400">{selectedOrderIds.size} order{selectedOrderIds.size !== 1 ? "s" : ""} selected</p>
+                          {orderFulfillmentStatusFilter === "failed" && (
+                            <div className="flex items-center gap-2">
+                              {bulkRetrying ? (
+                                <>
+                                  <span className="text-sm text-muted-foreground">Retrying {bulkRetryProgress.done}/{bulkRetryProgress.total}…</span>
+                                  <Button size="sm" variant="outline" onClick={() => { stopBulkRetryRef.current = true; }}>Stop</Button>
+                                </>
+                              ) : (
+                                <Button size="sm" variant="outline" disabled={retryingAllOrders || getSelectedRetryTargets().length === 0} onClick={() => setConfirmBulkRetry(true)}>
+                                  <RefreshCw className="h-4 w-4 mr-1" /> Retry selected ({getSelectedRetryTargets().length})
+                                </Button>
+                              )}
+                            </div>
+                          )}
+                          <AlertDialog open={confirmBulkRetry} onOpenChange={setConfirmBulkRetry}>
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>Retry {getSelectedRetryTargets().length} selected order(s)?</AlertDialogTitle>
+                                <AlertDialogDescription>
+                                  Orders are sent one at a time with a short gap between them because the provider rate-limits.
+                                  {getSelectedRetryTargets().some((o) => getProviderMarker(o.api_response) === "NOT_CONFIRMED_BY_PROVIDER") &&
+                                    " Some selected orders are marked \"Not confirmed — check provider first\". Make sure they are not already on the provider's dashboard, otherwise the customer may receive the data twice."}
+                                  {" "}Orders that are being checked with the provider or already received are skipped.
+                                </AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                <AlertDialogAction onClick={() => { setConfirmBulkRetry(false); retrySelectedFailed(); }}>Retry selected</AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
                           <select
                             value={refundAction}
                             onChange={(e) => {
@@ -3305,9 +3582,9 @@ const AdminDashboard = () => {
                         </div>
                       )}
                       <Table>
-                        <TableHeader><TableRow><TableHead style={{ width: "40px" }}><input type="checkbox" checked={selectedOrderIds.size === paginated.length && paginated.length > 0} onChange={(e) => { if (e.target.checked) { setSelectedOrderIds(new Set(paginated.map(o => o.id))); } else { setSelectedOrderIds(new Set()); } }} className="rounded border-border" /></TableHead><TableHead>Date & Time</TableHead><TableHead>Phone</TableHead><TableHead>Network</TableHead><TableHead>Provider</TableHead><TableHead>Size</TableHead><TableHead>Amount</TableHead><TableHead>Refund</TableHead><TableHead>Source</TableHead><TableHead>Method</TableHead><TableHead>Payment</TableHead><TableHead>Fulfillment</TableHead><TableHead>Order Status</TableHead><TableHead>Actions</TableHead></TableRow></TableHeader>
+                        <TableHeader><TableRow><TableHead style={{ width: "40px" }}><input type="checkbox" checked={selectedOrderIds.size === paginated.length && paginated.length > 0} onChange={(e) => { if (e.target.checked) { setSelectedOrderIds(new Set(paginated.map(o => o.id))); } else { setSelectedOrderIds(new Set()); } }} className="rounded border-border" /></TableHead><TableHead>Date & Time</TableHead><TableHead>Phone</TableHead><TableHead>Network</TableHead><TableHead>Provider</TableHead><TableHead>Size</TableHead><TableHead>Amount</TableHead><TableHead>Refund</TableHead><TableHead>Source</TableHead><TableHead>Method</TableHead><TableHead>Payment</TableHead><TableHead>Fulfillment</TableHead><TableHead>Order Status</TableHead>{orderFulfillmentStatusFilter === "failed" && <><TableHead>Last Sent</TableHead><TableHead>Failure Reason</TableHead></>}<TableHead>Actions</TableHead></TableRow></TableHeader>
                         <TableBody>
-                          {paginated.length === 0 ? <TableRow><TableCell colSpan={13} className="text-center text-muted-foreground py-8">No orders match your search.</TableCell></TableRow> :
+                          {paginated.length === 0 ? <TableRow><TableCell colSpan={orderFulfillmentStatusFilter === "failed" ? 16 : 14} className="text-center text-muted-foreground py-8">No orders match your search.</TableCell></TableRow> :
                             paginated.map((order) => {
                               // Determine source
                               const agentStore = order.agent_store_id ? agents.find(a => a.id === order.agent_store_id) : null;
@@ -3345,7 +3622,7 @@ const AdminDashboard = () => {
                                 <TableCell style={{ width: "40px" }} className="text-center"><input type="checkbox" checked={selectedOrderIds.has(order.id)} onChange={(e) => { if (e.target.checked) { setSelectedOrderIds(new Set([...selectedOrderIds, order.id])); } else { const newSet = new Set(selectedOrderIds); newSet.delete(order.id); setSelectedOrderIds(newSet); } }} className="rounded border-border" /></TableCell>
                                 <TableCell className="text-sm text-muted-foreground whitespace-nowrap">{order.created_at ? new Date(order.created_at).toLocaleString() : "—"}</TableCell>
                                 <TableCell className="font-medium">{order.customer_number}</TableCell>
-                                <TableCell className="uppercase text-sm">{order.network}</TableCell>
+                                <TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</TableCell>
                                 <TableCell>
                                   <Badge variant="outline" className="text-xs">
                                     {((order as any).purchase_provider || (order as any).fulfillment_provider || (Array.isArray((order as any).provider_attempts) ? (order as any).provider_attempts.at(-1)?.provider : null) || "Provider pending")}
@@ -3354,7 +3631,7 @@ const AdminDashboard = () => {
                                     <p className="mt-1 text-[10px] text-muted-foreground">{(order as any).provider_attempts.length} attempt{(order as any).provider_attempts.length === 1 ? "" : "s"}</p>
                                   )}
                                 </TableCell>
-                                <TableCell className="font-display font-bold">{order.size_gb}GB</TableCell>
+                                <TableCell className="font-display font-bold">{isSpecialNetwork(order.network) ? ((order as any).size_gb_text || `${order.size_gb}GB`) : `${order.size_gb}GB`}</TableCell>
                                 <TableCell>GHC {Number(order.amount || 0).toFixed(2)}</TableCell>
                                 <TableCell>
                                   {order.refunded_amount ? (
@@ -3376,11 +3653,11 @@ const AdminDashboard = () => {
                                             type: "Sub-Subagent Store",
                                             storeName: subSubagentStore.store_name || "Unknown",
                                             contact: subSubagentStore.support_number || subSubagentStore.whatsapp_number || "N/A",
-                                            storeUrl: subSubagentStore.user_id ? `#impersonate:sub_subagent:${subSubagentStore.user_id}` : subSubagentStore.store_url || undefined,
+                                            storeUrl: subSubagentStore.user_id ? `#impersonate:sub_subagent:${subSubagentStore.id}` : subSubagentStore.store_url || undefined,
                                             parentSubagentName: parentSubagent?.store_name || undefined,
-                                            parentSubagentUrl: parentSubagent?.user_id ? `#impersonate:subagent:${parentSubagent.user_id}` : parentSubagent?.store_url || undefined,
+                                            parentSubagentUrl: parentSubagent?.user_id ? `#impersonate:subagent:${parentSubagent.id}` : parentSubagent?.store_url || undefined,
                                             parentAgentName: parentAgent?.store_name || undefined,
-                                            parentAgentUrl: parentAgent?.user_id ? `#impersonate:agent:${parentAgent.user_id}` : parentAgent?.store_url || undefined,
+                                            parentAgentUrl: parentAgent?.user_id ? `#impersonate:agent:${parentAgent.id}` : parentAgent?.store_url || undefined,
                                           });
                                           setSourceDialogOpen(true);
                                         } else if (subagentStore) {
@@ -3391,9 +3668,9 @@ const AdminDashboard = () => {
                                             type: "Subagent Store",
                                             storeName: subagentStore.store_name || "Unknown",
                                             contact: subagentStore.support_number || subagentStore.whatsapp_number || "N/A",
-                                            storeUrl: subagentStore.user_id ? `#impersonate:subagent:${subagentStore.user_id}` : subagentStore.store_url || undefined,
+                                            storeUrl: subagentStore.user_id ? `#impersonate:subagent:${subagentStore.id}` : subagentStore.store_url || undefined,
                                             parentAgentName: parentAgent?.store_name || undefined,
-                                            parentAgentUrl: parentAgent?.user_id ? `#impersonate:agent:${parentAgent.user_id}` : parentAgent?.store_url || undefined,
+                                            parentAgentUrl: parentAgent?.user_id ? `#impersonate:agent:${parentAgent.id}` : parentAgent?.store_url || undefined,
                                           });
                                           setSourceDialogOpen(true);
                                         } else if (agentStore) {
@@ -3401,7 +3678,7 @@ const AdminDashboard = () => {
                                             type: "Agent Store",
                                             storeName: agentStore.store_name || "Unknown",
                                             contact: agentStore.whatsapp_number || agentStore.support_number || "N/A",
-                                            storeUrl: agentStore.user_id ? `#impersonate:agent:${agentStore.user_id}` : agentStore.store_url || undefined,
+                                            storeUrl: agentStore.user_id ? `#impersonate:agent:${agentStore.id}` : agentStore.store_url || undefined,
                                           });
                                           setSourceDialogOpen(true);
                                         } else if (isAPIOrder) {
@@ -3436,7 +3713,7 @@ const AdminDashboard = () => {
                                     )}
                                   </div>
                                 </TableCell>
-                                <TableCell><Badge variant="outline" className="text-xs">{order.payment_method === "wallet" ? "Wallet" : "Paystack"}</Badge></TableCell>
+                                <TableCell><Badge variant="outline" className="text-xs">{orderFulfillmentStatusFilter === "failed" ? (order.payment_method || "paystack") : order.payment_method === "wallet" ? "Wallet" : "Paystack"}</Badge></TableCell>
                                 <TableCell>
                                   {/* Payment status: for failed orders that have been refunded,
                                       show "paid" because the customer did pay — then show refund badge */}
@@ -3506,6 +3783,12 @@ const AdminDashboard = () => {
                                     return <Badge className={cls}>{osLabel}</Badge>;
                                   })()}
                                 </TableCell>
+                                {orderFulfillmentStatusFilter === "failed" && (
+                                  <>
+                                    <TableCell className="text-sm text-muted-foreground whitespace-nowrap">{order.last_provider_sent_at ? new Date(order.last_provider_sent_at).toLocaleString() : "—"}</TableCell>
+                                    <TableCell><FailedOrderReasonCell apiResponse={order.api_response} /></TableCell>
+                                  </>
+                                )}
                                 <TableCell>
                                   <div className="flex gap-1 flex-wrap">
                                     {order.fulfillment_status === "failed" &&
@@ -3632,7 +3915,7 @@ const AdminDashboard = () => {
                 ) : (
                   <>
                   <p className="text-sm text-muted-foreground">
-                    Showing {(agentPage - 1) * PAGE_SIZE + 1} - {Math.min(agentPage * PAGE_SIZE, filteredAgents.length)} of {totalCounts.agents} agents
+                    Showing {(agentPage - 1) * PAGE_SIZE + 1} - {Math.min(agentPage * PAGE_SIZE, filteredAgents.length)} of ~{totalCounts.agents} agents
                   </p>
                     {paginated.map((agent) => (
                       <Card key={agent.id} className="border-border">
@@ -3662,10 +3945,7 @@ const AdminDashboard = () => {
                               <Button 
                                 variant="outline" 
                                 size="sm" 
-                                onClick={() => {
-                                  localStorage.setItem("admin_impersonate_agent", agent.user_id);
-                                  window.location.href = "/agent";
-                                }}
+                                onClick={() => loginAsStore("agent", agent.id)}
                                 className="bg-blue-600/20 text-blue-400 border-blue-600/30 hover:bg-blue-600/30"
                               >
                                 <LogIn className="h-4 w-4 mr-1" /> Login
@@ -3742,7 +4022,7 @@ const AdminDashboard = () => {
               ) : (
                   <>
                   <p className="text-sm text-muted-foreground">
-                    Showing {(subagentPage - 1) * PAGE_SIZE + 1} - {Math.min(subagentPage * PAGE_SIZE, filteredSubagents.length)} of {totalCounts.subagents} subagents
+                    Showing {(subagentPage - 1) * PAGE_SIZE + 1} - {Math.min(subagentPage * PAGE_SIZE, filteredSubagents.length)} of ~{totalCounts.subagents} subagents
                   </p>
                   {paginated.map((subagent) => (
                     <Card key={subagent.id} className={`border-border bg-card/50 ${subagent.suspended ? 'opacity-60' : ''}`}>
@@ -3808,18 +4088,7 @@ const AdminDashboard = () => {
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => {
-                                // Navigate to subagent domain with impersonation token in URL
-                                // Pass store ID so we can query directly
-                                const tokenData = JSON.stringify({ 
-                                  storeId: subagent.id,
-                                  storeName: subagent.store_name,
-                                  userId: subagent.user_id,
-                                  timestamp: Date.now() 
-                                });
-                                const token = btoa(encodeURIComponent(tokenData));
-                                window.location.href = `https://${DOMAINS.SUBAGENT_STORE}/dashboard?admin_token=${token}`;
-                              }}
+                              onClick={() => loginAsStore("subagent", subagent.id)}
                               className="text-xs bg-blue-600/20 text-blue-400 border-blue-600/30 hover:bg-blue-600/30"
                             >
                               <LogIn className="h-3 w-3 mr-1" />
@@ -3962,17 +4231,7 @@ const AdminDashboard = () => {
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => {
-                                const tokenData = JSON.stringify({ 
-                                  storeId: subSubagent.id,
-                                  storeName: subSubagent.store_name,
-                                  userId: subSubagent.user_id,
-                                  isSubSubagent: true,
-                                  timestamp: Date.now() 
-                                });
-                                const token = btoa(encodeURIComponent(tokenData));
-                                window.location.href = `https://${DOMAINS.SUBAGENT_STORE}/sub-subagent-dashboard?admin_token=${token}`;
-                              }}
+                              onClick={() => loginAsStore("sub_subagent", subSubagent.id)}
                               className="text-xs bg-blue-600/20 text-blue-400 border-blue-600/30 hover:bg-blue-600/30"
                             >
                               <LogIn className="h-3 w-3 mr-1" />
@@ -4036,6 +4295,9 @@ const AdminDashboard = () => {
                   </div>
                   {agentApiUser && (
                     <div className="rounded-xl border border-primary/30 bg-primary/5 p-6 space-y-4">
+                      {agentApiFoundVia && (
+                        <p className="text-xs text-muted-foreground">Found via user/store reference — API reference is <span className="font-mono font-bold text-primary">{agentApiFoundVia}</span></p>
+                      )}
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
                         <div><p className="text-muted-foreground">Store</p><p className="font-bold text-foreground">{agentApiUser.store_name || "—"}</p></div>
                         <div><p className="text-muted-foreground">MoMo Name</p><p className="font-bold text-foreground">{agentApiUser.momo_name || "—"}</p></div>
@@ -4074,6 +4336,9 @@ const AdminDashboard = () => {
                   </div>
                   {apiTopupUser && (
                     <div className="rounded-xl border border-primary/30 bg-primary/5 p-6 space-y-4">
+                      {apiTopupFoundVia && (
+                        <p className="text-xs text-muted-foreground">Found via user/store reference — API reference is <span className="font-mono font-bold text-primary">{apiTopupFoundVia}</span></p>
+                      )}
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-sm">
                         <div><p className="text-muted-foreground">Name / Store</p><p className="font-bold text-foreground">{apiTopupUser.store_name || apiTopupUser.user_email || apiTopupUser.email || "—"}</p></div>
                         <div><p className="text-muted-foreground">Top-up Reference</p><p className="font-bold text-primary">{apiTopupUser.topup_reference}</p></div>
@@ -4181,7 +4446,7 @@ const AdminDashboard = () => {
                 return (
                   <>
                     <p className="text-sm text-muted-foreground">
-                      Showing {filteredWithdrawals.length === 0 ? 0 : (withdrawalPage - 1) * PAGE_SIZE + 1} - {Math.min(withdrawalPage * PAGE_SIZE, filteredWithdrawals.length)} of {totalCounts.withdrawals} withdrawals
+                      Showing {filteredWithdrawals.length === 0 ? 0 : (withdrawalPage - 1) * PAGE_SIZE + 1} - {Math.min(withdrawalPage * PAGE_SIZE, filteredWithdrawals.length)} of ~{totalCounts.withdrawals} withdrawals
                     </p>
                     <Card className="border-border">
                       <Table>
@@ -4261,10 +4526,10 @@ const AdminDashboard = () => {
                                       {/* Login as the withdrawing store owner */}
                                       {(() => {
                                         const loginUserId = isSubsubagentWithdrawal
-                                          ? w.subagent_store?.user_id
+                                          ? w.sub_subagent_store_id
                                           : isSubagentWithdrawal
-                                          ? w.subagent_store?.user_id
-                                          : w.agent_store?.user_id;
+                                          ? w.subagent_store_id
+                                          : w.agent_store_id;
                                         const loginRole = isSubsubagentWithdrawal ? "sub_subagent" : isSubagentWithdrawal ? "subagent" : "agent";
                                         const loginLabel = isSubsubagentWithdrawal ? "Sub-Subagent" : isSubagentWithdrawal ? "Subagent" : "Agent";
                                         if (!loginUserId) return null;
@@ -4272,18 +4537,7 @@ const AdminDashboard = () => {
                                           <Button
                                             variant="outline"
                                             size="sm"
-                                            onClick={() => {
-                                              if (loginRole === "agent") {
-                                                localStorage.setItem("admin_impersonate_agent", loginUserId);
-                                                window.open("/agent", "_blank");
-                                              } else if (loginRole === "subagent") {
-                                                localStorage.setItem("admin_impersonate_subagent", loginUserId);
-                                                window.open("/subagent-dashboard", "_blank");
-                                              } else {
-                                                localStorage.setItem("admin_impersonate_sub_subagent", loginUserId);
-                                                window.open("/sub-subagent-dashboard", "_blank");
-                                              }
-                                            }}
+                                            onClick={() => loginAsStore(loginRole, loginUserId)}
                                           >
                                             <LogIn className="h-4 w-4 mr-1" /> Login as {loginLabel}
                                           </Button>
@@ -4342,7 +4596,7 @@ const AdminDashboard = () => {
                 return (
                   <>
                   <p className="text-sm text-muted-foreground">
-                      Showing {filteredUsers.length === 0 ? 0 : (userPage - 1) * PAGE_SIZE + 1} - {Math.min(userPage * PAGE_SIZE, filteredUsers.length)} of {totalCounts.users} users
+                      Showing {filteredUsers.length === 0 ? 0 : (userPage - 1) * PAGE_SIZE + 1} - {Math.min(userPage * PAGE_SIZE, filteredUsers.length)} of ~{totalCounts.users} users
                   </p>
                     <Card className="border-border">
                       <Table>
@@ -4681,7 +4935,7 @@ const AdminDashboard = () => {
                         <SelectItem value="mtn">MTN</SelectItem>
                         <SelectItem value="airteltigo">AirtelTigo</SelectItem>
                         <SelectItem value="telecel">Telecel</SelectItem>
-                    
+                    <SelectItem value="telecel_special">Telecel Special</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -5291,13 +5545,38 @@ const AdminDashboard = () => {
         </Tabs>
       </div>
 
+      <Dialog open={!!noteDialog} onOpenChange={(open) => { if (!open) setNoteDialog(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{noteDialog?.turnOff ? `Turn off ${noteDialog.label} package` : `Offline note for ${noteDialog?.label ?? ""} package`}</DialogTitle>
+            <DialogDescription>
+              The package stays visible on every storefront as unavailable. Customers see this text when they tap the info icon.
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea
+            value={noteDialog?.note ?? ""}
+            onChange={(e) => setNoteDialog((prev) => (prev ? { ...prev, note: e.target.value } : prev))}
+            placeholder="e.g. This bundle is paused while the network provider fixes delivery delays."
+            rows={4}
+            maxLength={500}
+            aria-label="Offline note"
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setNoteDialog(null)}>Cancel</Button>
+            <Button onClick={saveInactiveNote} disabled={savingNote}>
+              {savingNote ? "Saving..." : noteDialog?.turnOff ? "Turn off package" : "Save note"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Dialogs (unchanged) */}
       <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
         <DialogContent className="sm:max-w-md border-border bg-card">
           <DialogHeader><DialogTitle className="font-display">Add New Package</DialogTitle><DialogDescription>Create a new data package.</DialogDescription></DialogHeader>
           <div className="space-y-4 pt-2">
             <div className="space-y-2"><Label>Network</Label><Select value={newPkg.network} onValueChange={(v) => setNewPkg((p) => ({ ...p, network: v }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="mtn">MTN</SelectItem><SelectItem value="mtn_express">MTN Express</SelectItem><SelectItem value="airteltigo">AirtelTigo</SelectItem><SelectItem value="telecel">Telecel</SelectItem>
-                    </SelectContent></Select></div>
+                    <SelectItem value="telecel_special">Telecel Special</SelectItem></SelectContent></Select></div>
             <div className="space-y-2"><Label>Size (GB)</Label><Input type="number" placeholder="e.g. 5" value={newPkg.size_gb} onChange={(e) => setNewPkg((p) => ({ ...p, size_gb: e.target.value }))} /></div>
             <div className="space-y-2"><Label>User Price (GHC)</Label><Input type="number" step="0.01" placeholder="e.g. 15.00" value={newPkg.price} onChange={(e) => setNewPkg((p) => ({ ...p, price: e.target.value }))} /></div>
             <div className="space-y-2"><Label>Agent Price (GHC)</Label><Input type="number" step="0.01" placeholder="e.g. 12.00" value={newPkg.agent_price} onChange={(e) => setNewPkg((p) => ({ ...p, agent_price: e.target.value }))} /></div>
@@ -5327,9 +5606,12 @@ const AdminDashboard = () => {
               <div className="flex gap-2 flex-wrap">
                 {[
                   { key: "mtn", label: "MTN" },
+                  { key: "mtn_special", label: "MTN Special" },
                   { key: "mtn_express", label: "MTN Express" },
                     { key: "airteltigo", label: "AirtelTigo" },
                     { key: "telecel", label: "Telecel" },
+                    { key: "telecel_special", label: "Telecel Special" },
+                    { key: "mashup", label: "MTN MashUp" },
                                     ].map(({ key, label }) => (
                     <Button
                     key={key}
@@ -5496,18 +5778,7 @@ const AdminDashboard = () => {
                         const url = sourceInfo!.storeUrl!;
                         if (url.startsWith("#impersonate:")) {
                           const parts = url.split(":");
-                          const role = parts[1];
-                          const userId = parts[2];
-                          if (role === "agent") {
-                            localStorage.setItem("admin_impersonate_agent", userId);
-                            window.open("/agent", "_blank");
-                          } else if (role === "subagent") {
-                            localStorage.setItem("admin_impersonate_subagent", userId);
-                            window.open("/subagent-dashboard", "_blank");
-                          } else if (role === "sub_subagent") {
-                            localStorage.setItem("admin_impersonate_sub_subagent", userId);
-                            window.open("/sub-subagent-dashboard", "_blank");
-                          }
+                          loginAsStore(parts[1] as ImpersonateKind, parts[2]);
                         } else {
                           window.open(url, "_blank");
                         }
@@ -5533,8 +5804,7 @@ const AdminDashboard = () => {
                         <Button variant="ghost" size="sm" className="text-xs h-7" onClick={() => {
                           const url = sourceInfo!.parentSubagentUrl!;
                           if (url.startsWith("#impersonate:subagent:")) {
-                            localStorage.setItem("admin_impersonate_subagent", url.split(":")[2]);
-                            window.open("/subagent-dashboard", "_blank");
+                            loginAsStore("subagent", url.split(":")[2]);
                           } else { window.open(url, "_blank"); }
                         }}>
                           Login
@@ -5552,8 +5822,7 @@ const AdminDashboard = () => {
                         <Button variant="ghost" size="sm" className="text-xs h-7" onClick={() => {
                           const url = sourceInfo!.parentAgentUrl!;
                           if (url.startsWith("#impersonate:agent:")) {
-                            localStorage.setItem("admin_impersonate_agent", url.split(":")[2]);
-                            window.open("/agent", "_blank");
+                            loginAsStore("agent", url.split(":")[2]);
                           } else { window.open(url, "_blank"); }
                         }}>
                           Login

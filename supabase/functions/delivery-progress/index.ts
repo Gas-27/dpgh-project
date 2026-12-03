@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { authorizeApiKey, withHeaders } from "../_shared/api-authorize.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -56,27 +57,27 @@ function displayWindow(minutes: number) {
   return minutes < 60 ? `${minutes} minutes` : `${Math.floor(minutes / 60)}${minutes % 60 ? `h ${minutes % 60}m` : " hours"}`;
 }
 
-function json(body: unknown, status = 200) {
+function baseJson(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
+  if (req.method !== "GET") return baseJson({ error: "Method not allowed" }, 405);
 
   const apiKey = String(req.headers.get("x-api-key") || req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || new URL(req.url).searchParams.get("api_key") || "").trim();
-  if (apiKey.length < 12) return json({ error: "Provide an API key using x-api-key or Authorization: Bearer" }, 401);
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-  const { data: apiUser } = await supabase.from("api_users").select("id,is_active").eq("api_key", apiKey).maybeSingle();
-  if (!apiUser || apiUser.is_active === false) return json({ error: "Invalid or inactive API key" }, 401);
+  const authorization = await authorizeApiKey(supabase, apiKey, "delivery-progress", corsHeaders);
+  if (!authorization.ok) return authorization.response;
+  const json = (body: unknown, status = 200) => withHeaders(baseJson(body, status), authorization.rateHeaders);
 
   const network = normalizeNetwork(new URL(req.url).searchParams.get("network"));
   const { data: setting, error: settingError } = await supabase.from("delivery_progress_settings").select("network,enabled,source,min_minutes,max_minutes,rotation_minutes,fake_enabled,fake_prefix,fake_count,status_color,message,updated_at").eq("network", network).maybeSingle();
   if (settingError) return json({ error: "Unable to load delivery settings" }, 500);
 
   const networks = network === "mtn_express" ? ["mtn_express", "mtn"] : [network];
-  const { data: orders, error: orderError } = await supabase.from("orders").select("id,customer_number,network,status,fulfillment_status,order_status,created_at,updated_at").in("network", networks).or("order_status.ilike.delivered,fulfillment_status.ilike.delivered,status.ilike.delivered").order("updated_at", { ascending: false }).limit(100);
+  const { data: orders, error: orderError } = await supabase.from("orders").select("id,customer_number,network,status,fulfillment_status,order_status,created_at,updated_at").in("network", networks).or("order_status.in.(delivered,Delivered),fulfillment_status.in.(delivered,Delivered),status.in.(delivered,Delivered)").order("updated_at", { ascending: false }).limit(100);
   if (orderError) return json({ error: "Unable to load delivery history" }, 500);
 
   const deliveredOrders = (orders || []).filter((order) => order.created_at && order.updated_at && new Date(order.updated_at).getTime() >= new Date(order.created_at).getTime());

@@ -27,11 +27,28 @@ export interface ProfitUtilityType {
   profit: number;
 }
 
+export interface OwnedStoreProfit {
+  store_id: string;
+  store_kind: string;
+  store_name: string | null;
+  profit: number;
+  entries: number;
+}
+
+export interface OwnedStoresProfit {
+  profit: number;
+  stores: OwnedStoreProfit[];
+  by_kind: Record<string, number>;
+  note?: string | null;
+}
+
 export interface ProfitReport {
   period: string;
   from: string;
   to: string;
   total_profit: number;
+  platform_profit?: number;
+  owned_stores?: OwnedStoresProfit | null;
   data: {
     orders: number;
     gb: number;
@@ -42,7 +59,20 @@ export interface ProfitReport {
     cost: number;
     profit: number;
     missing_cost: number;
+    awaiting_delivery?: number;
+    refund_paystack_fees?: number;
   };
+  withdrawals?: {
+    withdrawals: number;
+    amount_withdrawn: number;
+    amount_sent: number;
+    revenue: number;
+    cost: number;
+    profit: number;
+    transfer_fee_each: number;
+    loss_making_withdrawals: number;
+    owned_store_withdrawals_excluded?: number;
+  } | null;
   free_data: {
     orders: number;
     gb: number;
@@ -74,6 +104,60 @@ export interface ProfitReport {
     cost: number;
     profit: number;
     missing_cost: number;
+  };
+  api: {
+    orders: number;
+    sales: number;
+    revenue: number;
+    cost: number;
+    profit: number;
+    missing_cost: number;
+    by_network: {
+      network: string;
+      orders: number;
+      sales: number;
+      revenue: number;
+      cost: number;
+      profit: number;
+      missing_cost: number;
+    }[];
+  };
+  subscriptions: {
+    sales: number;
+    revenue: number;
+    cost: number;
+    profit: number;
+    missing_cost: number;
+    private_sales: number;
+    private_profit: number;
+    public_sales: number;
+    public_profit: number;
+    by_service: {
+      service_id: string;
+      name: string;
+      kind: "private" | "public";
+      sales: number;
+      revenue: number;
+      cost: number;
+      profit: number;
+      missing_cost: number;
+    }[];
+  };
+  gamehub: {
+    transactions: number;
+    revenue: number;
+    cost: number;
+    profit: number;
+    by_kind: Record<string, number>;
+  };
+  refunds: {
+    data_orders: number;
+    data_amount: number;
+    api_orders: number;
+    boost_orders: number;
+    subscriptions: number;
+    total_orders: number;
+    paystack_fees_lost?: number;
   };
   data_daily: { day: string; orders: number; revenue: number; cost: number }[];
   data_packages_missing_cost: {
@@ -113,10 +197,20 @@ export interface ProfitBoostService {
   cost_override: number | null;
 }
 
+export interface ProfitSubscriptionService {
+  service_id: string;
+  name: string;
+  service_type: string | null;
+  price: number | null;
+  active: boolean | null;
+  cost: number | null;
+}
+
 export interface ProfitCosts {
   settings: ProfitSetting[];
   data_packages: ProfitDataPackage[];
   boost_services: ProfitBoostService[];
+  subscription_services: ProfitSubscriptionService[];
 }
 
 type RpcResult = { data: unknown; error: { message: string } | null };

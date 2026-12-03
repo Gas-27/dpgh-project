@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { authorizeApiKey, extractApiKey, withHeaders } from "../_shared/api-authorize.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -28,17 +29,7 @@ function cleanRecipient(value: unknown) {
   return String(value ?? "").replace(/[^0-9+]/g, "").trim();
 }
 
-async function apiUser(request: Request) {
-  const key = request.headers.get("x-api-key") || request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  if (!key) return null;
-  const { data, error } = await supabase
-    .from("api_users")
-    .select("id, active, api_wallet")
-    .eq("api_key", key)
-    .maybeSingle();
-  if (error || !data || data.active === false) return null;
-  return data;
-}
+
 
 async function catalogPurchase(body: Record<string, unknown>, userId: string, idempotencyKey: string) {
   const serviceType = String(body.service_type ?? body.product_type ?? "data").toLowerCase();
@@ -113,23 +104,25 @@ async function catalogPurchase(body: Record<string, unknown>, userId: string, id
 
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  const user = await apiUser(request);
-  if (!user) return response({ error: "Invalid or inactive API key" }, 401);
+  const authorization = await authorizeApiKey(supabase, extractApiKey(request), "partner-api", corsHeaders);
+  if (!authorization.ok) return authorization.response;
+  const { auth, rateHeaders } = authorization;
+  const reply = (body: unknown, status = 200) => withHeaders(response(body, status), rateHeaders);
 
   try {
     if (request.method === "GET") {
       const { data, error } = await supabase.from("network_bundle_catalog").select("network,category,name,short_name,product_id,amount").eq("active", true).order("network").order("amount");
-      if (error) return response({ error: "Unable to load catalog" }, 500);
-      return response({ success: true, data });
+      if (error) return reply({ error: "Unable to load catalog" }, 500);
+      return reply({ success: true, data });
     }
-    if (request.method !== "POST") return response({ error: "Method not allowed" }, 405);
+    if (request.method !== "POST") return reply({ error: "Method not allowed" }, 405);
     const body = await request.json();
     const idempotencyKey = request.headers.get("idempotency-key") || String(body.idempotency_key || "").trim();
-    if (!idempotencyKey || idempotencyKey.length > 128) return response({ error: "A unique idempotency-key is required" }, 400);
-    const purchase = await catalogPurchase(body, user.id, idempotencyKey);
-    return response({ success: true, purchase }, 200);
+    if (!idempotencyKey || idempotencyKey.length > 128) return reply({ error: "A unique idempotency-key is required" }, 400);
+    const purchase = await catalogPurchase(body, auth.api_user_id, idempotencyKey);
+    return reply({ success: true, purchase }, 200);
   } catch (error) {
-    return response({ error: error instanceof Error ? error.message : "Purchase failed" }, 400);
+    return reply({ error: error instanceof Error ? error.message : "Purchase failed" }, 400);
   }
 });
 // Deploy with: supabase functions deploy partner-api

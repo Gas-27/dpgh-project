@@ -2,12 +2,16 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import { useParams } from "react-router-dom";
 import { useProvideGameHubStore } from "@/lib/gameHubStoreContext";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { USSD_CODES, ussdTelHref } from "@/lib/ussdCodes";
 import { publicSupabase as supabase } from "@/integrations/supabase/public-client";
 import { cachedQuery } from "@/lib/cachedQuery";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
 import { DOMAINS } from "@/config/domains";
 import { findStoreByName, fetchAllStores } from "@/utils/storeUtils";
+import { SUBAGENT_STOREFRONT_COLUMNS } from "@/lib/storePrivateDetails";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
+import { isFinalOrder } from "@/lib/orderPolling";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -32,7 +36,10 @@ import PromoCodeFreeDataIcon from "@/components/PromoCodeFreeDataIcon";
 import SubSubagentRegistrationForm from "@/components/SubSubagentRegistrationForm";
 import PackageStatusIndicator, { PackageStatus } from "@/components/PackageStatusIndicator";
   import DeliveryProgressCard from "@/components/DeliveryProgressCard";
+import NetworkSubTabs from "@/components/NetworkSubTabs";
+import { getNetworkFamily, getNetworkLabel, getPackageDisplayName, isSpecialNetwork, isMashupNetwork, filterVisiblePackages, packageMatchesNetwork, MASHUP_MTN_ONLY_MESSAGE, getMashupDefaultStorePrice, getMashupMaxStorePrice } from "@/lib/networkConfig";
   import NotificationPopup from "@/components/NotificationPopup";
+import AnnouncementTicker from "@/components/AnnouncementTicker";
   import SmsComposer from "@/components/SmsComposer";
 import RoleServicesPanel from "@/components/RoleServicesPanel";
 import TrackOrderDropdown from "@/components/TrackOrderDropdown";
@@ -124,6 +131,7 @@ interface DataPackage {
   size_gb_text?: string;
   active?: boolean;
   is_online?: boolean;
+  inactive_note?: string | null;
 }
 
 interface Order {
@@ -148,15 +156,17 @@ interface Notification {
 const formatNetworkName = (network: string) => {
   if (network === "mtn") return "MTN";
   if (network === "mtn_express") return "MTN Express";
+  if (network === "mtn_mashup") return "MTN Special Mashup";
   if (network === "airteltigo") return "AirtelTigo";
   if (network === "telecel") return "Telecel";
+  if (isSpecialNetwork(network)) return getNetworkLabel(network);
   return network;
 };
 
 // Note: slugify is now imported from @/utils/storeUtils
 
 const getNetworkColor = (network: string) => {
-  const colors: Record<string, string> = { mtn: "#fbbf24", mtn_express: "#f59e0b", airteltigo: "#3b82f6", telecel: "#ef4444" };
+  const colors: Record<string, string> = { mtn: "#fbbf24", mtn_express: "#f59e0b", airteltigo: "#3b82f6", telecel: "#ef4444", mtn_special: "#fbbf24", telecel_special: "#ef4444", mashup: "#f97316" };
   return colors[network] || "#22c55e";
 };
 
@@ -206,14 +216,6 @@ const SubagentOrderTrackingCard = ({
   const [complaintId, setComplaintId] = useState<string | null>(null);
   const [pendingNotes, setPendingNotes] = useState(0);
   const [totalNotes, setTotalNotes] = useState(0);
-
-  // ── WhatsApp text auto-hide after 4 seconds ──
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setShowGroupTooltip(false);
-    }, 4000);
-    return () => clearTimeout(timer);
-  }, []);
 
   // Fetch complaint status + ID for this order
   useEffect(() => {
@@ -300,12 +302,12 @@ statusMessage = "Your number is new on our portal.";
 
   const whatsappNumberDigits = getInternationalDigits(store.whatsapp_number);
   const whatsappMessage = encodeURIComponent(
-    `Hello, I am reporting that my order shows as "Delivered" but I have not received the data.\n\nOrder Details:\n- Order Date: ${orderDate}\n- Network: ${order.network?.toUpperCase()}\n- Data: ${(order as any).size_gb_text || order.size_gb + "GB"}\n- Amount: GHC ${Number(order.amount).toFixed(2)}\n- Customer Number: ${order.customer_number}\n- Order Status: ${order.status} / ${order.fulfillment_status}\n- Order ID: ${order.id}\n\nPlease investigate and assist. Thank you.`
+    `Hello, I am reporting that my order shows as "Delivered" but I have not received the data.\n\nOrder Details:\n- Order Date: ${orderDate}\n- Network: ${isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network?.toUpperCase()}\n- Data: ${(order as any).size_gb_text || (isSpecialNetwork(order.network) ? "" : order.size_gb + "GB")}\n- Amount: GHC ${Number(order.amount).toFixed(2)}\n- Customer Number: ${order.customer_number}\n- Order Status: ${order.status} / ${order.fulfillment_status}\n- Order ID: ${order.id}\n\nPlease investigate and assist. Thank you.`
   );
   const whatsappLink = `https://wa.me/${whatsappNumberDigits}?text=${whatsappMessage}`;
 
   // Report button: show only when order status is "delivered"
-  const showReportButton = orderStatus === "delivered";
+  const showReportButton = orderStatus !== "refunded";
 
   const isRefunded = orderStatus === "refunded";
   const stepLabels = ["Order Placed", "Number Verifying", "Processing", isRefunded ? "Refunded" : "Delivered"];
@@ -496,7 +498,7 @@ export function SubagentStorefront() {
   const [packages, setPackages] = useState<DataPackage[]>([]);
   const [subagentPrices, setSubagentPrices] = useState<Record<string, number>>({});
   const [networkFilter, setNetworkFilter] = useState("mtn");
-   const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [paymentPkg, setPaymentPkg] = useState<DataPackage | null>(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
@@ -605,7 +607,7 @@ export function SubagentStorefront() {
       }
 
       // Fetch ALL subagent stores via pagination (bypasses the 1000-row cap)
-      const stores = await fetchAllStores(supabase, "subagent_stores");
+      const stores = await fetchAllStores(supabase, "subagent_stores", SUBAGENT_STOREFRONT_COLUMNS);
 
       if (!stores || stores.length === 0) {
         setNotFound(true);
@@ -637,7 +639,7 @@ export function SubagentStorefront() {
         supabase.from("agent_stores").select("whatsapp_number, support_number").eq("id", matched.agent_store_id).single(),
       ]);
 
-      setPackages(pkgRes.data || []);
+      setPackages(filterVisiblePackages(pkgRes.data || []));
       if (agentInfoRes.data) setAgentInfo(agentInfoRes.data);
 
       // Build the hierarchy: the price this subagent explicitly set for customers,
@@ -655,12 +657,20 @@ export function SubagentStorefront() {
           seenBasePrices.add(p.package_id);
         }
       });
+      const baseCostMap: Record<string, number> = { ...priceMap };
       const seenOwnPrices = new Set<string>();
       (subagentOwnPriceRes.data || []).forEach((p: any) => {
         if (p.sell_price != null && !seenOwnPrices.has(p.package_id)) {
           priceMap[p.package_id] = Number(p.sell_price);
           seenOwnPrices.add(p.package_id);
         }
+      });
+      (pkgRes.data || []).forEach((p: any) => {
+        if (!isMashupNetwork(p.network)) return;
+        const cost = baseCostMap[p.id];
+        priceMap[p.id] = seenOwnPrices.has(p.id)
+          ? Math.min(priceMap[p.id], getMashupMaxStorePrice(cost))
+          : getMashupDefaultStorePrice(cost);
       });
       
       setSubagentPrices(priceMap);
@@ -679,32 +689,30 @@ export function SubagentStorefront() {
     fetchStore();
   }, [urlStoreName]);
 
-  // Real-time store settings updates (theme, prices, etc.)
-  useEffect(() => {
+  // Store settings (theme, etc.): poll the store row every 60s instead of postgres_changes.
+  usePollingRefresh(["subagent-storefront-settings", store?.id], async () => {
     if (!store?.id) return;
-    
-    const storeChannel = supabase
-      .channel(`subagent-store-settings-${store.id}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "subagent_stores", filter: `id=eq.${store.id}` },
-        (payload) => {
-          const newData = payload.new as any;
-          setStore(prev => prev ? { 
-            ...prev, 
-            ...newData,
-            theme_config: { ...prev.theme_config, ...(newData.theme_config || {}) }
-          } : prev);
-        }
-      )
-      .subscribe();
-    
-    // Rebuild the FULL merged price map (admin default -> agent base price -> subagent's
-    // own sell price) on any change, instead of replacing it with only the subagent's own
-    // sell_price rows. Replacing it with just sell_price rows would drop the agent's base
-    // price fallback for every package the subagent hasn't overridden, making the storefront
-    // revert to the raw admin default price whenever a price row changes.
-    const refetchMergedPrices = async () => {
+    const { data } = await supabase
+      .from("subagent_stores")
+      .select(SUBAGENT_STOREFRONT_COLUMNS)
+      .eq("id", store.id)
+      .maybeSingle();
+    const newData = data as any;
+    if (!newData) return;
+    setStore(prev => prev ? {
+      ...prev,
+      ...newData,
+      theme_config: { ...prev.theme_config, ...(newData.theme_config || {}) }
+    } : prev);
+  }, { intervalMs: 60_000, enabled: !!store?.id });
+
+  // Prices: rebuild the FULL merged price map (admin default -> agent base price -> subagent's
+  // own sell price) every 30s, instead of replacing it with only the subagent's own
+  // sell_price rows. Replacing it with just sell_price rows would drop the agent's base
+  // price fallback for every package the subagent hasn't overridden.
+  usePollingRefresh(["subagent-storefront-prices", store?.id, store?.agent_store_id], async () => {
+    if (!store?.id) return;
+    {
       const [subagentOwnPriceRes, agentSubagentBasePriceRes] = await Promise.all([
         supabase.from("subagent_package_prices").select("package_id, sell_price").eq("subagent_store_id", store.id).order("created_at", { ascending: false }),
         supabase.from("subagent_package_prices").select("package_id, base_price").eq("agent_store_id", store.agent_store_id).is("subagent_store_id", null).order("created_at", { ascending: false }),
@@ -721,6 +729,7 @@ export function SubagentStorefront() {
           seenBasePrices.add(p.package_id);
         }
       });
+      const baseCostMap: Record<string, number> = { ...priceMap };
       const seenOwnPrices = new Set<string>();
       (subagentOwnPriceRes.data || []).forEach((p: any) => {
         if (p.sell_price != null && !seenOwnPrices.has(p.package_id)) {
@@ -728,66 +737,46 @@ export function SubagentStorefront() {
           seenOwnPrices.add(p.package_id);
         }
       });
+      packages.forEach((p: any) => {
+        if (!isMashupNetwork(p.network)) return;
+        const cost = baseCostMap[p.id];
+        priceMap[p.id] = seenOwnPrices.has(p.id)
+          ? Math.min(priceMap[p.id], getMashupMaxStorePrice(cost))
+          : getMashupDefaultStorePrice(cost);
+      });
       setSubagentPrices(priceMap);
-    };
+    }
+  }, { intervalMs: 30_000, enabled: !!store?.id && packages.length > 0 });
 
-    const priceChannel = supabase
-      .channel(`subagent-prices-${store.id}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "subagent_package_prices", filter: `subagent_store_id=eq.${store.id}` },
-        refetchMergedPrices
-      )
-      .subscribe();
-
-    // Also listen for the agent updating their default (base) price for this subagent's
-    // store, so the storefront reflects the new base price live, not just on next full reload.
-    const agentPriceChannel = store.agent_store_id
-      ? supabase
-          .channel(`subagent-agent-base-prices-${store.id}`)
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "subagent_package_prices", filter: `agent_store_id=eq.${store.agent_store_id}` },
-            refetchMergedPrices
-          )
-          .subscribe()
-      : null;
-
-    return () => { 
-      supabase.removeChannel(storeChannel);
-      supabase.removeChannel(priceChannel);
-      if (agentPriceChannel) supabase.removeChannel(agentPriceChannel);
-    };
-  }, [store?.id, store?.agent_store_id, packages]);
-
-  // ── Real-time order status updates — filtered to this store only ──
-  useEffect(() => {
-    if (!store?.id) return;
-    const ordersChannel = supabase
-      .channel(`subagent-orders-storefront-${store.id}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "orders", filter: `subagent_store_id=eq.${store.id}` },
-        (payload) => {
-          const updatedOrder = payload.new as Order;
-          setOrders(prevOrders =>
-            prevOrders.map(order =>
-              order.id === updatedOrder.id
-                ? { ...order, ...updatedOrder }
-                : order
-            )
-          );
-        }
-      )
-      .subscribe();
-    
-    return () => { supabase.removeChannel(ordersChannel); };
-  }, [store?.id]);
+  // Order status for a searched order list: poll every 30s only while an order is still in progress.
+  const hasOpenOrders = searchPerformed && orders.some((order) => !isFinalOrder(order));
+  usePollingRefresh(["subagent-storefront-orders", store?.id, searchQuery], async () => {
+    const term = searchQuery.trim();
+    if (!term || !store?.id) return;
+    const [subagentRes, agentRes] = await Promise.all([
+      supabase.rpc("search_orders_public", { p_term: term, p_subagent_store_id: store.id }),
+      store.agent_store_id
+        ? supabase.rpc("search_orders_public", { p_term: term, p_agent_store_id: store.agent_store_id, p_direct_agent_only: true })
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+    const rows = [
+      ...(!subagentRes.error && subagentRes.data ? (subagentRes.data as any[]) : []),
+      ...(!agentRes.error && agentRes.data ? (agentRes.data as any[]) : []),
+    ];
+    if (rows.length === 0) return;
+    const latest = new Map(rows.map((row) => [row.id, row]));
+    setOrders(prevOrders =>
+      prevOrders.map(order => {
+        const fresh = latest.get(order.id);
+        return fresh
+          ? { ...order, status: fresh.status, order_status: fresh.order_status, fulfillment_status: fresh.fulfillment_status }
+          : order;
+      })
+    );
+  }, { intervalMs: 30_000, enabled: hasOpenOrders });
 
   // Notifications
   const fetchNotifications = useCallback(async () => {
-    // Legacy store-specific announcements are replaced by NotificationPopup.
-    return;
     if (!store?.id) return;
     const now = new Date().toISOString();
     const { data } = await supabase
@@ -799,18 +788,20 @@ export function SubagentStorefront() {
       .order("created_at", { ascending: false }) as any;
     
     if (data) {
+      let saved: string[] = [];
+      try {
+        saved = JSON.parse(localStorage.getItem(`dismissed_subagent_notifications_${store.id}`) || "[]");
+      } catch {
+        saved = [];
+      }
       setNotifications(data);
-      const undismissed = data.filter((n: any) => !dismissedIds.includes(n.id));
-      if (undismissed.length > 0 && !modalOpen) setModalOpen(true);
+      setDismissedIds(saved);
+      if (data.some((n: any) => !saved.includes(n.id))) setModalOpen(true);
     }
-  }, [store?.id, dismissedIds, modalOpen]);
+  }, [store?.id]);
 
   useEffect(() => {
-    if (store?.id) {
-      fetchNotifications();
-      const saved = localStorage.getItem(`dismissed_subagent_notifications_${store.id}`);
-      if (saved) setDismissedIds(JSON.parse(saved));
-    }
+    if (store?.id) fetchNotifications();
   }, [store?.id, fetchNotifications]);
 
   const dismissNotification = (id: string) => {
@@ -880,16 +871,20 @@ const searchOrders = useCallback(async (input?: string) => {
     if (checkError) console.error("[v0] Order status check failed:", checkError);
     return checked?.order_status ? { ...order, order_status: checked.order_status, fulfillment_status: checked.order_status, status: checked.order_status } : order;
   }));
-  const enrichedOrders = refreshedOrders.map((order) => {
+  const enrichedOrders = await Promise.all(refreshedOrders.map(async (order) => {
       // COMMENTED OUT: mashup packages deactivated
       // For mtn_mashup and mashup orders, fetch size_gb_text and data_package_id from data_packages
       // This enriches the order with package details
-      if (false && (order.network === "mtn_mashup" || order.network === "mashup") && order.package_id) {
+      if ((order.network === "mtn_mashup" || order.network === "mashup") && order.package_id) {
         const { data: pkg } = supabase.from("data_packages").select("size_gb_text, bundle_id").eq("id", order.package_id).maybeSingle();
         return { ...order, size_gb_text: pkg?.size_gb_text, bundle_id: pkg?.bundle_id };
       }
+      if (isSpecialNetwork(order.network) && order.package_id && !order.size_gb_text) {
+        const { data: pkg } = await supabase.from("data_packages").select("size_gb_text").eq("id", order.package_id).maybeSingle();
+        return { ...order, size_gb_text: pkg?.size_gb_text };
+      }
       return order;
-    });
+    }));
     
     setOrders(enrichedOrders);
     setSearching(false);
@@ -902,16 +897,7 @@ const searchOrders = useCallback(async (input?: string) => {
   };
 
   // Helpers
-  const filteredPackages = packages.filter((p) => {
-    if (networkFilter === "airteltigo") {
-      return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
-    }
-    if (networkFilter === "telecel") {
-      const packageNetwork = String(p.network || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-      return packageNetwork === "telecel";
-    }
-    return p.network === networkFilter;
-  });
+  const filteredPackages = packages.filter((p) => packageMatchesNetwork(p.network, networkFilter));
   const getPrice = (pkg: DataPackage) => subagentPrices[pkg.id] ?? pkg.price;
   const selectedPaymentPrice = paymentPkg ? getPrice(paymentPkg) : 0;
 
@@ -961,9 +947,14 @@ const searchOrders = useCallback(async (input?: string) => {
   return (
   <div className="storefront-readable min-h-screen font-sans" style={{ background: bgColor, color: "#fff" }}>
   <NotificationPopup surface="subagent-storefront" />
+  {notifications.length > 0 && (
+    <div className="px-3 pt-3">
+      <AnnouncementTicker message={notifications.map((n) => n.message).join("  •  ")} />
+    </div>
+  )}
   {/* Notification Modal */}
       {modalOpen && undismissedNotifications.length > 0 && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div className="fixed inset-0 z-[100] pointer-events-auto flex items-center justify-center bg-black/70 p-4">
           <div className="relative w-full max-w-md rounded-xl border border-border p-6 space-y-4" style={{ background: cardBg }}>
             <button onClick={closeAllNotifications} className="absolute top-3 right-3 text-muted-foreground hover:text-white"><X className="h-5 w-5" /></button>
             <div className="flex items-center gap-2 text-lg font-bold" style={{ color: primaryColor }}>
@@ -1115,29 +1106,33 @@ const searchOrders = useCallback(async (input?: string) => {
   <TrackOrderDropdown source="subagent-storefront" storeId={store?.id} primaryColor={primaryColor} hasResults={searchPerformed} searching={searching} onCancel={clearSearch} onTrack={(value) => { void searchOrders(value); }} />
   <SpinToWinCard target="subagent" />
   {(searching || searchPerformed) && <div className="mt-6 space-y-4">
-    {searching ? <div className="py-8 text-center"><div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" /><p className="text-muted-foreground">Searching for your order…</p></div> : orders.length > 0 ? <div><p className="mb-3 text-sm font-medium text-foreground">Found {orders.length} order(s):</p><div className="max-h-[500px] space-y-4 overflow-y-auto pr-2">{orders.map((order) => { const displayStatus = normalizeOrderStatus(order); return <div key={order.id} className="flex flex-col rounded-lg border border-border bg-background/50 p-4 transition-colors hover:bg-background"><div className="flex flex-col justify-between gap-2 border-b border-border/50 pb-3 sm:flex-row sm:items-center"><div className="space-y-1"><div className="flex flex-wrap items-center gap-2"><Badge variant="outline" className="font-mono text-xs">{order.id.slice(0, 8)}…</Badge><span className="text-sm font-medium text-foreground">{order.customer_number}</span></div><div className="flex items-center gap-3 text-sm"><span className="uppercase text-muted-foreground">{order.network}</span><span className="font-bold">{(order as any).size_gb_text || `${order.size_gb}GB`}</span><span className="text-primary">GHC {Number(order.amount).toFixed(2)}</span></div><p className="text-xs text-muted-foreground">{new Date(order.created_at).toLocaleString()}</p></div><div className="flex items-center gap-2">{getStatusIcon(displayStatus)}<Badge className={displayStatus === "refunded" ? "border-amber-500/30 bg-amber-500/20 text-amber-400" : displayStatus === "delivered" ? "border-green-600/30 bg-green-600/20 text-green-400" : displayStatus === "pending" || displayStatus === "in-queue" || displayStatus === "waiting" ? "border-yellow-600/30 bg-yellow-600/20 text-yellow-400" : "border-blue-600/30 bg-blue-600/20 text-blue-400"}>{displayStatus === "delivered" ? "Delivered" : orderStatusLabel(order)}</Badge>{checkingOrderIds.has(order.id) && <span className="whitespace-nowrap text-[11px] text-muted-foreground">checking latest status…</span>}</div></div><div className="pt-3"><SubagentOrderTrackingCard order={order} store={store} toast={toast} onReportClick={(o) => { setReportOrder(o); setReportDialogOpen(true); }} /></div></div>; })}</div></div> : <div className="rounded-lg border border-border bg-background/50 py-8 text-center"><Package className="mx-auto mb-2 h-10 w-10 text-muted-foreground" /><p className="text-muted-foreground">No orders found for &quot;{searchQuery}&quot;.</p><p className="mt-1 text-xs text-muted-foreground">Check the contact number, or check your order ID.</p></div>}
+    {searching ? <div className="py-8 text-center"><div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" /><p className="text-muted-foreground">Searching for your order…</p></div> : orders.length > 0 ? <div><p className="mb-3 text-sm font-medium text-foreground">Found {orders.length} order(s):</p><div className="max-h-[500px] space-y-4 overflow-y-auto pr-2">{orders.map((order) => { const displayStatus = normalizeOrderStatus(order); return <div key={order.id} className="flex flex-col rounded-lg border border-border bg-background/50 p-4 transition-colors hover:bg-background"><div className="flex flex-col justify-between gap-2 border-b border-border/50 pb-3 sm:flex-row sm:items-center"><div className="space-y-1"><div className="flex flex-wrap items-center gap-2"><Badge variant="outline" className="font-mono text-xs">{order.id.slice(0, 8)}…</Badge><span className="text-sm font-medium text-foreground">{order.customer_number}</span></div><div className="flex items-center gap-3 text-sm"><span className="uppercase text-muted-foreground">{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</span><span className="font-bold">{(order as any).size_gb_text || (isSpecialNetwork(order.network) ? "" : `${order.size_gb}GB`)}</span><span className="text-primary">GHC {Number(order.amount).toFixed(2)}</span></div><p className="text-xs text-muted-foreground">{new Date(order.created_at).toLocaleString()}</p></div><div className="flex items-center gap-2">{getStatusIcon(displayStatus)}<Badge className={displayStatus === "refunded" ? "border-amber-500/30 bg-amber-500/20 text-amber-400" : displayStatus === "delivered" ? "border-green-600/30 bg-green-600/20 text-green-400" : displayStatus === "pending" || displayStatus === "in-queue" || displayStatus === "waiting" ? "border-yellow-600/30 bg-yellow-600/20 text-yellow-400" : "border-blue-600/30 bg-blue-600/20 text-blue-400"}>{displayStatus === "delivered" ? "Delivered" : orderStatusLabel(order)}</Badge>{checkingOrderIds.has(order.id) && <span className="whitespace-nowrap text-[11px] text-muted-foreground">checking latest status…</span>}</div></div><div className="pt-3"><SubagentOrderTrackingCard order={order} store={store} toast={toast} onReportClick={(o) => { setReportOrder(o); setReportDialogOpen(true); }} /></div></div>; })}</div></div> : <div className="rounded-lg border border-border bg-background/50 py-8 text-center"><Package className="mx-auto mb-2 h-10 w-10 text-muted-foreground" /><p className="text-muted-foreground">No orders found for &quot;{searchQuery}&quot;.</p><p className="mt-1 text-xs text-muted-foreground">Check the contact number, or check your order ID.</p></div>}
   </div>}
-  <DeliveryProgressCard selectedNetwork={networkFilter} />
+  <DeliveryProgressCard selectedNetwork={getNetworkFamily(networkFilter)} />
   </>}
 
         {activeSection === "data" && <>
         {/* Network Tabs */}
-<div className="grid w-full grid-cols-2 gap-2 pb-2 sm:grid-cols-4">
-  {["mtn", "mtn_express", "telecel", "airteltigo"].map((net) => (
+<div className="grid w-full grid-cols-2 gap-2 pb-2 sm:grid-cols-3 lg:grid-cols-5">
+  {["mtn", "mtn_express", "mashup", "telecel", "airteltigo"].map((net) => {
+    const isSelected = activeSection === "data" && getNetworkFamily(networkFilter) === net;
+    return (
             <Button
               key={net}
-              variant={activeSection === "data" && networkFilter === net ? "default" : "outline"}
+              variant={isSelected ? "default" : "outline"}
               size="sm"
               onClick={() => { setNetworkFilter(net); selectSection("data"); }}
-              style={activeSection === "data" && networkFilter === net ? { background: getNetworkColor(net), color: net === "mtn" || net === "mtn_express" ? "#000" : "#fff" } : {}}
+              style={isSelected ? { background: getNetworkColor(net), color: net === "mtn" || net === "mtn_express" ? "#000" : "#fff" } : {}}
 className="h-8 min-w-0 flex-1 whitespace-nowrap border-foreground/40 bg-background px-1 text-foreground hover:bg-muted hover:text-foreground text-[10px] sm:flex-none sm:px-2 sm:text-xs"
             >
               <Wifi className="h-4 w-4 mr-1" />
               {formatNetworkName(net)}
             </Button>
-          ))}
+    );
+  })}
 
         </div>
+        <NetworkSubTabs value={networkFilter} onChange={setNetworkFilter} packages={packages} className="pb-2" />
 
         </>}
 
@@ -1375,18 +1370,20 @@ className="h-8 min-w-0 flex-1 whitespace-nowrap border-foreground/40 bg-backgrou
           <>
           {/* USSD Info Banner */}
           {SHOW_USSD && store?.show_ussd_on_storefront !== false && store?.topup_reference && (
-            <a href="tel:*365*778%23" className="block mb-4 rounded-xl border border-[#064e5f] bg-[#071316] p-4 text-foreground shadow-sm hover:bg-[#071316] transition-colors">
+            <div className="block mb-4 rounded-xl border border-[#064e5f] bg-[#071316] p-4 text-foreground shadow-sm">
               <div className="flex items-center justify-center gap-3 text-center">
                 <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
                   <Phone className="h-5 w-5 text-primary" />
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Buy data via USSD - No internet needed!</p>
-                  <p className="text-xl font-bold font-mono text-primary">*365*778#</p>
+                  <p className="text-lg sm:text-xl font-bold font-mono text-primary">
+                    <a href={ussdTelHref("secondary")} className="hover:underline">{USSD_CODES.secondary}</a>
+                  </p>
                   <p className="text-xs text-muted-foreground">Access Code: <span className="font-mono font-bold text-foreground">{store.topup_reference}</span></p>
                 </div>
               </div>
-            </a>
+            </div>
           )}
           <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, 300px), 1fr))` }}>
             {loading ? (
@@ -1404,9 +1401,9 @@ className="h-8 min-w-0 flex-1 whitespace-nowrap border-foreground/40 bg-backgrou
                 const isInactive = pkg.active === false;
                 const isOffline = pkg.is_online === false;
       // COMMENTED OUT: mashup packages deactivated
-      const isMTNMashup = false; // pkg.network === "mtn_mashup" || pkg.network === "mashup";
+      const isMTNMashup = pkg.network === "mtn_mashup" || pkg.network === "mashup";
       // Show Express badge only on specific mtn_mashup packages (matching flyer image)
-      const showExpress = false; // pkg.network === "mtn_mashup" && ["125mins + 0.36GB", "360mins + 0.87GB", "700mins + 1.6GB", "1.7GB", "3.4GB", "6.8GB", "8.5GB", "10.2GB", "20GB"].includes(pkg.size_gb_text || "");
+      const showExpress = pkg.network === "mtn_mashup" && ["125mins + 0.36GB", "360mins + 0.87GB", "700mins + 1.6GB", "1.7GB", "3.4GB", "6.8GB", "8.5GB", "10.2GB", "20GB"].includes(pkg.size_gb_text || "");
                 return (
                   <Card 
                     key={pkg.id} 
@@ -1416,7 +1413,7 @@ className="h-8 min-w-0 flex-1 whitespace-nowrap border-foreground/40 bg-backgrou
                   >
                     <CardContent className="p-6 text-center space-y-4">
                       {(isInactive || isOffline) && (
-                        <PackageStatusIndicator status={isOffline ? "offline" : "not_available"} />
+                        <PackageStatusIndicator status={isOffline ? "offline" : "not_available"} note={pkg.inactive_note} />
                       )}
                       {isMTNMashup ? (
                         <>
@@ -1434,7 +1431,7 @@ className="h-8 min-w-0 flex-1 whitespace-nowrap border-foreground/40 bg-backgrou
                         </>
                       ) : (
                         <>
-                          <p className="font-display text-4xl font-extrabold leading-none text-white">{pkg.size_gb_text || `${pkg.size_gb}GB`}</p>
+                          <p className="font-display text-4xl font-extrabold leading-none text-white">{getPackageDisplayName(pkg)}</p>
                           <p className="text-sm font-bold uppercase" style={{ color: getNetworkColor(pkg.network) }}>{formatNetworkName(pkg.network)}</p>
                           <div className="space-y-1 leading-tight">{theme.show_agent_price && <p className="text-xs font-semibold text-white/60">Agent price: <span className="text-cyan-300">GHC {Number(pkg.price).toFixed(2)}</span></p>}{theme.show_subsubagent_price && <p className="text-xs font-semibold text-white/60">Subagent price: <span className="text-cyan-300">GHC {Number(price).toFixed(2)}</span></p>}<p className="text-xs font-semibold text-white/75">Your price:</p><p className="text-2xl font-extrabold text-white">GHC {Number(price).toFixed(2)}</p></div>
                           <Button size="lg" disabled={isInactive} className="mt-1 h-9 w-full rounded-full border border-white/30 bg-white/10 font-bold text-white hover:bg-white/20" onClick={(event) => { event.stopPropagation(); if (!isInactive) { setPaymentPkg(pkg); setPaymentOpen(true); } }}>{isInactive ? "Not Available" : "Buy Now"}</Button>
