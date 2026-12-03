@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canReportChatOrder, chatOrderStatus } from '../lib/chatOrderStatus';
+import { canReportChatOrder, chatOrderStatus, isDeliveredChatOrder } from '../lib/chatOrderStatus';
 
 describe('chat order report eligibility', () => {
   it.each(['waiting', 'in-queue', 'number verifying', 'number_verifying', 'pending', 'processing', 'failed'])('does not allow %s orders', status => {
@@ -8,11 +8,14 @@ describe('chat order report eligibility', () => {
     expect(canReportChatOrder({ status: derived, can_report: true })).toBe(false);
   });
 
-  it('allows delivered and completed orders', () => {
-    for (const order_status of ['delivered', 'completed']) {
-      const status = chatOrderStatus({ order_status, status: 'paid' });
-      expect(canReportChatOrder({ status })).toBe(true);
-    }
+  it('only allows an explicitly delivered order', () => {
+    expect(isDeliveredChatOrder({ order_status: 'delivered', status: 'paid' })).toBe(true);
+    expect(isDeliveredChatOrder({ fulfillment_status: 'delivered', status: 'paid' })).toBe(true);
+    expect(isDeliveredChatOrder({ order_status: 'completed', status: 'paid' })).toBe(false);
+    expect(isDeliveredChatOrder({ order_status: 'processing', fulfillment_status: 'delivered' })).toBe(false);
+    expect(isDeliveredChatOrder({ order_status: 'delivered', status: 'failed' })).toBe(false);
+    expect(canReportChatOrder({ status: 'delivered' })).toBe(false);
+    expect(canReportChatOrder({ status: 'delivered', can_report: true })).toBe(true);
   });
 
   it('does not treat supplier handoff as delivery for special networks', () => {
