@@ -241,6 +241,7 @@ const UserDashboard = () => {
 
   // API Orders state
   const [apiOrders, setApiOrders] = useState<any[]>([]);
+  const [apiOrdersLoadedFor, setApiOrdersLoadedFor] = useState<string | null>(null);
   const { isReported } = useReportedOrders([...orders, ...apiOrders]);
   const [loadingApiOrders, setLoadingApiOrders] = useState(false);
   const [apiOrdersSearch, setApiOrdersSearch] = useState("");
@@ -319,32 +320,22 @@ const UserDashboard = () => {
   const [registrationFee, setRegistrationFee] = useState<number>(0);
   const [registrationFeeLoading, setRegistrationFeeLoading] = useState(false);
   const [showAgentLoginPopup, setShowAgentLoginPopup] = useState(false);
-  const lastSignInAt = (user as { last_sign_in_at?: string } | null)?.last_sign_in_at ?? "";
+  const agentPopupShownFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!user?.id || isImpersonating) return;
-    const storageKey = `jb_agent_login_popup_${user.id}_${lastSignInAt}`;
-    try {
-      if (sessionStorage.getItem(storageKey)) return;
-    } catch {
-      // Storage can be blocked; the popup then shows once per page load.
-    }
+    if (!user?.id || isImpersonating || apiOrdersLoadedFor !== user.id || apiOrders.length > 0 || agentPopupShownFor.current === user.id) return;
     let cancelled = false;
     supabase
       .from("agent_stores")
       .select("id")
       .eq("user_id", user.id)
       .limit(1)
-      .then(({ data }) => {
-        if (cancelled || (data && data.length > 0)) return;
-        try {
-          sessionStorage.setItem(storageKey, "1");
-        } catch {
-          // Ignore blocked storage.
-        }
+      .then(({ data, error }) => {
+        if (cancelled || error || (data && data.length > 0)) return;
+        agentPopupShownFor.current = user.id;
         setShowAgentLoginPopup(true);
       });
     return () => { cancelled = true; };
-  }, [user?.id, lastSignInAt, isImpersonating]);
+  }, [user?.id, isImpersonating, apiOrdersLoadedFor, apiOrders.length]);
 
   // Menu navigation
   const [activeMenu, setActiveMenu] = useState(() => {
@@ -697,11 +688,12 @@ const UserDashboard = () => {
   setLoadingApiOrders(true);
     try {
   // API orders can be owned by either the auth identity or the api_users row.
-  const { data: apiIdentity } = await supabase
+  const { data: apiIdentity, error: identityError } = await supabase
   .from("api_users")
   .select("id, identity_id")
   .eq("identity_id", targetUserId)
   .maybeSingle();
+  if (identityError) throw identityError;
   const ownerFilter = apiIdentity?.id && apiIdentity.id !== targetUserId
     ? `user_id.eq.${targetUserId},user_id.eq.${apiIdentity.id}`
     : `user_id.eq.${targetUserId}`;
@@ -721,6 +713,7 @@ const UserDashboard = () => {
 
   const loadedApiOrders = orders ?? [];
   setApiOrders(loadedApiOrders);
+  setApiOrdersLoadedFor(targetUserId);
   setOrders((currentOrders) => {
     const merged = [...currentOrders, ...loadedApiOrders];
     return Array.from(new Map(merged.map((order) => [order.id, order])).values()).sort(
@@ -1111,7 +1104,7 @@ const UserDashboard = () => {
         {activeMenu === "api-info" ? (
           <ApiKnowledgeGate confirmed={apiAccessConfirmed} onConfirm={() => setApiAccessConfirmed(true)} onBack={() => setActiveMenu("overview")}>
             <Tabs defaultValue="api-key" className="w-full">
-              <TabsList className="grid w-full grid-cols-3">
+              <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="api-key">API Key</TabsTrigger>
                 <TabsTrigger value="api-docs">API Docs</TabsTrigger>
               </TabsList>
@@ -1470,6 +1463,7 @@ case "api-key":
               <div className="flex flex-wrap items-start justify-center md:justify-start gap-3">
                 <div className="p-3 bg-primary/20 rounded-lg">
                   <p className="text-2xl font-bold font-mono text-primary">{USSD_CODES.secondary}</p>
+                  <p className="text-sm font-semibold text-foreground">Access code: 1</p>
                 </div>
               </div>
             </div>

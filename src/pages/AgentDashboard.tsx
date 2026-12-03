@@ -659,6 +659,40 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
   const [afaTabActive, setAfaTabActive] = useState("register");
   useEffect(() => { if (activeTab !== "afa") setAfaTabActive("register"); }, [activeTab]);
   const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa">("cheap-data");
+  const apiDocsRef = useRef<HTMLDivElement>(null);
+  const [downloadingDocs, setDownloadingDocs] = useState(false);
+  const apiDocTabs: { id: typeof apiDocTab; label: string }[] = [
+    { id: "cheap-data", label: "Cheap Data" }, { id: "social-boost", label: "Social Boost" },
+    { id: "data-airtime", label: "Data & Airtime" }, { id: "utilities", label: "Utilities" },
+    { id: "bulk-sms", label: "Bulk SMS" }, { id: "afa", label: "AFA API" },
+  ];
+  const downloadApiDocs = async (scope: "current" | "all") => {
+    if (downloadingDocs) return;
+    setDownloadingDocs(true);
+    const original = apiDocTab;
+    try {
+      const targets = scope === "all" ? apiDocTabs : apiDocTabs.filter((tab) => tab.id === original);
+      const sections: string[] = [];
+      for (const tab of targets) {
+        if (scope === "all") {
+          setApiDocTab(tab.id);
+          await new Promise((resolve) => setTimeout(resolve, 700));
+        }
+        sections.push(`${"=".repeat(60)}\n${tab.label.toUpperCase()} API DOCUMENTATION\n${"=".repeat(60)}\n\n${apiDocsRef.current?.innerText?.trim() ?? ""}`);
+      }
+      const url = URL.createObjectURL(new Blob([sections.join("\n\n\n")], { type: "text/plain;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = scope === "all" ? "justbuy-api-docs-all.txt" : `justbuy-api-docs-${original}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      setApiDocTab(original);
+      setDownloadingDocs(false);
+    }
+  };
 
   // API Orders state
   const [apiOrders, setApiOrders] = useState<any[]>([]);
@@ -4134,6 +4168,12 @@ handleMobileNumberChange(digits);
 <Button type="button" variant={apiDocTab === "bulk-sms" ? "secondary" : "ghost"} className={apiDocTab === "bulk-sms" ? "bg-background" : ""} onClick={() => setApiDocTab("bulk-sms")}>Bulk SMS</Button>
   <Button type="button" variant={apiDocTab === "afa" ? "secondary" : "ghost"} className={apiDocTab === "afa" ? "bg-background" : ""} onClick={() => setApiDocTab("afa")}>AFA API</Button>
   </div>
+  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3">
+    <span className="text-sm text-muted-foreground">Download documentation:</span>
+    <Button type="button" size="sm" variant="outline" disabled={downloadingDocs} onClick={() => void downloadApiDocs("current")}><Download className="mr-2 h-4 w-4" />{apiDocTabs.find((tab) => tab.id === apiDocTab)?.label} only</Button>
+    <Button type="button" size="sm" disabled={downloadingDocs} onClick={() => void downloadApiDocs("all")}>{downloadingDocs ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}{downloadingDocs ? "Preparing..." : "All documentation"}</Button>
+  </div>
+  <div ref={apiDocsRef} className="space-y-6">
   {apiDocTab === "afa" && <AfaApiDocs />}
 {apiDocTab === "data-airtime" && <PartnerServicesApiDocs variant="data-airtime" />}
   {apiDocTab === "utilities" && <PartnerServicesApiDocs variant="utilities" />}
@@ -4253,6 +4293,7 @@ handleMobileNumberChange(digits);
               </Card>
             </div>
             </>}
+  </div>
 </ApiKnowledgeGate>
           </TabsContent>
 
@@ -4368,7 +4409,7 @@ handleMobileNumberChange(digits);
           {/* ============================= API KEY ============================= */}
           <TabsContent value="api-key" className="mt-0 space-y-4">
 <ApiKnowledgeGate confirmed={apiAccessConfirmed} onConfirm={() => setApiAccessConfirmed(true)} onBack={() => setActiveTab("overview")}>
-  <div className="grid grid-cols-3 gap-2 rounded-xl bg-muted p-1">
+  <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-1">
     <Button type="button" variant="secondary" className="bg-background" onClick={() => setActiveTab("api-key")}>API Key</Button>
     
     <Button type="button" variant="ghost" onClick={() => setActiveTab("api-docs")}>API Docs</Button>
