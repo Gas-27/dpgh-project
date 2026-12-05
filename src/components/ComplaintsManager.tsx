@@ -51,6 +51,8 @@ interface Complaint {
     subagent_store_id?: string;
     customer_id?: string;
     customer_number?: string;
+    fulfillment_provider?: string | null;
+    purchase_provider?: string | null;
   };
   agent_stores?: {
     store_name: string;
@@ -99,6 +101,7 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [networkFilter, setNetworkFilter] = useState<string>("all");
+  const [providerFilter, setProviderFilter] = useState<string>("all");
   const [activeTab, setActiveTab] = useState<"all" | "storefront" | "agent" | "subagent" | "sub-subagent" | "api_order">(isAgent ? "agent" : "all");
   const [tableError, setTableError] = useState(false);
   const [columnsMissing, setColumnsMissing] = useState(false);
@@ -173,7 +176,7 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
       // Orders are protected by RLS, so the admin complaint view loads the
       // minimal order fields through the server-side admin endpoint.
       const ordersPromise = orderIds.length
-        ? supabase.from("orders").select("id, network, size_gb, package_id, amount, status, order_status, fulfillment_status, created_at, updated_at, agent_store_id, subagent_store_id, customer_id, customer_number").in("id", orderIds.slice(0, 500)).then(({ data }) => ({ orders: data ?? [] }))
+        ? supabase.from("orders").select("id, network, size_gb, package_id, amount, status, order_status, fulfillment_status, created_at, updated_at, agent_store_id, subagent_store_id, customer_id, customer_number, fulfillment_provider, purchase_provider").in("id", orderIds.slice(0, 500)).then(({ data }) => ({ orders: data ?? [] }))
         : Promise.resolve({ orders: [] });
 
       const [ordersResult, agentsResult, subagentsResult] = await Promise.all([
@@ -230,8 +233,15 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
       (c.subagent_stores?.store_name || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
 
       (c.order_id || "").toLowerCase().includes(searchTerm.toLowerCase());
-    return typeMatch && networkMatch && searchMatch;
+    const providerMatch =
+      providerFilter === "all" ||
+      (providerFilter === "unknown"
+        ? !complaintProvider(c)
+        : complaintProvider(c) === providerFilter);
+    return typeMatch && networkMatch && providerMatch && searchMatch;
   });
+
+  const providerOptions = [...new Set(complaints.map(complaintProvider).filter(Boolean))].sort();
 
   const updateComplaintStatus = async (id: string, newStatus: string) => {
     try {
@@ -427,6 +437,9 @@ ALTER TYPE public.app_role ADD VALUE IF NOT EXISTS 'sub_admin';`}
                   setSearchTerm={(v) => { setSearchTerm(v); setPage(1); }}
                   networkFilter={networkFilter}
                   setNetworkFilter={(v) => { setNetworkFilter(v); setPage(1); }}
+                  providerFilter={providerFilter}
+                  setProviderFilter={(v) => { setProviderFilter(v); setPage(1); }}
+                  providerOptions={providerOptions}
                   selectedComplaints={selectedComplaints}
                   setSelectedComplaints={setSelectedComplaints}
                   selectAll={selectAll}
@@ -462,6 +475,9 @@ ALTER TYPE public.app_role ADD VALUE IF NOT EXISTS 'sub_admin';`}
                 setSearchTerm={(v) => { setSearchTerm(v); setPage(1); }}
                 networkFilter={networkFilter}
                 setNetworkFilter={(v) => { setNetworkFilter(v); setPage(1); }}
+                providerFilter={providerFilter}
+                setProviderFilter={(v) => { setProviderFilter(v); setPage(1); }}
+                providerOptions={providerOptions}
                 selectedComplaints={selectedComplaints}
                 setSelectedComplaints={setSelectedComplaints}
                 selectAll={selectAll}
@@ -782,6 +798,9 @@ interface ComplaintsTableProps {
   setSearchTerm: (v: string) => void;
   networkFilter: string;
   setNetworkFilter: (v: string) => void;
+  providerFilter: string;
+  setProviderFilter: (v: string) => void;
+  providerOptions: string[];
   selectedComplaints: Set<string>;
   setSelectedComplaints: (s: Set<string>) => void;
   selectAll: boolean;
@@ -798,9 +817,14 @@ interface ComplaintsTableProps {
   readOnly?: boolean;
 }
 
+function complaintProvider(c: Complaint): string {
+  return (c.orders?.fulfillment_provider || c.orders?.purchase_provider || "").trim().toLowerCase();
+}
+
 function ComplaintsTable({
   complaints, searchTerm, setSearchTerm,
   networkFilter, setNetworkFilter,
+  providerFilter, setProviderFilter, providerOptions,
   selectedComplaints, setSelectedComplaints,
   selectAll, setSelectAll,
   bulkUpdating, bulkUpdateStatus, updateComplaintStatus,
@@ -869,6 +893,18 @@ function ComplaintsTable({
             <option value="telecel_special">Telecel Special</option>
           </select>
         </div>
+        <select
+          aria-label="Filter by provider the order was sent to"
+          value={providerFilter}
+          onChange={e => setProviderFilter(e.target.value)}
+          className="text-sm border border-border rounded-md bg-background px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-primary"
+        >
+          <option value="all">All Providers</option>
+          {providerOptions.map((p) => (
+            <option key={p} value={p}>{p}</option>
+          ))}
+          <option value="unknown">Unknown provider</option>
+        </select>
         {!readOnly && selectedComplaints.size > 0 && (
           <>
             <button

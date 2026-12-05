@@ -27,8 +27,11 @@ const toText = (value: number | null | undefined): string =>
 
 const costKey = (packageId: string, provider: string) => `${packageId}|${provider}`;
 
+const ALWAYS_LISTED_PROVIDERS = ["tsk"];
+
 function providersFor(pkg: ProfitDataPackage): string[] {
-  return (pkg.providers_used ?? []).filter((provider) => provider && provider !== ALL_PROVIDERS);
+  const used = (pkg.providers_used ?? []).filter((provider) => provider && provider !== ALL_PROVIDERS);
+  return [...new Set([...used, ...ALWAYS_LISTED_PROVIDERS])];
 }
 
 type ParsedValue = { ok: true; value: number | null } | { ok: false };
