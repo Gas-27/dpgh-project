@@ -47,7 +47,12 @@ const providerCatalog = [
   { key: "tsk", label: "TSK Connect" },
 ];
 
-type ApiFirstRow = { network_key: string; primary_provider_key: string; fallback_provider_key: string | null; enabled: boolean; updated_at: string };
+type ApiFirstRow = { network_key: string; primary_provider_key: string; fallback_provider_key: string | null; enabled: boolean; apply_to: string; updated_at: string };
+const apiFirstApplyTo = [
+  { key: "api", label: "API orders only" },
+  { key: "site", label: "Site orders only" },
+  { key: "both", label: "API + site orders" },
+];
 const apiFirstNetworks = [
   { key: "mtn", label: "MTN" },
   { key: "mtn_express", label: "MTN Express" },
@@ -102,15 +107,15 @@ export default function NetworkProviderRoutingAdmin() {
 
   const loadApiFirst = async () => {
     setApiFirstLoading(true);
-    const { data, error } = await supabase.from("network_api_first_routes" as never).select("network_key,primary_provider_key,fallback_provider_key,enabled,updated_at");
+    const { data, error } = await supabase.from("network_api_first_routes" as never).select("network_key,primary_provider_key,fallback_provider_key,enabled,apply_to,updated_at");
     if (error) toast({ title: "Could not load API-first routing", description: error.message, variant: "destructive" });
     else setApiFirst((data ?? []) as unknown as ApiFirstRow[]);
     setApiFirstLoading(false);
   };
 
-  const updateApiFirst = async (networkKey: string, enabled: boolean, fallback: string | null) => {
+  const updateApiFirst = async (networkKey: string, enabled: boolean, fallback: string | null, applyTo: string) => {
     setApiFirstSaving(networkKey);
-    const { data, error } = await supabase.rpc("admin_set_api_first_route" as never, { p_network_key: networkKey, p_enabled: enabled, p_primary_provider_key: "tsk", p_fallback_provider_key: fallback } as never);
+    const { data, error } = await supabase.rpc("admin_set_api_first_route" as never, { p_network_key: networkKey, p_enabled: enabled, p_primary_provider_key: "tsk", p_fallback_provider_key: fallback, p_apply_to: applyTo } as never);
     if (error) toast({ title: "Not saved", description: error.message, variant: "destructive" });
     else {
       const saved = (Array.isArray(data) ? data[0] : data) as unknown as ApiFirstRow | null;
@@ -218,8 +223,8 @@ export default function NetworkProviderRoutingAdmin() {
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-4">
         <div>
-          <CardTitle className="flex items-center gap-2"><Route className="size-5" /> API orders: TSK Connect first (fallback if rejected)</CardTitle>
-          <CardDescription>When on, MTN / MTN Express / Telecel orders from API users are sent to TSK Connect first. If TSK rejects the order (e.g. number not verified), it is automatically sent to the fallback provider. Site, store and USSD orders are not affected.</CardDescription>
+          <CardTitle className="flex items-center gap-2"><Route className="size-5" /> TSK Connect first (fallback if rejected)</CardTitle>
+          <CardDescription>When on, orders on that network go to TSK Connect first. If TSK rejects or fails an order, it is sent to the fallback provider automatically — the customer is never refunded for it. Choose whether this applies to API orders, site orders (website, stores, USSD, wallet), or both.</CardDescription>
         </div>
         <Button variant="outline" size="sm" onClick={() => void loadApiFirst()} disabled={apiFirstLoading}><RefreshCw data-icon="inline-start" /> Refresh</Button>
       </CardHeader>
@@ -227,17 +232,19 @@ export default function NetworkProviderRoutingAdmin() {
         {apiFirstLoading ? <div className="flex items-center gap-2 py-6 text-muted-foreground"><Loader2 className="animate-spin" /> Loading...</div> : (
           <div className="overflow-x-auto rounded-lg border">
             <table className="w-full text-sm">
-              <thead className="bg-muted/50"><tr><th className="p-3 text-left font-medium">Network</th><th className="p-3 text-left font-medium">Enabled</th><th className="p-3 text-left font-medium">Fallback provider</th><th className="p-3 text-left font-medium">Updated</th></tr></thead>
+              <thead className="bg-muted/50"><tr><th className="p-3 text-left font-medium">Network</th><th className="p-3 text-left font-medium">Enabled</th><th className="p-3 text-left font-medium">Fallback provider</th><th className="p-3 text-left font-medium">Applies to</th><th className="p-3 text-left font-medium">Updated</th></tr></thead>
               <tbody>
                 {apiFirstNetworks.map((network) => {
                   const row = apiFirst.find((r) => r.network_key === network.key);
                   const busy = apiFirstSaving === network.key;
                   const enabled = row?.enabled ?? false;
                   const fallback = row?.fallback_provider_key ?? null;
+                  const applyTo = row?.apply_to ?? "api";
                   return <tr key={network.key} className="border-t">
                     <td className="p-3 font-medium">{network.label}</td>
-                    <td className="p-3"><Switch checked={enabled} onCheckedChange={(checked) => void updateApiFirst(network.key, checked, fallback)} disabled={busy} aria-label={`${network.label} TSK first enabled`} /></td>
-                    <td className="p-3"><div className="flex min-w-52 items-center gap-2"><Select value={fallback ?? NORMAL_ROUTE} onValueChange={(value) => void updateApiFirst(network.key, enabled, value === NORMAL_ROUTE ? null : value)} disabled={busy}><SelectTrigger aria-label={`${network.label} fallback provider`}><SelectValue /></SelectTrigger><SelectContent><SelectItem value={NORMAL_ROUTE}>Normal route for this network</SelectItem>{apiFirstFallbacks.map((p) => <SelectItem key={p.key} value={p.key}>{p.label}</SelectItem>)}</SelectContent></Select>{busy && <Loader2 className="size-4 animate-spin text-muted-foreground" />}</div></td>
+                    <td className="p-3"><Switch checked={enabled} onCheckedChange={(checked) => void updateApiFirst(network.key, checked, fallback, applyTo)} disabled={busy} aria-label={`${network.label} TSK first enabled`} /></td>
+                    <td className="p-3"><div className="flex min-w-52 items-center gap-2"><Select value={fallback ?? NORMAL_ROUTE} onValueChange={(value) => void updateApiFirst(network.key, enabled, value === NORMAL_ROUTE ? null : value, applyTo)} disabled={busy}><SelectTrigger aria-label={`${network.label} fallback provider`}><SelectValue /></SelectTrigger><SelectContent><SelectItem value={NORMAL_ROUTE}>Normal route for this network</SelectItem>{apiFirstFallbacks.map((p) => <SelectItem key={p.key} value={p.key}>{p.label}</SelectItem>)}</SelectContent></Select>{busy && <Loader2 className="size-4 animate-spin text-muted-foreground" />}</div></td>
+                    <td className="p-3"><div className="min-w-40"><Select value={applyTo} onValueChange={(value) => void updateApiFirst(network.key, enabled, fallback, value)} disabled={busy}><SelectTrigger aria-label={`${network.label} applies to`}><SelectValue /></SelectTrigger><SelectContent>{apiFirstApplyTo.map((o) => <SelectItem key={o.key} value={o.key}>{o.label}</SelectItem>)}</SelectContent></Select></div></td>
                     <td className="p-3 text-xs text-muted-foreground">{row?.updated_at ? new Date(row.updated_at).toLocaleString() : "-"}</td>
                   </tr>;
                 })}
