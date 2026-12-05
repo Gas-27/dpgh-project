@@ -182,12 +182,27 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
       const ORDER_CHUNK = 150;
       const orderChunks: string[][] = [];
       for (let i = 0; i < orderIds.length; i += ORDER_CHUNK) orderChunks.push(orderIds.slice(i, i + ORDER_CHUNK) as string[]);
+      const accessToken = (await supabase.auth.getSession()).data.session?.access_token ?? "";
+      const loadOrderChunk = async (chunk: string[]): Promise<any[]> => {
+        // Admin endpoint bypasses RLS so provider data is always present; fall back to a direct query.
+        try {
+          const res = await fetch("/api/fetch-complaint-orders", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+            body: JSON.stringify({ orderIds: chunk }),
+          });
+          if (res.ok) {
+            const body = await res.json();
+            return body.orders ?? [];
+          }
+        } catch {
+          // use direct query below
+        }
+        const { data } = await supabase.from("orders").select("id, network, size_gb, package_id, amount, status, order_status, fulfillment_status, created_at, updated_at, agent_store_id, subagent_store_id, customer_id, customer_number, fulfillment_provider, purchase_provider, provider_attempts").in("id", chunk);
+        return data ?? [];
+      };
       const ordersPromise = orderChunks.length
-        ? Promise.all(
-            orderChunks.map((chunk) =>
-              supabase.from("orders").select("id, network, size_gb, package_id, amount, status, order_status, fulfillment_status, created_at, updated_at, agent_store_id, subagent_store_id, customer_id, customer_number, fulfillment_provider, purchase_provider, provider_attempts").in("id", chunk).then(({ data }) => data ?? []),
-            ),
-          ).then((parts) => ({ orders: parts.flat() }))
+        ? Promise.all(orderChunks.map(loadOrderChunk)).then((parts) => ({ orders: parts.flat() }))
         : Promise.resolve({ orders: [] });
 
       const [ordersResult, agentsResult, subagentsResult] = await Promise.all([
