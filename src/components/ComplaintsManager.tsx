@@ -54,6 +54,7 @@ interface Complaint {
     customer_number?: string;
     fulfillment_provider?: string | null;
     purchase_provider?: string | null;
+ provider_attempts?: Array<{ provider?: string; status?: string }> | null;
   };
   agent_stores?: {
     store_name: string;
@@ -184,7 +185,7 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
       const ordersPromise = orderChunks.length
         ? Promise.all(
             orderChunks.map((chunk) =>
-              supabase.from("orders").select("id, network, size_gb, package_id, amount, status, order_status, fulfillment_status, created_at, updated_at, agent_store_id, subagent_store_id, customer_id, customer_number, fulfillment_provider, purchase_provider").in("id", chunk).then(({ data }) => data ?? []),
+              supabase.from("orders").select("id, network, size_gb, package_id, amount, status, order_status, fulfillment_status, created_at, updated_at, agent_store_id, subagent_store_id, customer_id, customer_number, fulfillment_provider, purchase_provider, provider_attempts").in("id", chunk).then(({ data }) => data ?? []),
             ),
           ).then((parts) => ({ orders: parts.flat() }))
         : Promise.resolve({ orders: [] });
@@ -246,13 +247,13 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
     const providerMatch =
       providerFilter === "all" ||
       (providerFilter === "unknown"
-        ? !complaintProvider(c)
-        : complaintProvider(c) === providerFilter);
+        ? complaintProviders(c).length === 0
+        : complaintProviders(c).includes(providerFilter));
     const deliveredMatch = !deliveredOnly || isDeliveredOrder(c.orders);
     return typeMatch && networkMatch && providerMatch && deliveredMatch && searchMatch;
   });
 
-  const providerOptions = [...new Set([...KNOWN_PROVIDERS.map((p) => p.key), ...complaints.map(complaintProvider).filter(Boolean)])];
+  const providerOptions = [...new Set([...KNOWN_PROVIDERS.map((p) => p.key), ...complaints.flatMap(complaintProviders)])];
 
   const updateComplaintStatus = async (id: string, newStatus: string) => {
     try {
@@ -865,8 +866,17 @@ function isDeliveredOrder(order?: Complaint["orders"] | null): boolean {
     .some((v) => ["delivered", "completed"].includes(String(v).toLowerCase().replace(/[ _-]/g, "")));
 }
 
+const normalizeProvider = (v?: string | null) => String(v ?? "").trim().toLowerCase();
+
+// Every provider an order was ever sent to: current, purchase-time and all retry attempts.
+function complaintProviders(c: Complaint): string[] {
+  const o = c.orders;
+  const attempts = Array.isArray(o?.provider_attempts) ? o!.provider_attempts!.map((a) => normalizeProvider(a?.provider)) : [];
+  return [...new Set([normalizeProvider(o?.fulfillment_provider), normalizeProvider(o?.purchase_provider), ...attempts].filter(Boolean))];
+}
+
 function complaintProvider(c: Complaint): string {
-  return (c.orders?.fulfillment_provider || c.orders?.purchase_provider || "").trim().toLowerCase();
+  return complaintProviders(c)[0] ?? "";
 }
 
 function ComplaintsTable({
