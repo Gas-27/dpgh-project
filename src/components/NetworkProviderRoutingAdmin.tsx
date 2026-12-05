@@ -21,6 +21,9 @@ const networks = [
   { key: "mtn_mashup", label: "MTN Mashup" },
   { key: "mashup", label: "Mashup" },
   { key: "atbigtime", label: "AT BigTime" },
+  { key: "mtn_special", label: "MTN Special" },
+  { key: "telecel_special", label: "Telecel Special" },
+  { key: "mtn_bmi", label: "MTN BMI" },
 ];
 const fallbackRoutes: Record<string, Record<Flow, string>> = {
   mtn: { purchase: "dakazina", fulfillment: "dakazina" },
@@ -45,6 +48,13 @@ const providerCatalog = [
   { key: "fricopay", label: "Fricopay" },
   { key: "datamart", label: "Datamart" },
   { key: "tsk", label: "TSK Connect" },
+  { key: "maptech", label: "Maptech" },
+  { key: "fastdealsgh_mashup", label: "FastDealsGH MashUp" },
+  { key: "datamart_mashup", label: "DataMart MashUp" },
+  { key: "realest", label: "Realest Plug" },
+  { key: "datahubgh", label: "DataHubGH" },
+  { key: "hubnet", label: "Hubnet" },
+  { key: "bundlezonegh", label: "BundleZoneGH" },
 ];
 
 type ApiFirstRow = { network_key: string; primary_provider_key: string; fallback_provider_key: string | null; enabled: boolean; apply_to: string; updated_at: string };
@@ -211,7 +221,7 @@ export default function NetworkProviderRoutingAdmin() {
               <tbody>
                 {networks.map((network) => <tr key={network.key} className="border-t">
                   <td className="p-3 font-medium">{network.label}</td>
-                  {(["purchase", "fulfillment"] as Flow[]).map((flow) => { const row = routeFor(network.key, flow); const key = `${network.key}-${flow}`; return <td className="p-3" key={flow}><div className="flex min-w-52 items-center gap-2"><Select value={row.provider_key} onValueChange={(value) => void updateRoute(row, { provider_key: value })} disabled={saving === key}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{providersByFlow[flow].map((provider) => <SelectItem key={provider.key} value={provider.key}>{provider.label}</SelectItem>)}</SelectContent></Select><Switch checked={row.enabled} onCheckedChange={(checked) => void updateRoute(row, { enabled: checked })} disabled={saving === key} aria-label={`${network.label} ${flow} enabled`} />{saving === key && <Loader2 className="size-4 animate-spin text-muted-foreground" />}</div></td>; })}
+                  {(["purchase", "fulfillment"] as Flow[]).map((flow) => { const row = routeFor(network.key, flow); const key = `${network.key}-${flow}`; return <td className="p-3" key={flow}><div className="flex min-w-52 items-center gap-2"><Select value={row.provider_key} onValueChange={(value) => void updateRoute(row, { provider_key: value })} disabled={saving === key}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{providersByFlow[flow].map((provider) => <SelectItem key={provider.key} value={provider.key}>{provider.label}</SelectItem>)}{!providersByFlow[flow].some((provider) => provider.key === row.provider_key) && <SelectItem value={row.provider_key}>{row.provider_key}</SelectItem>}</SelectContent></Select><Switch checked={row.enabled} onCheckedChange={(checked) => void updateRoute(row, { enabled: checked })} disabled={saving === key} aria-label={`${network.label} ${flow} enabled`} />{saving === key && <Loader2 className="size-4 animate-spin text-muted-foreground" />}</div></td>; })}
                 </tr>)}
               </tbody>
             </table>
