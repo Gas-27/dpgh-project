@@ -12,7 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { PROHIBITED_TERMS_LABEL, findProhibitedTerm, prohibitedTermFromError } from "@/lib/marketplaceRules";
 import { GHANA_REGIONS } from "@/lib/ghanaRegions";
 import { uploadProductImage } from "@/lib/productImageUpload";
-import { Loader2, Plus, Trash2, Store, Wallet } from "lucide-react";
+import { Loader2, Plus, Trash2, Store, Wallet, Search } from "lucide-react";
 
 type StoreKind = "customer" | "agent" | "subagent" | "subsubagent";
 type Product = { id: string; created_at?: string; title: string; description: string; price: number; region?: string | null; image_urls: string[]; status: string; available: boolean; payment_mode?: "direct" | "whatsapp"; whatsapp_payment_number?: string | null; boost_global?: boolean; boost_global_expires_at?: string | null; boost_sitewide?: boolean; boost_sitewide_expires_at?: string | null };
@@ -32,6 +32,11 @@ const MAX_IMAGES = 4;
 export default function AgentProductStorePanel({ storeId, storeKind, supportPhone, walletBalance = 0, onWalletBalanceChange }: { storeId?: string; storeKind: StoreKind; supportPhone?: string; walletBalance?: number; onWalletBalanceChange?: (balance: number) => void }) {
   const { toast } = useToast();
   const [products, setProducts] = useState<Product[]>([]);
+  const [productSearch, setProductSearch] = useState("");
+  const normalizedSearch = productSearch.trim().toLowerCase();
+  const filteredProducts = normalizedSearch
+    ? products.filter(product => `${product.title} ${product.description} ${product.region ?? ""} ${product.price}`.toLowerCase().includes(normalizedSearch))
+    : products;
   const [freePostUsed, setFreePostUsed] = useState(false);
   const [paidLimit, setPaidLimit] = useState(0);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
@@ -51,6 +56,39 @@ export default function AgentProductStorePanel({ storeId, storeKind, supportPhon
   const [editingId, setEditingId] = useState<string | null>(null);
   const [autoRenew, setAutoRenew] = useState(true);
   const autoRenewTried = useRef(false);
+  const draftKey = storeId ? `product-post-draft:${storeKind}:${storeId}` : null;
+  const [draftReady, setDraftReady] = useState(false);
+
+  // Mobile browsers often reload the page while the photo picker or camera is open, so the unfinished post is kept for the tab session.
+  useEffect(() => {
+    setDraftReady(false);
+    if (!draftKey) return;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(draftKey) || "null");
+      if (saved) {
+        setTitle(saved.title || "");
+        setDescription(saved.description || "");
+        setPrice(saved.price || "");
+        setRegion(saved.region || "");
+        setPaymentMode(saved.paymentMode === "direct" ? "direct" : "whatsapp");
+        setPaymentNumber(current => saved.paymentNumber || current);
+        setImages(Array.isArray(saved.images) ? saved.images.filter((url: unknown) => typeof url === "string").slice(0, MAX_IMAGES) : []);
+      }
+    } catch {
+      sessionStorage.removeItem(draftKey);
+    }
+    setDraftReady(true);
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (!draftReady || !draftKey || editingId) return;
+    try {
+      if (!title && !description && !price && !region && images.length === 0) sessionStorage.removeItem(draftKey);
+      else sessionStorage.setItem(draftKey, JSON.stringify({ title, description, price, region, paymentMode, paymentNumber, images }));
+    } catch {
+      // Storage can be full or blocked; the draft is a convenience only.
+    }
+  }, [draftReady, draftKey, editingId, title, description, price, region, paymentMode, paymentNumber, images]);
 
   const blockedTerm = findProhibitedTerm(title, description);
   const activePaid = expiresAt ? new Date(expiresAt) > new Date() : false;
@@ -243,7 +281,7 @@ export default function AgentProductStorePanel({ storeId, storeKind, supportPhon
       {blockedTerm && <div role="alert" className="rounded-lg border border-destructive bg-destructive/10 p-3 text-sm text-destructive"><p className="font-semibold">You cannot post about services this site already offers.</p><p className="mt-1">We detected the word &quot;{blockedTerm}&quot; in your post. Remove it to continue. If you persist in posting what is not allowed, your account will be permanently deleted.</p></div>}
       <div className="grid gap-4 md:grid-cols-2"><div className="space-y-3"><div><Label>Product name</Label><Input value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Handmade sandals" /></div><div><Label>Description</Label><Textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="Describe the product, delivery, and important details." /></div><div><Label>Price (GHS)</Label><Input type="number" min="0" value={price} onChange={e => setPrice(e.target.value)} /></div><div><Label htmlFor="product-region">Region</Label><select id="product-region" value={region} onChange={e => setRegion(e.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="">Select a region</option>{GHANA_REGIONS.map(r => <option key={r} value={r}>{r}</option>)}</select></div><div className="space-y-2"><Label>Payment method</Label><p className="text-xs text-muted-foreground">Direct Paystack checkout is currently unavailable for store products. Buyers can contact you on WhatsApp to arrange payment.</p><select value={paymentMode} onChange={e => setPaymentMode(e.target.value as "direct" | "whatsapp")} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="direct" disabled>Accept payment directly on the site through our Paystack (Currently unavailable)</option><option value="whatsapp">Ask buyer to contact me on WhatsApp</option></select>{paymentMode === "whatsapp" && <Input value={paymentNumber} onChange={e => setPaymentNumber(e.target.value)} placeholder="WhatsApp payment number" />}</div></div><div className="space-y-3"><Label>Product images (up to 4)</Label><input ref={galleryInputRef} type="file" accept="image/png,image/jpeg,image/webp" multiple className="hidden" onChange={handleGalleryFiles} /><button type="button" onClick={() => galleryInputRef.current?.click()} className="flex min-h-32 w-full flex-col items-center justify-center rounded-xl border-2 border-dashed border-primary/40 bg-primary/5 p-4 text-center transition hover:border-primary hover:bg-primary/10"><Plus className="mb-2 h-6 w-6 text-primary" /><span className="font-medium">Choose images from gallery</span><span className="text-xs text-muted-foreground">PNG, JPG, or WebP · maximum 5 MB each</span></button>{(images.length > 0 || uploadingCount > 0) && <div className="grid grid-cols-2 gap-3">{images.map((image, index) => <div className="group relative overflow-hidden rounded-xl border" key={`${image.slice(-24)}-${index}`}><img src={image} alt={`Product preview ${index + 1}`} className="aspect-square w-full object-cover" /><Button type="button" size="icon" variant="destructive" className="absolute right-2 top-2 h-8 w-8 opacity-0 transition group-hover:opacity-100" onClick={() => setImages(current => current.filter((_, i) => i !== index))}><Trash2 className="h-4 w-4" /></Button></div>)}{Array.from({ length: uploadingCount }).map((_, index) => <div key={`uploading-${index}`} className="flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-xl border bg-muted/40 text-xs text-muted-foreground" role="status"><Loader2 className="h-5 w-5 animate-spin" />Uploading…</div>)}</div>}<p className="text-xs text-muted-foreground">{images.length}/{MAX_IMAGES} images selected</p></div></div><div className="flex flex-wrap gap-2"><Button onClick={addProduct} disabled={uploadingCount > 0 || saving || !title.trim() || !price || (!editingId && needsExtraCharge && walletBalance < EXTRA_POST_PRICE)}>{saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{editingId ? "Save changes" : remaining < 1 ? "Renew to post more" : "Post product"}</Button>{editingId && <Button type="button" variant="outline" onClick={resetForm} disabled={saving}>Cancel editing</Button>}</div>
     </CardContent></Card>
-    <Card><CardHeader><CardTitle>Your product posts</CardTitle></CardHeader><CardContent>{loading ? <Loader2 className="h-5 w-5 animate-spin" /> : products.length === 0 ? <p className="text-sm text-muted-foreground">No products posted yet.</p> : <div className="grid gap-3 md:grid-cols-2">{products.map(product => {
+    <Card><CardHeader><CardTitle>Your product posts</CardTitle></CardHeader><CardContent>{!loading && products.length > 0 && <div className="relative mb-4"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><Input type="search" value={productSearch} onChange={e => setProductSearch(e.target.value)} placeholder="Search your products" aria-label="Search your products" className="pl-9" /></div>}{loading ? <Loader2 className="h-5 w-5 animate-spin" /> : products.length === 0 ? <p className="text-sm text-muted-foreground">No products posted yet.</p> : filteredProducts.length === 0 ? <p className="text-sm text-muted-foreground">No products match your search.</p> : <div className="grid gap-3 md:grid-cols-2">{filteredProducts.map(product => {
       const globalActive = product.boost_global && product.boost_global_expires_at && new Date(product.boost_global_expires_at) > new Date();
       const sitewideActive = product.boost_sitewide && product.boost_sitewide_expires_at && new Date(product.boost_sitewide_expires_at) > new Date();
       return <div key={product.id} className="rounded-lg border p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{product.title}</p><p className="text-sm text-muted-foreground">GHS {Number(product.price).toFixed(2)}</p>{product.created_at && <p className="text-xs text-muted-foreground">Posted {new Date(product.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>}</div><Badge variant={product.status === "active" ? "default" : "outline"}>{product.status}</Badge></div><p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{product.description}</p>

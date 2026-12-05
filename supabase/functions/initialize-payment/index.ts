@@ -739,6 +739,78 @@ Deno.serve(async (req) => {
     // ==========================
     // PUBLIC SMS CAMPAIGN PAYMENT
     // ==========================
+    // ==========================
+    // PUBLIC AD-NUMBER PACK (sold on its own)
+    // ==========================
+    if (metadata?.type === "sms_number_pack") {
+      const packPrices: Record<number, number> = { 250: 1.5, 500: 3, 1000: 6 };
+      const packCount = Number(metadata.generate_count);
+      const baseAmount = packPrices[packCount];
+      const network = ["mixed", "mtn", "telecel"].includes(String(metadata.generate_network))
+        ? String(metadata.generate_network)
+        : "mixed";
+      const cleanPhone = String(phone || "").replace(/\D/g, "");
+      const paymentEmail = String(email || `numbers-${cleanPhone || Date.now()}@dataplug.store`)
+        .trim()
+        .toLowerCase();
+
+      if (!baseAmount || !/^\d{9,15}$/.test(cleanPhone)) {
+        return new Response(
+          JSON.stringify({ error: "Choose a valid pack and enter a valid phone number" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const feeAmount = Math.round(baseAmount * (PAYSTACK_FEE_PERCENT / 100) * 100) / 100;
+      const totalAmount = Math.round((baseAmount + feeAmount) * 100) / 100;
+      const requestedCallback = typeof callback_url === "string" ? callback_url.trim() : "";
+      const safeCallback = /^https:\/\/(?!localhost|127\.0\.0\.1)[^\s]+$/i.test(requestedCallback)
+        ? requestedCallback
+        : "https://dataplug.store/packages";
+
+      const paystackRes = await fetch("https://api.paystack.co/transaction/initialize", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${PAYSTACK_SECRET_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: paymentEmail,
+          amount: Math.round(totalAmount * 100),
+          currency: "GHS",
+          callback_url: safeCallback,
+          metadata: {
+            type: "sms_number_pack",
+            phone: cleanPhone,
+            base_amount: baseAmount,
+            fee_amount: feeAmount,
+            generate_count: packCount,
+            generate_network: network,
+            sales_channel: metadata.sales_channel === "storefront" ? "storefront" : "packages",
+          },
+        }),
+      });
+
+      const paystackResult = await paystackRes.json().catch(() => ({}));
+      if (!paystackRes.ok || !paystackResult?.status || !paystackResult?.data?.authorization_url) {
+        console.error("[NUMBER PACK] Paystack initialization failed", paystackRes.status, paystackResult);
+        return new Response(
+          JSON.stringify({ error: paystackResult?.message || "Payment could not be started" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          authorization_url: paystackResult.data.authorization_url,
+          reference: paystackResult.data.reference,
+          amount: totalAmount,
+          base_amount: baseAmount,
+        }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     if (metadata?.type === "sms_campaign") {
       const recipients = Array.isArray(metadata.recipients)
         ? metadata.recipients
@@ -789,6 +861,15 @@ Deno.serve(async (req) => {
         );
       }
 
+      const bundlePackPrices: Record<number, number> = { 250: 1.5, 500: 3, 1000: 6 };
+      const bundleCount = Number(metadata.generate_count) || 0;
+      if (bundleCount > 0 && (!bundlePackPrices[bundleCount] || baseAmount < bundlePackPrices[bundleCount])) {
+        return new Response(
+          JSON.stringify({ error: "The amount does not cover the selected number pack" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
       const feeAmount =
         Math.round(baseAmount * (PAYSTACK_FEE_PERCENT / 100) * 100) / 100;
 
@@ -828,6 +909,9 @@ Deno.serve(async (req) => {
               phone: cleanPhone,
               base_amount: baseAmount,
               fee_amount: feeAmount,
+              generate_count: [250, 500, 1000].includes(Number(metadata.generate_count)) ? Number(metadata.generate_count) : 0,
+              generate_network: ["mixed", "mtn", "telecel"].includes(String(metadata.generate_network)) ? String(metadata.generate_network) : "mixed",
+              sales_channel: metadata.sales_channel === "storefront" ? "storefront" : "packages",
               owner_type: metadata.owner_type || "customer",
               owner_id: metadata.owner_id || null,
               user_id: metadata.user_id || null,

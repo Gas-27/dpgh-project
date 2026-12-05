@@ -78,12 +78,12 @@ export default function ApiWeeklyTargetMeter({ identityId, minOrders = 0 }: { id
       const [{ count: totalCount }, { count: weeklyCount }, { data: settings }, { data: existingRequest }] = await Promise.all([
         db
           .from("orders")
-          .select("id", { count: "exact", head: true })
+          .select("id", { count: "estimated", head: true })
           .eq("api_user", apiUser.id)
           .not("order_status", "in", EXCLUDED_STATUSES),
         db
           .from("orders")
-          .select("id", { count: "exact", head: true })
+          .select("id", { count: "estimated", head: true })
           .eq("api_user", apiUser.id)
           .not("order_status", "in", EXCLUDED_STATUSES)
           .gte("created_at", getWeekStartIso()),

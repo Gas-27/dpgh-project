@@ -28,9 +28,12 @@ const sourceLabel = (source: string | null) => {
   return 'Storefront';
 };
 
+const normalizeStatus = (status: string | null) => (status || 'pending').trim().toLowerCase();
+
 const statusVariant = (status: string | null) => {
-  if (status === 'completed') return 'default' as const;
-  if (status === 'pending' || status === 'processing') return 'secondary' as const;
+  const s = normalizeStatus(status);
+  if (s === 'completed' || s === 'active' || s === 'verified' || s === 'delivered') return 'default' as const;
+  if (s === 'pending' || s === 'processing' || s === 'waiting') return 'secondary' as const;
   return 'destructive' as const;
 };
 
@@ -58,7 +61,17 @@ export default function AFAHistory({ refreshKey = 0, title = 'AFA History' }: AF
   useEffect(() => {
     setLoading(true);
     load();
-    return startVisiblePolling(load, 60_000);
+    const stopPolling = startVisiblePolling(load, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') load();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      stopPolling();
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
   }, [load, refreshKey]);
 
   return (
@@ -112,7 +125,7 @@ export default function AFAHistory({ refreshKey = 0, title = 'AFA History' }: AF
                       <Badge variant="outline">{sourceLabel(r.source)}</Badge>
                     </TableCell>
                     <TableCell>
-                      <Badge variant={statusVariant(r.registration_status)}>{r.registration_status || 'pending'}</Badge>
+                      <Badge variant={statusVariant(r.registration_status)}>{normalizeStatus(r.registration_status)}</Badge>
                     </TableCell>
                   </TableRow>
                 ))}

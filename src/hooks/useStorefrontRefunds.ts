@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 
 export interface StorefrontRefundRecord {
   id: string;
@@ -41,21 +42,12 @@ export function useStorefrontRefunds(storefrontId: string | undefined, orderIds:
 
   useEffect(() => {
     fetchRefunds();
-    if (!storefrontId && orderIds.length === 0) return;
-    const channel = supabase
-      .channel(`paystack-refunds-${storefrontId || "customer"}`)
-      .on(
-        "postgres_changes",
-        storefrontId
-          ? { event: "*", schema: "public", table: "paystack_refunds", filter: `storefront_id=eq.${storefrontId}` }
-          : { event: "*", schema: "public", table: "paystack_refunds" },
-        () => fetchRefunds()
-      )
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [storefrontId, orderIds.join(","), fetchRefunds]);
+  }, [fetchRefunds]);
+
+  usePollingRefresh(["storefront-refunds", storefrontId || orderIds.join(",") || "none"], fetchRefunds, {
+    intervalMs: 30_000,
+    enabled: Boolean(storefrontId) || orderIds.length > 0,
+  });
 
   // Optimistically record a refund the instant it is submitted so the button flips to a
   // status badge immediately, even before the DB round-trip / realtime event lands.

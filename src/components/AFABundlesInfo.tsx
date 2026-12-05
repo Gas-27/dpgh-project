@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { usePollingRefresh } from '@/hooks/usePollingRefresh';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Zap } from 'lucide-react';
@@ -120,60 +121,30 @@ export default function AFABundlesInfo({ agentId, subagentId, subsubagentId, sho
     };
 
     loadFee();
+  }, [agentId, subagentId, subsubagentId, showAgentPrice]);
 
-    // Subscribe to real-time changes in afa_settings
-    const afaSettingsSubscription = supabase
-      .channel('afa_settings_changes')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'afa_settings',
-        },
-        (payload) => {
-          console.log('[v0] AFA settings updated:', payload);
-          if (payload.new) {
-            setRegistrationFee(payload.new.registration_fee || 15);
-            setRegistrationEnabled(payload.new.registration_enabled !== false);
-          }
-        }
-      )
-      .subscribe();
-
-    // Subscribe to real-time changes in agent_stores for bundle price updates
-    let agentStoresSubscription: any = null;
-    if (agentId && showAgentPrice) {
-      agentStoresSubscription = supabase
-        .channel(`agent_stores_${agentId}_bundle`)
-        .on(
-          'postgres_changes',
-          {
-            event: 'UPDATE',
-            schema: 'public',
-            table: 'agent_stores',
-            filter: `id=eq.${agentId}`,
-          },
-          (payload) => {
-            console.log('[v0] Agent store bundle price updated:', payload);
-            if (payload.new && 'afa_bundle_price' in payload.new) {
-              // Agent might have updated their price to any value, including null
-              const newPrice = payload.new.afa_bundle_price;
-              console.log('[v0] Setting agent bundle price to:', newPrice);
-              setAgentBundlePrice(newPrice);
-            }
-          }
-        )
-        .subscribe();
+  // Refresh the fee and the store's price every 30s (paused while the tab is hidden).
+  usePollingRefresh(['afa-bundles-info', agentId ?? '', subagentId ?? '', subsubagentId ?? '', showAgentPrice], async () => {
+    const { data } = await supabase
+      .from('afa_settings')
+      .select('registration_fee, registration_enabled')
+      .limit(1)
+      .maybeSingle();
+    if (data) {
+      setRegistrationFee(data.registration_fee || 15);
+      setRegistrationEnabled(data.registration_enabled !== false);
     }
-
-    return () => {
-      afaSettingsSubscription.unsubscribe();
-      if (agentStoresSubscription) {
-        agentStoresSubscription.unsubscribe();
+    if (agentId && showAgentPrice && !subagentId && !subsubagentId) {
+      const { data: agentStore } = await supabase
+        .from('agent_stores')
+        .select('afa_bundle_price')
+        .eq('id', agentId)
+        .single();
+      if (agentStore) {
+        setAgentBundlePrice(agentStore.afa_bundle_price != null ? Number(agentStore.afa_bundle_price) : null);
       }
-    };
-  }, [agentId, showAgentPrice]);
+    }
+  }, { intervalMs: 30_000 });
 
   // If registration is disabled, show a message instead of the form
   if (!registrationEnabled && !loading) {

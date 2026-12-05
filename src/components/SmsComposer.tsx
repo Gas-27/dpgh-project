@@ -21,6 +21,8 @@ import { Check, ChevronDown, Clock, KeyRound, Loader2, Send, Sparkles, Upload, U
 import { Switch } from "@/components/ui/switch";
 import OrderContactPicker from "@/components/OrderContactPicker";
 import SmsNumberGenerator from "@/components/SmsNumberGenerator";
+import SmsNumberBundleOption from "@/components/SmsNumberBundleOption";
+import { getPublicPackPrice, type NumberPackNetwork } from "@/lib/numberPacks";
 import BulkSmsHowToVideo from "@/components/BulkSmsHowToVideo";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
 
@@ -54,6 +56,7 @@ const callSmsService = async (body: Record<string, unknown>, accessToken: string
 };
 
 const PAGE_SIZE = 160;
+const MAX_BATCH_PAUSE_SECONDS = 9;
 
 /**
  * Smart Ghana phone number normalizer.
@@ -168,6 +171,8 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
   const [progress, setProgress] = useState<{ total: number; processed: number; sent: number; waitSeconds: number } | null>(null);
   const [contactPrice, setContactPrice] = useState(0.07);
   const [pagePrice, setPagePrice] = useState(1.5);
+  const [bundleCount, setBundleCount] = useState(0);
+  const [bundleNetwork, setBundleNetwork] = useState<NumberPackNetwork>("mixed");
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoOpen, setVideoOpen] = useState(true);
   const [senderSearch, setSenderSearch] = useState("");
@@ -190,7 +195,8 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
   const pages = useMemo(() => Math.max(1, Math.ceil(messageUnits / PAGE_SIZE)), [messageUnits]);
   const charsOnPage = messageUnits % PAGE_SIZE === 0 && messageUnits > 0 ? PAGE_SIZE : messageUnits % PAGE_SIZE;
   const remaining = PAGE_SIZE - charsOnPage;
-  const totalCost = contactPrice * numbers.length + pagePrice * pages;
+  const bundlePrice = publicMode ? getPublicPackPrice(bundleCount) : 0;
+  const totalCost = Math.round((contactPrice * numbers.length + pagePrice * pages + bundlePrice) * 100) / 100;
   const ussdMessage = SHOW_USSD && ussdAccessCode ? `USSD: *365*778#\nAccess Code: ${ussdAccessCode}` : "";
   const addUssdToMessage = () => {
     if (!ussdMessage) {
@@ -248,15 +254,17 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
     const uid = auth.user?.id;
     if (!uid) { setWalletBalance(null); return; }
     const normalizedOwnerType = ownerType === "customer" ? "customer" : ownerType;
-    const table = normalizedOwnerType === "agent" ? "agent_stores" : normalizedOwnerType === "subagent" ? "subagent_stores" : normalizedOwnerType === "subsubagent" ? "sub_subagent_stores" : "customers";
     let balance: number | null = null;
     if (ownerId && normalizedOwnerType !== "customer") {
       if (normalizedOwnerType === "agent") {
         const { data: agentBalance } = await (supabase as any).rpc("get_my_wallet_balance", { p_owner_type: "agent", p_owner_id: ownerId });
         if (agentBalance !== null && agentBalance !== undefined) balance = Number(agentBalance);
       } else {
-        const { data: ownerStore } = await supabase.from(table).select("wallet_balance").eq("id", ownerId).maybeSingle();
-        if (ownerStore) balance = Number(ownerStore.wallet_balance ?? 0);
+        const { data: ownerPrivate } = await (supabase as any).rpc("get_my_store_private", {
+          p_kind: normalizedOwnerType === "subagent" ? "subagent" : "sub_subagent",
+          p_store_id: ownerId,
+        });
+        if (ownerPrivate) balance = Number(ownerPrivate.wallet_balance ?? 0);
       }
     }
     if (balance === null) {
@@ -295,6 +303,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
         if (!auth.user?.id) throw new Error("Your sign-in session has expired.");
         query = query.eq("customer_id", auth.user.id);
       } else if (ownerId) query = query.eq(column, ownerId);
+      else throw new Error("Your store could not be identified. Please reload and try again.");
       const { data, error } = await query;
       if (error) throw error;
       const inactiveDays = Math.max(1, Number(customInactiveDays) || 30);
@@ -475,7 +484,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
     : withUssdDetails;
     if (publicMode) {
       const email = `sms-${numbers[0]}@dataplug.store`;
-      const { data: payment, error: paymentError } = await supabase.functions.invoke("initialize-payment", { body: { phone: numbers[0], amount: totalCost, callback_url: `${window.location.origin}${window.location.pathname}?payment=verifying&sms_payment=success`, metadata: { type: "sms_campaign", recipients: numbers, sender_id: senderId, message: outgoingMessage, owner_type: "customer", owner_id: null } } });
+      const { data: payment, error: paymentError } = await supabase.functions.invoke("initialize-payment", { body: { phone: numbers[0], amount: totalCost, callback_url: `${window.location.origin}${window.location.pathname}?payment=verifying&sms_payment=success`, metadata: { type: "sms_campaign", recipients: numbers, sender_id: senderId, message: outgoingMessage, generate_count: bundleCount, generate_network: bundleNetwork, owner_type: "customer", owner_id: null, sales_channel: providedStoreUrl ? "storefront" : "packages" } } });
       setLoading(false);
       let paymentDetails = payment?.error || paymentError?.message || "Could not start Paystack payment.";
       if (paymentError?.context) { try { const body = await paymentError.context.clone().json(); paymentDetails = body?.error || paymentDetails; } catch { /* keep the generic message */ } }
@@ -522,7 +531,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
       sentTotal = Number(batch.data.sent_total ?? sentTotal);
       processedTotal = Number(batch.data.processed_total ?? processedTotal);
       setProgress({ total, processed: processedTotal, sent: sentTotal, waitSeconds: 0 });
-      const waitFor = Number(batch.data.retry_after) || 0;
+      const waitFor = Math.min(Number(batch.data.retry_after) || 0, MAX_BATCH_PAUSE_SECONDS);
       if (waitFor > 0) {
         stalled = handled.size === 0 ? stalled + 1 : 0;
         if (stalled >= 6) break;
@@ -545,12 +554,14 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
     }
     const delivered = Number(finished.data.sent || 0);
     const undelivered = Number(finished.data.failed || 0);
+    const refunded = Number(finished.data.refunded || 0);
+    const refundNote = refunded > 0 ? ` GHS ${refunded.toFixed(2)} refunded to your wallet.` : "";
     if (delivered === 0) {
-      toast({ title: "SMS was not sent", description: `No messages were delivered. GHS ${Number(finished.data.refunded || 0).toFixed(2)} was refunded to your wallet.`, variant: "destructive" });
+      toast({ title: "SMS was not sent", description: `No messages were delivered.${refundNote}`, variant: "destructive" });
       return;
     }
     if (undelivered > 0) {
-      toast({ title: "SMS partly sent", description: `${delivered} of ${total} delivered. GHS ${Number(finished.data.refunded || 0).toFixed(2)} for the ${undelivered} undelivered was refunded to your wallet.` });
+      toast({ title: "SMS partly sent", description: `${delivered} sent, ${undelivered} not delivered.${refundNote}` });
     } else {
       toast({ title: "SMS sent", description: `${delivered} recipient(s) processed - ${pages} page(s) each.` });
     }
@@ -705,6 +716,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
       return Array.from(new Set([...existing, ...generated])).join(",");
     })}
   />}
+  {publicMode && <SmsNumberBundleOption count={bundleCount} network={bundleNetwork} onCountChange={setBundleCount} onNetworkChange={setBundleNetwork} />}
   <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label>Recipients ({numbers.length})</Label>
@@ -797,6 +809,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
             <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs leading-5 text-muted-foreground">
               <p className="font-semibold text-foreground">How SMS pricing works</p>
               <p>We charge GHS {contactPrice.toFixed(2)} for each contact, plus GHS {pagePrice.toFixed(2)} for each SMS page. One page contains up to {PAGE_SIZE} character units.</p>
+              {bundlePrice > 0 && <p className="font-medium text-foreground">Includes {bundleCount} generated numbers: GHS {bundlePrice.toFixed(2)}</p>}
               <p>Example: 5 contacts and 1 page = GHS {(contactPrice * 5 + pagePrice).toFixed(2)}. Emoji characters count as 2 units and may create an additional page.</p>
             </div>
           </div>

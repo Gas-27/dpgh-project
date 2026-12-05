@@ -71,7 +71,7 @@ const BATCH_CONCURRENCY = 5;
 const RATE_LIMITED = /too many request|rate.?limit/i;
 const retryAfterSeconds = (text: string) => {
   const match = text.match(/(\d+)\s*second/i);
-  return match ? Math.min(Math.max(Number(match[1]), 5), 90) : 30;
+  return match ? Math.min(Math.max(Number(match[1]), 5), 9) : 9;
 };
 type SendResult = { to: string; status: number; body: Record<string, unknown>; message_id: unknown; reason: string };
 const delivered = (result: SendResult) => {
@@ -183,7 +183,7 @@ Deno.serve(async (request) => {
       const { data: charged, error: chargeError } = await walletAdmin.rpc("charge_sms_wallet", { p_user_id: user.id, p_amount: totalCharge, p_owner_type: ownerType });
       if (chargeError) { console.error("[v0] SMS wallet charge failed", chargeError); return json({ error: "Could not charge your wallet. Please try again." }, 500); }
       if (!charged) return json({ error: "Insufficient wallet balance for this SMS campaign" }, 402);
-      const { data: record, error: insertError } = await walletAdmin.from("sms_messages").insert({ user_id: user.id, owner_type: ownerType, owner_id: body.owner_id || user.id, recipients, sender_id: senderId, message, total_charge: totalCharge, unit_price: contactPrice, status: "sending", provider_response: [], sent_count: 0, failed_count: 0, unicode: hasUnicode(message) ? "unicode" : "regular" }).select("id").single();
+      const { data: record, error: insertError } = await walletAdmin.from("sms_messages").insert({ user_id: user.id, owner_type: ownerType, owner_id: body.owner_id || user.id, recipients, sender_id: senderId, message, total_charge: totalCharge, unit_price: contactPrice, sales_channel: storefront ? "storefront" : "dashboard", status: "sending", provider_response: [], sent_count: 0, failed_count: 0, unicode: hasUnicode(message) ? "unicode" : "regular" }).select("id").single();
       if (insertError || !record) { await walletAdmin.rpc("refund_sms_wallet", { p_user_id: user.id, p_amount: totalCharge, p_owner_type: ownerType }); return json({ error: "Could not create the SMS record" }, 500); }
       return json({ id: record.id, total: recipients.length, pages, charge: totalCharge, batch_size: BATCH_SIZE, recipients });
     }

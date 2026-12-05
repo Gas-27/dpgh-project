@@ -65,8 +65,6 @@ export default function AFARegistrationForm({
     'Western North',
   ];
 
-  const CROP_TYPES = ['Cassava', 'Maize', 'Yam', 'Plantain', 'Onion', 'Pepper', 'Tomatoes'];
-
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
     let finalValue = value;
@@ -123,6 +121,8 @@ export default function AFARegistrationForm({
       const result = await registerAFA(
         {
           ...formData,
+          occupation: 'Farmer',
+          crop: 'Maize',
           package_id: packageId,
           amount: amount,
           agent_store_id: agentStoreId,
@@ -194,6 +194,9 @@ export default function AFARegistrationForm({
                 <p className="text-sm text-blue-800">
                   Registration fee is <strong>GHC{amount.toFixed(2)}</strong> and is <strong>non-refundable</strong>. 
                   Ensure all details are correct before submitting.
+                </p>
+                <p className="text-sm font-semibold text-blue-900">
+                  Enter accurate information only. Your full name, Ghana Card number and date of birth must match your Ghana Card exactly, and the phone number must be the MTN number you want registered. Wrong or mismatched details can cause the registration to be rejected, and the fee is not refunded.
                 </p>
               </div>
             </div>
@@ -279,18 +282,6 @@ export default function AFARegistrationForm({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="occupation">Occupation</Label>
-            <Input
-              id="occupation"
-              name="occupation"
-              value={formData.occupation}
-              onChange={handleChange}
-              placeholder="e.g., Farmer, Trader"
-              disabled={loading}
-            />
-          </div>
-
-          <div className="space-y-2">
             <Label htmlFor="region">Region *</Label>
             <Select value={formData.region} onValueChange={(value) => handleSelectChange('region', value)} disabled={loading}>
               <SelectTrigger id="region">
@@ -300,22 +291,6 @@ export default function AFARegistrationForm({
                 {GHANA_REGIONS.map((region) => (
                   <SelectItem key={region} value={region}>
                     {region}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="crop">Crop Type *</Label>
-            <Select value={formData.crop} onValueChange={(value) => handleSelectChange('crop', value)} disabled={loading}>
-              <SelectTrigger id="crop">
-                <SelectValue placeholder="Select crop type" />
-              </SelectTrigger>
-              <SelectContent>
-                {CROP_TYPES.map((crop) => (
-                  <SelectItem key={crop} value={crop}>
-                    {crop}
                   </SelectItem>
                 ))}
               </SelectContent>

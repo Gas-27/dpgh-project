@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Bell, Send, Loader2, Users, Trash2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 
 interface PushSubscription {
   id: string;
@@ -36,24 +37,9 @@ export default function PushNotificationManager() {
 
   useEffect(() => {
     fetchData();
-    
-    // Setup realtime listener for new subscriptions
-    const channel = supabase
-      .channel("push_subscriptions_changes")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "push_subscriptions" },
-        () => {
-          console.log("[v0] Push subscriptions changed, refetching...");
-          fetchData();
-        }
-      )
-      .subscribe();
-
-    return () => {
-      channel.unsubscribe();
-    };
   }, []);
+
+  usePollingRefresh(["push-notification-manager"], () => fetchData(), { intervalMs: 30_000 });
 
   const fetchData = async () => {
     try {

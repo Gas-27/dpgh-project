@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertTriangle, ImagePlus, Loader2, MessageSquare, Paperclip, Phone, Send, Video } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 
 const roleLabels: Record<Role, string> = { user: "User dashboard", agent: "Agent dashboard", subagent: "Subagent dashboard", subsubagent: "Sub-subagent dashboard" };
 const waLink = (phone?: string | null) => { if (!phone) return null; let d = phone.replace(/\D/g, ""); if (d.startsWith("0")) d = `233${d.slice(1)}`; else if (!d.startsWith("233") && d.length === 9) d = `233${d}`; return d.length >= 11 ? `https://wa.me/${d}` : null; };
@@ -54,17 +55,13 @@ export default function ReportCenter({ admin = false, reporterRole = "user" }: P
     if (!user) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => { if (timer) clearTimeout(timer); timer = setTimeout(() => { void refreshList(); }, 300); };
-    const reportsFilter = admin ? {} : { filter: `reporter_id=eq.${user.id}` };
-    const channel = supabase.channel(`report-center-${admin ? "admin" : user.id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "reports", ...reportsFilter } as any, schedule)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "report_messages" } as any, schedule)
-      .subscribe();
     const onVisible = () => { if (document.visibilityState === "visible") schedule(); };
     const onOpenReport = (event: Event) => { const id = (event as CustomEvent<{ id: string }>).detail?.id; if (id) { sessionStorage.removeItem("open_report_id"); void openReportById(id); } };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("open-report", onOpenReport);
-    return () => { if (timer) clearTimeout(timer); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("open-report", onOpenReport); supabase.removeChannel(channel); };
+    return () => { if (timer) clearTimeout(timer); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("open-report", onOpenReport); };
   }, [user?.id, admin]);
+  usePollingRefresh(["report-center", admin ? "admin" : user?.id ?? "none"], refreshList, { intervalMs: 30_000, enabled: Boolean(user) });
   const openReport = async (report: Report) => { setSelected(report); const { data } = await db.from("report_messages").select("*").eq("report_id", report.id).order("created_at", { ascending: true }); setMessages(data || []); if (!admin && hasUnread(report)) { await db.rpc("mark_report_read", { p_report_id: report.id }); setReports((items) => items.map((item) => item.id === report.id ? { ...item, unread_for_reporter: 0 } : item)); } };
   const submit = async () => { if (!form.subject.trim() || form.message.trim().length < 20) return toast({ title: "Add more detail", description: "Use a clear subject and at least 20 characters.", variant: "destructive" }); const { error } = await db.rpc("create_report", { p_reporter_role: reporterRole, p_category: form.category, p_subject: form.subject.trim(), p_message: form.message.trim(), p_store_name: null, p_store_id: null, p_topup_reference: null }); if (error) { console.error("[v0] Report submission failed:", error); const message = error.message?.toLowerCase().includes("daily report") ? "You have used both reports for today. Try again tomorrow." : error.message?.toLowerCase().includes("not authenticated") ? "Your session expired. Please sign in again." : error.message || "We could not save your report. Please try again."; return toast({ title: "Report not submitted", description: message, variant: "destructive" }); } setForm({ category: "issue", subject: "", message: "" }); toast({ title: "Report sent" }); load(); };
   const upload = async () => { if (!attachment || !user) return null; const safe = attachment.name.toLowerCase().replace(/[^a-z0-9.]+/g, "-"); const path = `${user.id}/${crypto.randomUUID()}-${safe}`; const { error } = await supabase.storage.from("report-attachments").upload(path, attachment, { contentType: attachment.type, upsert: false }); if (error) throw error; return { url: supabase.storage.from("report-attachments").getPublicUrl(path).data.publicUrl, type: attachment.type.startsWith("video/") ? "video" : "image" }; };

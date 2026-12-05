@@ -44,7 +44,7 @@ export default function AFARegistrationFormStandalone({
     town: '',
     occupation: '',
     region: '',
-    crop: 'Yam', // Fixed to Yam only
+    crop: 'Maize',
   });
 
   const GHANA_REGIONS = [
@@ -268,6 +268,9 @@ export default function AFARegistrationFormStandalone({
                   Registration fee is <strong>GHC{registrationFee.toFixed(2)}</strong> and is <strong>non-refundable</strong>. 
                   Ensure all details are correct before submitting.
                 </p>
+                <p className="text-sm font-semibold text-blue-900">
+                  Enter accurate information only. The full name, Ghana Card number and date of birth must match the Ghana Card exactly, and the phone number must be the MTN number to be registered. Wrong or mismatched details can cause the registration to be rejected, and the fee is not refunded.
+                </p>
               </div>
             </div>
           </div>
@@ -380,21 +383,6 @@ export default function AFARegistrationFormStandalone({
             />
           </div>
 
-          {/* Occupation */}
-          <div className="space-y-2">
-            <Label htmlFor="occupation">Occupation</Label>
-            <div className="relative">
-              <Input
-                id="occupation"
-                name="occupation"
-                value="Farmer"
-                disabled
-                className="bg-muted text-foreground opacity-60 cursor-not-allowed"
-              />
-            </div>
-            <p className="text-xs text-muted-foreground">Fixed as Farmer for AFA registration</p>
-          </div>
-
           {/* Region */}
           <div className="space-y-2">
             <Label htmlFor="region">Region *</Label>
@@ -410,15 +398,6 @@ export default function AFARegistrationFormStandalone({
                 ))}
               </SelectContent>
             </Select>
-          </div>
-
-          {/* Crop Produce - Fixed to Yam */}
-          <div className="space-y-2">
-            <Label htmlFor="crop">Crop Produce *</Label>
-            <div className="bg-gray-100 dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-md px-3 py-2 text-base">
-              <p className="font-medium">Yam</p>
-              <p className="text-xs text-gray-600 dark:text-gray-400">This is fixed for AFA registration</p>
-            </div>
           </div>
 
           {/* Submit Button */}

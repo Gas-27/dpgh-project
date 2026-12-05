@@ -288,14 +288,14 @@ export const CHATBOT_KNOWLEDGE_BASE: KnowledgeEntry[] = [
   {
     id: "withdraw",
     questions: ["withdraw", "cash out", "get money"],
-    answer: "To withdraw:\n1. Go to Withdrawals\n2. Enter an amount (minimum GHC15)\n3. Choose a method — Mobile Money, Bank, or Wallet\n4. Add the recipient details\n5. Confirm\n6. Funds arrive in under 2 minutes",
+    answer: "To withdraw:\n1. Go to Withdrawals\n2. Enter an amount (minimum GHC20)\n3. Choose a method — Mobile Money, Bank, or Wallet\n4. Add the recipient details\n5. Confirm\n6. Funds arrive in under 2 minutes",
     category: "withdrawal",
     relatedIds: ["min_withdraw", "withdrawal_speed"],
   },
   {
     id: "min_withdraw",
     questions: ["minimum withdraw", "min amount", "smallest withdrawal"],
-    answer: "The minimum withdrawal is GHC15. You can withdraw any time — there's no maximum limit.",
+    answer: "The minimum withdrawal is GHC20. You can withdraw any time — there's no maximum limit.",
     category: "withdrawal",
   },
   {
@@ -438,7 +438,7 @@ Please send the phone number now, including the leading 0, for example: 02412345
   {
     id: "refund_how",
     questions: ["refund", "how does refund work", "refund process", "get refund", "money back", "refund policy", "where do refunds go", "refund wallet", "storefront refund"],
-    answer: "**COMPLETE REFUND SYSTEM** — Refunds flow down the network chain based on order source:\n\n🔷 **DIRECT CUSTOMERS** (bought from Packages page with their own account):\n→ Refund lands in their **User Dashboard Wallet**\n→ They can use it to buy data again or withdraw it\n\n🔷 **AGENTS** (created an account as an Agent, buy from Packages page themselves):\n→ Refund lands in their **Agent Wallet** (not the user dashboard)\n→ They use this to resell or support subagents\n\n🔷 **AGENT STOREFRONT ORDERS** (customers buy from an Agent's storefront):\n→ Refund goes to the **Agent's wallet** (at the base price the agent bought at)\n→ Agent can then:\n   • Send the money back to the customer via MoMo (direct refund)\n   • Retry the order for the customer using wallet balance\n   • Use it for other inventory\n\n🔷 **SUBAGENT ORDERS** (when an Agent created a Subagent):\n→ When Admin refunds: money goes to **Agent's wallet**\n→ Agent can then refund to the **Subagent's wallet** using the refund tab\n→ Subagent receives the credit and can retry or withdraw\n\n🔷 **SUB-SUBAGENT ORDERS** (when a Subagent created a Sub-Subagent):\n→ Admin refunds → **Subagent's wallet**\n→ Subagent refunds → **Sub-Subagent's wallet**\n→ Sub-Subagent can retry or withdraw\n\n**KEY RULES:**\n✓ Each order can ONLY be refunded once — system blocks double-refunds\n✓ Refunds land in **platform wallets** (not Mobile Money)\n✓ Wallet balance is shown in the dashboard Overview\n✓ From wallet you can buy, retry orders, or withdraw\n✓ Minimum withdrawal: GHC15\n✓ Withdrawals process in under 2 minutes",
+    answer: "**COMPLETE REFUND SYSTEM** �� Refunds flow down the network chain based on order source:\n\n🔷 **DIRECT CUSTOMERS** (bought from Packages page with their own account):\n→ Refund lands in their **User Dashboard Wallet**\n→ They can use it to buy data again or withdraw it\n\n🔷 **AGENTS** (created an account as an Agent, buy from Packages page themselves):\n→ Refund lands in their **Agent Wallet** (not the user dashboard)\n→ They use this to resell or support subagents\n\n🔷 **AGENT STOREFRONT ORDERS** (customers buy from an Agent's storefront):\n→ Refund goes to the **Agent's wallet** (at the base price the agent bought at)\n→ Agent can then:\n   • Send the money back to the customer via MoMo (direct refund)\n   • Retry the order for the customer using wallet balance\n   • Use it for other inventory\n\n🔷 **SUBAGENT ORDERS** (when an Agent created a Subagent):\n→ When Admin refunds: money goes to **Agent's wallet**\n→ Agent can then refund to the **Subagent's wallet** using the refund tab\n→ Subagent receives the credit and can retry or withdraw\n\n🔷 **SUB-SUBAGENT ORDERS** (when a Subagent created a Sub-Subagent):\n→ Admin refunds → **Subagent's wallet**\n→ Subagent refunds → **Sub-Subagent's wallet**\n→ Sub-Subagent can retry or withdraw\n\n**KEY RULES:**\n✓ Each order can ONLY be refunded once — system blocks double-refunds\n✓ Refunds land in **platform wallets** (not Mobile Money)\n✓ Wallet balance is shown in the dashboard Overview\n✓ From wallet you can buy, retry orders, or withdraw\n✓ Minimum withdrawal: GHC15\n✓ Withdrawals process in under 2 minutes",
     category: "support",
     relatedIds: ["refund_same_number", "dispute", "wallet_topup", "storefront_info", "withdraw"],
   },

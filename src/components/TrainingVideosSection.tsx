@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { supabase } from '@/integrations/supabase/client';
+import { usePollingRefresh } from '@/hooks/usePollingRefresh';
 import { Play, ChevronLeft, ChevronRight, ChevronDown } from 'lucide-react';
 import {
   fetchTrainingVideos,
@@ -32,20 +32,21 @@ export default function TrainingVideosSection({ role }: { role: TrainingVideoRol
 
   useEffect(() => {
     load();
+  }, [load]);
 
-    const channel = supabase
-      .channel(`afa_settings_${role}_training_videos`)
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'afa_settings' },
-        () => { load(); }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [role, load]);
+  // Silent refresh: keeps the current video selected unless the list actually changed.
+  usePollingRefresh(['training-videos', role], async () => {
+    try {
+      const next = await fetchTrainingVideos(role);
+      setVideos((prev) => {
+        if (JSON.stringify(prev) === JSON.stringify(next)) return prev;
+        setCurrentVideoIndex(0);
+        return next;
+      });
+    } catch (error) {
+      console.error('Error refreshing training videos:', error);
+    }
+  }, { intervalMs: 30_000 });
 
   if (loading) return null;
 

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Swords } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { fetchMatch, friendlyChatError, playMove, respondToMatch, type TttMatch } from "@/lib/gameHubSocial";
+import { fetchMatch, friendlyChatError, playMove, respondToMatch, useGameHubMatchRealtime, type TttMatch } from "@/lib/gameHubSocial";
 
 type Props = { matchId: string; meId: string; peerName: string };
 
@@ -20,6 +20,7 @@ export default function GameHubMatchCard({ matchId, meId, peerName }: Props) {
   const { toast } = useToast();
   const queryKey = ["gamehub-match", matchId];
   const { data: match, isLoading } = useQuery({ queryKey, queryFn: () => fetchMatch(matchId), staleTime: 5_000 });
+  useGameHubMatchRealtime(matchId);
 
   const onSuccess = (next: TttMatch) => queryClient.setQueryData(queryKey, next);
   const onError = (error: unknown) => toast({ title: friendlyChatError(error), variant: "destructive" });
