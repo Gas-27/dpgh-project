@@ -12,9 +12,14 @@ export const ORDER_SOURCE_LABELS: Record<OrderSourceFilterKey, string> = {
 
 interface SourceFields {
   source?: string | null;
+  paystack_reference?: string | null;
   payment_method?: string | null;
   subagent_store_id?: string | null;
   sub_subagent_store_id?: string | null;
+}
+
+export function isUssdOrder(order: SourceFields): boolean {
+  return order.source?.toLowerCase() === "ussd" || /^USS_/i.test(order.paystack_reference ?? "");
 }
 
 // Where an order came from, from the point of view of the person viewing it:
