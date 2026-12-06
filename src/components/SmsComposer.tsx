@@ -460,27 +460,58 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
     setGenerating(true);
     try {
       const brief = aiBrief.trim() || generationType;
-      const aiResponse = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: `Write one polished SMS for ${generationType}. User brief: ${brief}. Keep it under 160 characters, plain text only, no emojis or special characters. Return only the SMS text, without quotes or explanation.${publicMode || !storeLink ? " Do not include a link." : ` Include this link exactly once: ${storeLink}`}`,
-          conversation: [],
-        }),
-      });
-      const aiData = await aiResponse.json().catch(() => ({}));
-      if (!aiResponse.ok || !aiData.reply) throw new Error(aiData.error || "The main AI service could not generate a message");
-      const generatedText = aiData.reply;
-      const generated = String(generatedText || "").trim()
-    .replace(/\[store\s*name\]|\[your\s*store\s*name\]|\[store\s*link\]/gi, "")
-    .replace(/https?:\/\/\S+/gi, "")
-    .replace(/\s{2,}/g, " ")
-    .trim();
-  const generatedWithLink = includeStoreLink && storeLink
-    ? `${generated} ${storeLink}`.trim()
-    : generated;
+      const linkToKeep = includeStoreLink && storeLink ? storeLink : "";
+      const fitToOnePage = (raw: string) => {
+        const clean = sanitizeSmsText(raw).text.trim();
+        if (countSmsCharacters(clean) <= SMS_SINGLE_PAGE) return clean;
+        const cutAtSpace = (text: string, budget: number) => {
+          let units = 0;
+          let end = 0;
+          for (const ch of text) {
+            units += countSmsCharacters(ch);
+            if (units > budget) break;
+            end += ch.length;
+          }
+          const slice = text.slice(0, end);
+          if (end >= text.length) return slice.trim();
+          const lastSpace = slice.lastIndexOf(" ");
+          return (lastSpace > 0 ? slice.slice(0, lastSpace) : slice).trim();
+        };
+        if (linkToKeep && clean.includes(linkToKeep)) {
+          const body = clean.split(linkToKeep).join(" ").replace(/\s{2,}/g, " ").trim();
+          const budget = SMS_SINGLE_PAGE - countSmsCharacters(linkToKeep) - 1;
+          return budget > 0 ? `${cutAtSpace(body, budget)} ${linkToKeep}`.trim() : cutAtSpace(clean, SMS_SINGLE_PAGE);
+        }
+        return cutAtSpace(clean, SMS_SINGLE_PAGE);
+      };
+
+      let finalText = "";
+      const body: Record<string, unknown> = { action: "generate", brief, type: generationType };
+      if (linkToKeep) body.store_link = linkToKeep;
+      const { data: genData, error: genError } = await supabase.functions.invoke("txtconnect-sms", { body });
+      if (!genError && genData && typeof genData.message === "string" && genData.message.trim()) {
+        finalText = fitToOnePage(genData.message);
+      } else {
+        const aiResponse = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: `Write one polished SMS for ${generationType}. User brief: ${brief}. Keep it under 160 characters, plain text only, no emojis or special characters. Return only the SMS text, without quotes or explanation.${publicMode || !storeLink ? " Do not include a link." : ` Include this link exactly once: ${storeLink}`}`,
+            conversation: [],
+          }),
+        });
+        const aiData = await aiResponse.json().catch(() => ({}));
+        if (!aiResponse.ok || !aiData.reply) throw new Error(aiData.error || "The main AI service could not generate a message");
+        const generated = String(aiData.reply || "").trim()
+          .replace(/\[store\s*name\]|\[your\s*store\s*name\]|\[store\s*link\]/gi, "")
+          .replace(/https?:\/\/\S+/gi, "")
+          .replace(/\s{2,}/g, " ")
+          .trim();
+        finalText = fitToOnePage(linkToKeep ? `${generated} ${linkToKeep}`.trim() : generated);
+      }
+      const generatedWithLink = finalText;
   setBlockedNote(false);
-  setMessage(sanitizeSmsText(generatedWithLink).text);
+  setMessage(generatedWithLink);
   toast({ title: "Message generated", description: includeStoreLink && storeLink ? "Your store link was added after the message." : "Review the message before sending." });
     } catch (error) {
       toast({ title: "Could not generate message", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
