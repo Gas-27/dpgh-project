@@ -151,7 +151,7 @@ function Code({ children }: { children: string }) {
   );
 }
 
-export default function AfaApiDocs() {
+export default function AfaApiDocs({ onOpenComplaints }: { onOpenComplaints?: () => void }) {
   return (
     <div className="space-y-6">
       <ApiDocNav items={AFA_NAV} />
@@ -274,6 +274,18 @@ export default function AfaApiDocs() {
           <Code>{webhookPayload}</Code>
         </CardContent>
       </Card>
+
+      <p className="text-sm text-muted-foreground">
+        Customers can report delivered orders / completed registrations through the{" "}
+        {onOpenComplaints ? (
+          <button type="button" onClick={onOpenComplaints} className="font-semibold text-primary underline underline-offset-2">
+            Complaints API
+          </button>
+        ) : (
+          "Complaints API"
+        )}
+        .
+      </p>
 
       <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
         <ShieldAlert className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-500" />

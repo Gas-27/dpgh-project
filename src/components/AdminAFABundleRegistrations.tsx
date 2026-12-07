@@ -21,6 +21,8 @@ interface AFAReport {
   notes?: string;
   screenshot_url?: string;
   status: 'pending' | 'resolved';
+  source?: string | null;
+  external_reference?: string | null;
   created_at: string;
   afa_registrations?: { customer_name: string; customer_phone: string; registration_status: string };
 }
@@ -439,7 +441,10 @@ export default function AdminAFABundleRegistrations() {
                 <TableBody>
                   {reports.map(r => (
                     <TableRow key={r.id}>
-                      <TableCell className="text-sm">{new Date(r.created_at).toLocaleDateString()}</TableCell>
+                      <TableCell className="text-sm">
+                        {new Date(r.created_at).toLocaleDateString()}
+                        {r.source === 'api' && <Badge variant="outline" className="ml-2 text-[10px]">API</Badge>}
+                      </TableCell>
                       <TableCell className="font-medium">{r.customer_phone}</TableCell>
                       <TableCell>{r.customer_name || r.afa_registrations?.customer_name || '—'}</TableCell>
                       <TableCell>
@@ -447,7 +452,12 @@ export default function AdminAFABundleRegistrations() {
                           ? <Badge className="bg-green-600 text-white">Yes</Badge>
                           : <Badge variant="destructive">No</Badge>}
                       </TableCell>
-                      <TableCell className="text-sm max-w-xs truncate">{r.notes || '—'}</TableCell>
+                      <TableCell className="text-sm max-w-xs">
+                        <div className="truncate">{r.notes || '—'}</div>
+                        {r.external_reference && (
+                          <div className="text-xs text-muted-foreground">API ticket: {r.external_reference}</div>
+                        )}
+                      </TableCell>
                       <TableCell>
                         {r.screenshot_url ? (
                           <a href={r.screenshot_url} target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline text-xs">

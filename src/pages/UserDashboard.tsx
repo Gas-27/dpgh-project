@@ -76,6 +76,7 @@ import PublicProductsSection from "@/components/PublicProductsSection";
 import PromoCodesPanel from "@/components/PromoCodesPanel";
 import OrderNumberApprovalForm from "@/components/OrderNumberApprovalForm";
 import AfaApiDocs from "@/components/AfaApiDocs";
+import ComplaintsApiDocs from "@/components/ComplaintsApiDocs";
 import WebhookSettings from "@/components/WebhookSettings";
 import ApiDocNav from "@/components/ApiDocNav";
 import { CHEAP_DATA_NAV, SOCIAL_BOOST_NAV } from "@/lib/apiDocNavItems";
@@ -210,7 +211,7 @@ const UserDashboard = () => {
   const [topupReference, setTopupReference] = useState<string>("");
   const [apiTopupReference, setApiTopupReference] = useState<string>("");
   const [showApiWalletTopup, setShowApiWalletTopup] = useState(false);
-  const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa">("cheap-data");
+  const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa" | "complaints">("cheap-data");
   const apiDocsRef = useRef<HTMLDivElement>(null);
   const [downloadingDocs, setDownloadingDocs] = useState(false);
   const [orderFilter, setOrderFilter] = useState<"all" | "today" | "yesterday" | "week" | "month" | "custom">("all");
@@ -2321,6 +2322,7 @@ const API_DOC_TABS: { id: typeof apiDocTab; label: string }[] = [
   { id: "utilities", label: "Utilities" },
   { id: "bulk-sms", label: "Bulk SMS" },
   { id: "afa", label: "AFA API" },
+  { id: "complaints", label: "Complaints API" },
 ];
 
 const saveTextFile = (filename: string, text: string) => {
@@ -2366,6 +2368,7 @@ const renderApiDocs = () => (
     <Button type="button" variant={apiDocTab === "utilities" ? "secondary" : "ghost"} className={apiDocTab === "utilities" ? "bg-background" : ""} onClick={() => setApiDocTab("utilities")}>Utilities</Button>
             <Button type="button" variant={apiDocTab === "bulk-sms" ? "secondary" : "ghost"} className={apiDocTab === "bulk-sms" ? "bg-background" : ""} onClick={() => setApiDocTab("bulk-sms")}>Bulk SMS</Button>
     <Button type="button" variant={apiDocTab === "afa" ? "secondary" : "ghost"} className={apiDocTab === "afa" ? "bg-background" : ""} onClick={() => setApiDocTab("afa")}>AFA API</Button>
+    <Button type="button" variant={apiDocTab === "complaints" ? "secondary" : "ghost"} className={apiDocTab === "complaints" ? "bg-background" : ""} onClick={() => setApiDocTab("complaints")}>Complaints API</Button>
   </div>
   <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3">
     <span className="text-sm text-muted-foreground">Download documentation:</span>
@@ -2379,7 +2382,8 @@ const renderApiDocs = () => (
     </Button>
   </div>
   <div ref={apiDocsRef} className="space-y-6">
-  {apiDocTab === "afa" && <AfaApiDocs />}
+  {apiDocTab === "afa" && <AfaApiDocs onOpenComplaints={() => setApiDocTab("complaints")} />}
+  {apiDocTab === "complaints" && <ComplaintsApiDocs />}
   {apiDocTab === "data-airtime" && <PartnerServicesApiDocs variant="data-airtime" />}
   {apiDocTab === "utilities" && <PartnerServicesApiDocs variant="utilities" />}
         {apiDocTab === "bulk-sms" && <PartnerServicesApiDocs variant="bulk-sms" />}
@@ -2445,7 +2449,7 @@ const renderApiDocs = () => (
       <div className="space-y-4">
         <GetPackagesDocs />
 
-        <CheapDataOrderApiDocs />
+        <CheapDataOrderApiDocs onOpenComplaints={() => setApiDocTab("complaints")} />
 
         <WebhookDocs hasApiKey={!!apiKey && !isRevokedApiKey(apiKey)} />
 

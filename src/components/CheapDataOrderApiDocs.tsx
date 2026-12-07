@@ -335,7 +335,7 @@ function MethodBadge({ method }: { method: "GET" | "POST" }) {
   return <span className={`rounded px-2 py-1 font-mono text-xs ${color}`}>{method}</span>;
 }
 
-export default function CheapDataOrderApiDocs() {
+export default function CheapDataOrderApiDocs({ onOpenComplaints }: { onOpenComplaints?: () => void }) {
   return (
     <>
       <Card id="cd-check-balance" className="scroll-mt-32">
@@ -699,6 +699,7 @@ export default function CheapDataOrderApiDocs() {
         </CardContent>
       </Card>
 
+<<<<<<< HEAD
       <Card id="cd-rate-limits" className="scroll-mt-32">
         <CardHeader>
           <CardTitle className="text-lg">Rate Limits</CardTitle>
@@ -784,6 +785,19 @@ export default function CheapDataOrderApiDocs() {
           </div>
         </CardContent>
       </Card>
+=======
+      <p className="text-sm text-muted-foreground">
+        Customers can report delivered orders / completed registrations through the{" "}
+        {onOpenComplaints ? (
+          <button type="button" onClick={onOpenComplaints} className="font-semibold text-primary underline underline-offset-2">
+            Complaints API
+          </button>
+        ) : (
+          "Complaints API"
+        )}
+        .
+      </p>
+>>>>>>> origin/api-complaints-docs
     </>
   );
 }
