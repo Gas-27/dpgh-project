@@ -7,7 +7,7 @@ import { Check, Loader2, RefreshCw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 type SmsHistoryProps = { ownerType: "customer" | "agent" | "subagent" | "subsubagent"; ownerId?: string; apiUserIds?: string[] };
-type SmsRow = { id: string; sender_id: string; recipients: string[] | null; message: string; status: string; total_charge: number | null; created_at: string; completed_at?: string | null; last_delivery_check_at?: string | null; sent_count?: number | null; failed_count?: number | null; refunded_amount?: number | null; refunded_at?: string | null };
+type SmsRow = { id: string; sender_id: string; recipients: string[] | null; message: string; status: string; total_charge: number | null; created_at: string; completed_at?: string | null; provider_message_ids?: string[] | null; last_delivery_check_at?: string | null; sent_count?: number | null; failed_count?: number | null; refunded_amount?: number | null; refunded_at?: string | null };
 
 const refundNote = (row: SmsRow) => {
   if (row.status !== "failed" && row.status !== "partial") return null;
@@ -31,7 +31,7 @@ export default function SmsHistory({ ownerType, ownerId, apiUserIds = [] }: SmsH
   const load = useCallback(async (checkDelivery = false) => {
     if (!ownerId) return;
     setRefreshing(checkDelivery);
-    let query = supabase.from("sms_messages").select("id,sender_id,recipients,message,status,total_charge,created_at,completed_at,last_delivery_check_at,sent_count,failed_count,refunded_amount,refunded_at").eq("owner_type", ownerType).order("created_at", { ascending: false }).limit(50);
+    let query = supabase.from("sms_messages").select("id,sender_id,recipients,message,status,total_charge,created_at,completed_at,provider_message_ids,last_delivery_check_at,sent_count,failed_count,refunded_amount,refunded_at").eq("owner_type", ownerType).order("created_at", { ascending: false }).limit(50);
     const safeApiUserIds = apiUserIds.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
     if (safeApiUserIds.length) {
       query = query.or(`owner_id.eq.${ownerId},api_user_id.in.(${safeApiUserIds.join(",")})`);
@@ -43,9 +43,12 @@ export default function SmsHistory({ ownerType, ownerId, apiUserIds = [] }: SmsH
     let next = (data || []) as SmsRow[];
     if (checkDelivery) {
       next = await Promise.all(next.map(async (row) => {
-        if (!["sent", "processing", "queued", "pending", "partial"].includes(String(row.status).toLowerCase())) return row;
-        const result = await supabase.functions.invoke("txtconnect-sms", { body: { action: "status", sms_message_id: row.id } });
-        const statuses = [result.data];
+        const ids = row.provider_message_ids ?? [];
+        if (!ids.length) return row;
+        const statuses = await Promise.all(ids.map(async (message_id) => {
+          const result = await supabase.functions.invoke("txtconnect-sms", { body: { action: "status", message_id } });
+          return result.data;
+        }));
         const delivered = statuses.some((status: any) => String(status?.msg || status?.message || "").toLowerCase().includes("delivered"));
         const nextStatus = delivered ? "delivered" : row.status;
         const checkedAt = new Date().toISOString();

@@ -196,7 +196,7 @@ export default function SocialBoostPurchasePanel({ walletBalance, ownerType = "u
       setHistory([]);
       return;
     }
-    const orderFields = "order_number,created_at,target_link,quantity,service,provider_status,start_count,remains,selling_amount,base_amount,profit_amount,owner_type,owner_store_id,seller_store_kind,seller_store_id,payment_reference,refunded_at,refund_amount,refund_destination";
+    const orderFields = "order_number,created_at,target_link,quantity,service,provider_order_id,provider_status,start_count,remains,selling_amount,base_amount,profit_amount,owner_type,owner_store_id,seller_store_kind,seller_store_id,payment_reference,refunded_at,refund_amount,refund_destination";
     const queries = [];
     const ownerIds = new Set(userId ? [userId] : []);
     if (userId) {
@@ -219,11 +219,11 @@ export default function SocialBoostPurchasePanel({ walletBalance, ownerType = "u
     setHistory(next);
     if (!sync) return;
     const finalStatuses = new Set(["completed", "complete", "delivered", "canceled", "cancelled", "failed", "failure"]);
-    const pending = next.filter((item: any) => item.order_number && !finalStatuses.has(String(item.provider_status ?? "").toLowerCase()));
+    const pending = next.filter((item: any) => item.provider_order_id && !finalStatuses.has(String(item.provider_status ?? "").toLowerCase()));
     if (!pending.length) return;
     const updates = await Promise.all(pending.map(async (item: any) => {
       try {
-        const { data: latest, error } = await supabase.functions.invoke("social-boost", { body: { action: "status", order_number: item.order_number } });
+        const { data: latest, error } = await supabase.functions.invoke("social-boost", { body: { action: "status", order: String(item.provider_order_id) } });
         if (error || !latest || latest.error) return null;
         const fields = {
           provider_status: String(latest.status ?? item.provider_status ?? "processing"),
@@ -231,7 +231,7 @@ export default function SocialBoostPurchasePanel({ walletBalance, ownerType = "u
           remains: latest.remains == null ? null : Number(latest.remains),
         };
         await (supabase as any).rpc("update_social_boost_order_status", {
-          p_order_number: String(item.order_number),
+          p_provider_order_id: String(item.provider_order_id),
           p_status: fields.provider_status,
           p_start_count: fields.start_count,
           p_remains: fields.remains,
@@ -491,7 +491,7 @@ if (storeId && ["agent", "subagent", "subsubagent"].includes(normalizedOwnerType
       return sameService && normalizeLink(String(item.target_link ?? "")) === link && isSocialBoostOrderActive(item);
     });
     for (const item of matches) {
-      const { data } = await supabase.functions.invoke("social-boost", { body: { action: "status", order_number: String(item.order_number) } });
+      const { data } = await supabase.functions.invoke("social-boost", { body: { action: "status", order: String(item.provider_order_id) } });
       if (!data?.status) return true;
       if (isSocialBoostOrderActive({ provider_status: data.status })) return true;
     }
@@ -505,10 +505,11 @@ if (storeId && ["agent", "subagent", "subsubagent"].includes(normalizedOwnerType
     if (localError || !local) return setOrderStatus(localError?.message ?? "Order not found");
     const order = Array.isArray(local) ? local[0] : local;
     if (localError || !order) return setOrderStatus(localError?.message ?? "Order not found");
-  const { data, error } = await supabase.functions.invoke("social-boost", { body: { action: "status", order_number: String(order.order_number ?? lookup) } });
+  const { data, error } = await supabase.functions.invoke("social-boost", { body: { action: "status", order: String(order.provider_order_id ?? lookup) } });
   if (error && !order.provider_status) return setOrderStatus("This order is still being processed. Please try again shortly.");
   const { provider_order_id: _hiddenId, provider: _hiddenProvider, ...safeOrder } = order as any;
-  const latest = { ...safeOrder, ...(data ?? {}), provider_status: data?.status ?? order.provider_status };
+  const { charge: _hiddenCharge, currency: _hiddenCurrency, provider: _hiddenStatusProvider, provider_order_id: _hiddenStatusId, order: _hiddenStatusOrder, ...safeStatus } = (data ?? {}) as any;
+  const latest = { ...safeOrder, ...safeStatus, provider_status: data?.status ?? order.provider_status };
     setTrackedOrder(latest);
     setOrderStatus(data?.status ? `Status: ${data.status}` : data?.error ?? "Order status unavailable");
   };
