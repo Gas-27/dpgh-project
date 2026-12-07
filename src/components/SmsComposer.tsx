@@ -126,7 +126,7 @@ const preprocessScreenshot = async (file: File): Promise<HTMLCanvasElement> => {
 const senderIdRules = (value: string, existing: string[]) => {
   const trimmed = value.trim();
   return [
-    { label: "Maximum 11 characters including spaces", ok: trimmed.length > 0 && trimmed.length <= 11 },
+    { label: "Maximum 10 characters including spaces", ok: trimmed.length > 0 && trimmed.length <= 10 },
     { label: "No special characters (!@#$%^&*)", ok: trimmed.length > 0 && /^[A-Za-z0-9 ]+$/.test(trimmed) },
     { label: "Letters and numbers are allowed", ok: /[A-Za-z0-9]/.test(trimmed) },
     { label: "Cannot be only numbers", ok: trimmed.length > 0 && !/^\d+$/.test(trimmed.replace(/\s+/g, "")) },
@@ -687,7 +687,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
       <Input id="sender-phone-lookup" value={lookupPhone} onChange={(event) => setLookupPhone(event.target.value)} placeholder="0241234567 or +233241234567" inputMode="tel" />
       <Button type="button" variant="secondary" onClick={lookupSenderIds} disabled={lookupLoading}>{lookupLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Search"}</Button>
     </div>
-    {lookupResults.length > 0 && <div className="space-y-2 pt-1">{lookupResults.map((sender) => <div key={sender.id} className="flex items-center justify-between rounded-md border bg-background px-3 py-2 text-sm"><div><span className="font-semibold">{sender.sender_id}</span><p className="text-xs text-muted-foreground">Started {sender.created_at ? new Date(sender.created_at).toLocaleDateString() : "—"}</p></div><div className="flex items-center gap-2"><Badge variant={sender.status === "approved" ? "default" : "outline"}>{sender.status}</Badge>{sender.status === "approved" && <Button type="button" size="sm" onClick={() => { setSenderId(sender.sender_id); setSenderOpen(false); }}>Use</Button>}</div></div>)}</div>}
+    {lookupResults.length > 0 && <div className="space-y-2 pt-1">{lookupResults.map((sender) => <div key={sender.id} className="flex items-center justify-between rounded-md border bg-background px-3 py-2 text-sm"><div><span className="font-semibold">{sender.sender_id}</span><p className="text-xs text-muted-foreground">Started {sender.created_at ? new Date(sender.created_at).toLocaleDateString() : "—"}</p></div><div className="flex items-center gap-2"><Badge variant={sender.status === "approved" ? "default" : "outline"}>{sender.status === "approved" ? "Registered" : "Pending"}</Badge>{sender.status === "approved" && <Button type="button" size="sm" onClick={() => { setSenderId(sender.sender_id); setSenderOpen(false); }}>Use</Button>}</div></div>)}</div>}
   </div>}
   <Label>Sender ID</Label>
             <div className="relative">
@@ -736,6 +736,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
                       <span className="flex items-center gap-2">
                         {sender.sender_id}
                         {sender.is_global && <Badge variant="secondary" className="text-[10px]">Official</Badge>}
+                        <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/15 text-[10px] text-emerald-600">Registered</Badge>
                       </span>
                       {senderId === sender.sender_id && <Check className="h-4 w-4 text-primary" />}
                     </button>
@@ -748,7 +749,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
                       {sender.sender_id}
                       <span className="flex items-center gap-1 text-xs text-amber-600">
                         <Clock className="h-3 w-3" />
-                        Pending approval
+                        Pending
                       </span>
                     </div>
                   ))}
@@ -916,16 +917,16 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <Label htmlFor="sender-name">Sender ID Name *</Label>
-                <span className="text-xs text-muted-foreground">{custom.length}/11</span>
+                <span className="text-xs text-muted-foreground">{custom.length}/10</span>
               </div>
               <Input
                 id="sender-name"
                 value={custom}
-                maxLength={11}
-                onChange={(event) => setCustom(event.target.value.toUpperCase())}
+                maxLength={10}
+                onChange={(event) => setCustom(event.target.value.replace(/[^A-Za-z0-9 ]/g, "").toUpperCase().slice(0, 10))}
                 placeholder="e.g. MY STORE"
               />
-              <p className="text-xs text-muted-foreground">Letters, numbers, and spaces allowed (max 11 characters)</p>
+              <p className="text-xs text-muted-foreground">Letters, numbers, and spaces allowed (max 10 characters)</p>
             </div>
 
             <div className="rounded-lg border bg-muted/40 p-3">
