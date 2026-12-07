@@ -603,11 +603,12 @@ const localNumber = number.replace(/\D/g, "");
 
     let cancelled = false;
     (async () => {
-      const { data: apiUser } = user?.id
-        ? await supabase.from("api_users").select("id, identity_id").eq("identity_id", user.id).eq("is_agent", true).maybeSingle()
+      const ownerUserId = impersonatedUserId || user?.id;
+      const { data: apiUser } = ownerUserId
+        ? await supabase.from("api_users").select("id, identity_id").eq("identity_id", ownerUserId).eq("is_agent", true).maybeSingle()
         : { data: null };
       setSmsApiUserIds([apiUser?.id, apiUser?.identity_id].filter((value): value is string => Boolean(value)));
-      const apiOwnerIds = [user?.id, apiUser?.id, apiUser?.identity_id].filter(Boolean);
+      const apiOwnerIds = [ownerUserId, apiUser?.id, apiUser?.identity_id].filter(Boolean);
       const apiOwnerFilter = apiOwnerIds.length ? apiOwnerIds.map((id) => `user_id.eq.${id}`).join(",") : `agent_store_id.eq.${store.id}`;
       const [rpcResult, apiResult] = await Promise.all([
         supabase.rpc("get_agent_financial_totals", {
@@ -615,7 +616,7 @@ const localNumber = number.replace(/\D/g, "");
           p_start: start,
           p_end: end,
         }).maybeSingle(),
-        supabase.from("orders").select("id, amount, selling_price, profit, created_at", { count: "estimated" }).eq("source", "api").or(`${apiOwnerFilter},customer_id.eq.${user?.id ?? store.id},agent_store_id.eq.${store.id}`).gte("created_at", start ?? "1970-01-01T00:00:00.000Z").lt("created_at", end ?? "9999-12-31T23:59:59.999Z"),
+        supabase.from("orders").select("id, amount, selling_price, profit, created_at", { count: "estimated" }).eq("source", "api").or(`${apiOwnerFilter},customer_id.eq.${ownerUserId ?? store.id},agent_store_id.eq.${store.id}`).gte("created_at", start ?? "1970-01-01T00:00:00.000Z").lt("created_at", end ?? "9999-12-31T23:59:59.999Z"),
       ]);
       if (cancelled) return;
       if (rpcResult.error) {
@@ -630,7 +631,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     })();
 
     return () => { cancelled = true; };
-  }, [store?.id, user?.id, dateFilter, customStartDate, customEndDate]);
+  }, [store?.id, user?.id, impersonatedUserId, dateFilter, customStartDate, customEndDate]);
   
   // Flyer
   const flyerRef = useRef<HTMLDivElement>(null);

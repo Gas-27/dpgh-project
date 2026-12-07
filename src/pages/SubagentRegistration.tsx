@@ -9,6 +9,14 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, CheckCircle, AlertCircle, Eye, EyeOff } from "lucide-react";
+import { EmailProblemNotice } from "@/components/EmailProblemNotice";
+import {
+  applySuggestedDomain,
+  getEmailProblem,
+  INVALID_EMAIL_SIGNUP_MESSAGE,
+  isInvalidEmailSignupError,
+  normalizeEmail,
+} from "@/lib/emailCheck";
 
 interface AgentStore {
   id: string;
@@ -41,6 +49,7 @@ export default function SubagentRegistration() {
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
   const [formData, setFormData] = useState({ phone: "", email: "", businessName: "", password: "" });
+  const [emailProblem, setEmailProblem] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [paymentProcessing, setPaymentProcessing] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState<"idle" | "success" | "failed">("idle");
@@ -95,6 +104,17 @@ export default function SubagentRegistration() {
     if (!agentStoreId || !agent) return;
 
     setProcessing(true);
+    const cleanEmail = normalizeEmail(formData.email);
+    if (cleanEmail) {
+      const problem = await getEmailProblem(cleanEmail);
+      if (problem) {
+        setEmailProblem(problem);
+        setProcessing(false);
+        return;
+      }
+    }
+    setEmailProblem(null);
+
     try {
       const feeAmount = agent.subagent_fee_enabled ? agent.subagent_fee_amount : 0;
 
@@ -104,7 +124,7 @@ export default function SubagentRegistration() {
         .insert({
           agent_store_id: agentStoreId,
           phone_number: formData.phone,
-          email: formData.email,
+          email: cleanEmail,
           business_name: formData.businessName,
           fee_amount: feeAmount,
           payment_required: feeAmount > 0,
@@ -157,7 +177,10 @@ export default function SubagentRegistration() {
       const errorMessage = error instanceof Error ? error.message : String(error);
       let displayMessage = "Failed to process registration. Please try again.";
       
-      if (errorMessage.includes("already")) {
+      if (isInvalidEmailSignupError(errorMessage)) {
+        displayMessage = INVALID_EMAIL_SIGNUP_MESSAGE;
+        setEmailProblem(INVALID_EMAIL_SIGNUP_MESSAGE);
+      } else if (errorMessage.includes("already")) {
         displayMessage = "This email or phone is already registered as a subagent. Please use a different one or contact support.";
       } else if (errorMessage.includes("schema") || errorMessage.includes("user_id")) {
         displayMessage = "A technical error occurred. Please contact support.";
@@ -295,8 +318,21 @@ export default function SubagentRegistration() {
                     type="email"
                     placeholder="your@email.com"
                     value={formData.email}
-                    onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
+                    onChange={(e) => {
+                      setEmailProblem(null);
+                      setFormData(prev => ({ ...prev, email: e.target.value }));
+                    }}
+                    aria-invalid={emailProblem ? true : undefined}
+                    aria-describedby={emailProblem ? "email-problem" : undefined}
                     className="mt-1.5"
+                  />
+                  <EmailProblemNotice
+                    id="email-problem"
+                    message={emailProblem}
+                    onUseSuggestion={(domain) => {
+                      setFormData(prev => ({ ...prev, email: applySuggestedDomain(prev.email, domain) }));
+                      setEmailProblem(null);
+                    }}
                   />
                 </div>
 
