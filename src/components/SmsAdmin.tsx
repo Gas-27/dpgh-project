@@ -26,6 +26,7 @@ type SenderRow = {
   phone_number?: string | null;
   source?: string | null;
   moolre_status?: string | null;
+  moolre_submitted_at?: string | null;
 };
 
 const ALWAYS_TXTCONNECT = ["BUYNOW", "EVENT WAVES", "GAMEHUB"];
@@ -75,9 +76,9 @@ export default function SmsAdmin() {
     const { data, error } = await supabase.rpc("admin_list_sms_sender_ids");
     if (error) toast({ title: "Could not load sender IDs", description: error.message, variant: "destructive" });
     const rows = (data || []) as SenderRow[];
-    const { data: moolreRows } = await (supabase as any).from("sms_sender_ids").select("id,moolre_status");
-    const moolreById = new Map<string, string | null>(((moolreRows ?? []) as { id: string; moolre_status: string | null }[]).map((item) => [item.id, item.moolre_status]));
-    setSenders(rows.map((row) => ({ ...row, moolre_status: row.moolre_status ?? moolreById.get(row.id) ?? null })));
+    const { data: moolreRows } = await (supabase as any).from("sms_sender_ids").select("id,moolre_status,moolre_submitted_at");
+    const moolreById = new Map<string, { moolre_status: string | null; moolre_submitted_at: string | null }>(((moolreRows ?? []) as { id: string; moolre_status: string | null; moolre_submitted_at: string | null }[]).map((item) => [item.id, item]));
+    setSenders(rows.map((row) => ({ ...row, moolre_status: row.moolre_status ?? moolreById.get(row.id)?.moolre_status ?? null, moolre_submitted_at: moolreById.get(row.id)?.moolre_submitted_at ?? null })));
     const { data: blocked } = await supabase.rpc("admin_list_blocked_sms_senders");
     setBlockedSenders((blocked || []) as BlockedSender[]);
     const { data: settings } = await supabase.from("sms_settings").select("video_url,dashboard_video_url,packages_video_url,dashboard_link_url,packages_link_url").eq("id", true).maybeSingle();
@@ -137,8 +138,12 @@ export default function SmsAdmin() {
 
   const addBlocked = async () => {
     const value = blockedSender.trim().toUpperCase();
-    if (!/^[A-Z0-9 ]{3,11}$/.test(value)) {
-      toast({ title: "Invalid sender ID", description: "Use 3-11 letters, numbers, or spaces.", variant: "destructive" });
+    if (value.length > 10) {
+      toast({ title: "Invalid sender ID", description: "Sender ID can be at most 10 characters", variant: "destructive" });
+      return;
+    }
+    if (!/^[A-Z0-9 ]{3,10}$/.test(value)) {
+      toast({ title: "Invalid sender ID", description: "Use 3-10 letters, numbers, or spaces.", variant: "destructive" });
       return;
     }
     setSavingBlocked(true);
@@ -157,6 +162,10 @@ export default function SmsAdmin() {
 
   const addGlobal = async () => {
     const value = newSender.trim().toUpperCase();
+    if (value.length > 10) {
+      toast({ title: "Invalid sender ID", description: "Sender ID can be at most 10 characters", variant: "destructive" });
+      return;
+    }
     if (!/^[A-Z0-9 ]{3,10}$/.test(value)) {
       toast({ title: "Invalid sender ID", description: "Use 3-10 letters, numbers, or spaces.", variant: "destructive" });
       return;
@@ -187,7 +196,7 @@ export default function SmsAdmin() {
   const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      toast({ title: "Copied", description: `${text} copied. Send it to your SMS provider for approval.` });
+      toast({ title: "Copied", description: `${text} copied to the clipboard.` });
     } catch {
       toast({ title: "Copy failed", description: "Copy manually instead.", variant: "destructive" });
     }
@@ -236,7 +245,7 @@ export default function SmsAdmin() {
       <Card className="border-border">
         <CardHeader><CardTitle>Blocked Sender IDs</CardTitle><CardDescription>Locked IDs cannot be submitted for approval or used to send SMS.</CardDescription></CardHeader>
         <CardContent className="flex flex-col gap-3">
-          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]"><Input value={blockedSender} maxLength={11} onChange={(e) => setBlockedSender(e.target.value.toUpperCase())} placeholder="Sender ID to block" /><Input value={blockedReason} onChange={(e) => setBlockedReason(e.target.value)} placeholder="Reason (optional)" /><Button onClick={() => void addBlocked()} disabled={savingBlocked}>{savingBlocked ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <X className="mr-2 h-4 w-4" />}Block sender</Button></div>
+          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]"><Input value={blockedSender} maxLength={10} onChange={(e) => setBlockedSender(e.target.value.toUpperCase())} placeholder="Sender ID to block" /><Input value={blockedReason} onChange={(e) => setBlockedReason(e.target.value)} placeholder="Reason (optional)" /><Button onClick={() => void addBlocked()} disabled={savingBlocked}>{savingBlocked ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <X className="mr-2 h-4 w-4" />}Block sender</Button></div>
           {blockedSenders.map((row) => <div key={row.id} className="flex items-center justify-between gap-3 rounded-lg border p-3"><div><span className="font-mono font-semibold">{row.sender_id}</span>{row.reason && <p className="text-xs text-muted-foreground">{row.reason}</p>}</div><Button size="sm" variant="outline" onClick={() => void removeBlocked(row)}>Unblock</Button></div>)}
           {!blockedSenders.length && <p className="text-sm text-muted-foreground">No sender IDs are blocked.</p>}
         </CardContent>
@@ -276,7 +285,7 @@ export default function SmsAdmin() {
           <CardTitle className="flex items-center gap-2">
             <Clock className="h-5 w-5 text-amber-500" /> Pending Approval ({pending.length})
           </CardTitle>
-          <CardDescription>Copy sender IDs to your SMS provider, then approve, reject, or delete one or more submissions.</CardDescription>
+          <CardDescription>Approve, reject, or delete one or more submissions.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input value={pendingSearch} onChange={(e) => setPendingSearch(e.target.value)} placeholder="Search pending sender IDs or email" className="pl-9" /></div>
@@ -339,6 +348,7 @@ export default function SmsAdmin() {
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <span>Moolre:</span><MoolreBadge status={row.moolre_status} />
+                  <span>{row.moolre_submitted_at ? `submitted ${new Date(row.moolre_submitted_at).toLocaleString()}` : "not submitted"}</span>
                   <span>Gateway:</span><span className="font-medium text-foreground">{gatewayFor(row)}</span>
                 </div>
                 <p className="truncate text-xs text-muted-foreground">

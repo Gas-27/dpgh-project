@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import AlreadyReportedButton from "@/components/AlreadyReportedButton";
+import { sanitizeSupportReply } from "@/lib/supportReply";
 
 // ── Stage thresholds ──────────────────────────────────────────────────────────
 const STAGE_SENT_TO_AGENT_MINS  = 10;       // 10 minutes after registration
@@ -98,7 +99,7 @@ export default function AFARegistrationTracker({ storeLabel }: AFATrackerProps) 
   const [dialed1848, setDialed1848] = useState(false);
   const [reportNote, setReportNote] = useState("");
   const [submittingReport, setSubmittingReport] = useState(false);
-  const [reportReplies, setReportReplies] = useState<Record<string, { status: string; reply: string | null }>>({});
+  const [reportReplies, setReportReplies] = useState<Record<string, { status: string; reply: string | null; updated_at?: string | null }>>({});
   const [reportedIds, setReportedIds] = useState<Set<string>>(() => new Set());
   // Screenshot upload for report
   const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
@@ -330,7 +331,13 @@ const { data: newReportId, error } = await (supabase as any).rpc("submit_afa_reg
                       {reportReplies[reg.id] && (
                         <div className="mt-2 rounded-md border border-border bg-muted/40 p-3 text-sm">
                           <p className="text-xs text-muted-foreground">Report status: <span className="font-medium capitalize text-foreground">{reportReplies[reg.id].status || "pending"}</span></p>
-                          {reportReplies[reg.id].reply && <p className="mt-1 whitespace-pre-wrap">{reportReplies[reg.id].reply}</p>}
+                          {reportReplies[reg.id].reply && (
+                            <div className="mt-1">
+                              <p className="text-xs font-semibold text-muted-foreground">Update from support:</p>
+                              <p className="whitespace-pre-wrap">{sanitizeSupportReply(reportReplies[reg.id].reply)}</p>
+                              {reportReplies[reg.id].updated_at && <p className="text-xs text-muted-foreground">{new Date(reportReplies[reg.id].updated_at as string).toLocaleString()}</p>}
+                            </div>
+                          )}
                         </div>
                       )}
                     </>

@@ -1,3 +1,4 @@
+import { isSenderRejected } from "@/lib/supportReply";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createWorker } from "tesseract.js";
 import { supabase } from "@/integrations/supabase/client";
@@ -34,6 +35,7 @@ type Sender = {
   id: string;
   sender_id: string;
   status: "pending" | "approved" | "rejected";
+  moolre_status?: string | null;
   is_global?: boolean;
   created_at?: string;
   reviewed_at?: string | null;
@@ -127,7 +129,7 @@ const preprocessScreenshot = async (file: File): Promise<HTMLCanvasElement> => {
 const senderIdRules = (value: string, existing: string[]) => {
   const trimmed = value.trim();
   return [
-    { label: "Maximum 10 characters including spaces", ok: trimmed.length > 0 && trimmed.length <= 10 },
+    { label: "Sender ID can be at most 10 characters", ok: trimmed.length > 0 && trimmed.length <= 10 },
     { label: "No special characters (!@#$%^&*)", ok: trimmed.length > 0 && /^[A-Za-z0-9 ]+$/.test(trimmed) },
     { label: "Letters and numbers are allowed", ok: /[A-Za-z0-9]/.test(trimmed) },
     { label: "Cannot be only numbers", ok: trimmed.length > 0 && !/^\d+$/.test(trimmed.replace(/\s+/g, "")) },
@@ -253,9 +255,9 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
   const loadSenders = async () => {
     const { data: auth } = await supabase.auth.getUser();
     const uid = auth.user?.id;
-    const { data } = await supabase
+    const { data } = await (supabase as any)
       .from("sms_sender_ids")
-      .select("id,sender_id,status,is_global,user_id")
+      .select("id,sender_id,status,moolre_status,is_global,user_id")
       .or(`is_global.eq.true${uid ? `,user_id.eq.${uid}` : ""}`)
       .order("created_at", { ascending: false });
     // Only official (global) sender IDs are shared with everyone; a personal
@@ -635,9 +637,9 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
     setMessage("");
   };
 
-  const approved = senders.filter((item) => item.status === "approved" && item.sender_id.toLowerCase().includes(senderSearch.toLowerCase())).sort((a, b) => Number(Boolean(b.is_global)) - Number(Boolean(a.is_global)));
-  const pending = senders.filter((item) => item.status === "pending");
-  const rejected = senders.filter((item) => item.status === "rejected");
+  const approved = senders.filter((item) => item.status === "approved" && !isSenderRejected(item) && item.sender_id.toLowerCase().includes(senderSearch.toLowerCase())).sort((a, b) => Number(Boolean(b.is_global)) - Number(Boolean(a.is_global)));
+  const pending = senders.filter((item) => item.status === "pending" && !isSenderRejected(item));
+  const rejected = senders.filter((item) => isSenderRejected(item));
 
   return (
     <div className="storefront-light-form space-y-6">

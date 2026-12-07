@@ -31,6 +31,9 @@ interface Complaint {
   customer_number: string;
   complaint_title: string;
   complaint_details: string;
+  escalation_status?: string | null;
+  escalation_reply?: string | null;
+  escalated_at?: string | null;
   screenshot_url?: string;
   sms_screenshot_url?: string;
   owing_airtime?: boolean;
@@ -133,7 +136,7 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
       // Tier 3: base columns only (always works)
       // Keep the complaints query flat. The previous nested PostgREST joins could
       // fail the entire request when an optional relationship/column was missing.
-      const TIER1 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, screenshot_url, sms_screenshot_url, owing_airtime, owing_bundle, owing_momo, status, created_at, api_user_id, external_reference, source";
+      const TIER1 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, screenshot_url, sms_screenshot_url, owing_airtime, owing_bundle, owing_momo, status, created_at, escalation_status, escalation_reply, escalated_at, api_user_id, external_reference, source";
       const TIER2 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, screenshot_url, owing_airtime, owing_bundle, owing_momo, status, created_at";
       const TIER3 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, screenshot_url, status, created_at";
       const TIER4 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, status, created_at";
@@ -799,6 +802,15 @@ function ComplaintDetailDialog({ complaint, onClose, onPreviewImage, updateCompl
             <p className="text-sm whitespace-pre-wrap">{complaint.complaint_details}</p>
             {complaint.external_reference && (
               <p className="mt-1 text-xs text-muted-foreground">API ticket: {complaint.external_reference}</p>
+            )}
+            {(complaint.escalation_status || complaint.escalation_reply) && (
+              <div className="mt-2 rounded-md border border-border bg-muted/40 p-2 text-sm">
+                <p className="text-xs font-semibold text-muted-foreground">
+                  Escalation: {complaint.escalation_status || "n/a"}
+                  {complaint.escalated_at && <span className="ml-2 font-normal">{new Date(complaint.escalated_at).toLocaleString()}</span>}
+                </p>
+                {complaint.escalation_reply && <p className="whitespace-pre-wrap">{complaint.escalation_reply}</p>}
+              </div>
             )}
           </div>
 

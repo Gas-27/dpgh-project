@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { AlertCircle, CheckCircle2, Clock, MessageCircle, ChevronDown, ChevronUp } from "lucide-react";
 import { ComplaintNotesThread } from "@/components/ComplaintNotesThread";
+import { sanitizeSupportReply } from "@/lib/supportReply";
 import { getOrderPackageName, isSpecialNetwork } from "@/lib/networkConfig";
 
 interface UserComplaint {
@@ -14,6 +15,8 @@ interface UserComplaint {
   complaint_type: string;
   status: "pending" | "in-progress" | "resolved";
   created_at: string;
+  escalation_reply?: string | null;
+  escalated_at?: string | null;
   orders?: {
     network: string;
     size_gb: number;
@@ -45,9 +48,9 @@ export function UserComplaintsView({ userId }: UserComplaintsViewProps) {
 
         const orderIds = (orders ?? []).map((o: any) => o.id);
 
-        let query = supabase
+        let query = (supabase as any)
           .from("complaints")
-          .select("id, complaint_title, complaint_details, complaint_type, status, created_at, orders(network, size_gb, package_id, amount)")
+          .select("id, complaint_title, complaint_details, complaint_type, status, created_at, escalation_reply, escalated_at, orders(network, size_gb, package_id, amount)")
           .order("created_at", { ascending: false });
 
         if (orderIds.length > 0) {
@@ -197,6 +200,17 @@ export function UserComplaintsView({ userId }: UserComplaintsViewProps) {
                         </p>
                       </div>
                       <Separator />
+                      {complaint.escalation_reply && (
+                        <div className="rounded-md border border-border bg-muted/40 p-3 text-sm">
+                          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">
+                            Update from support:
+                            {complaint.escalated_at && (
+                              <span className="ml-2 normal-case font-normal">{new Date(complaint.escalated_at).toLocaleString()}</span>
+                            )}
+                          </p>
+                          <p className="whitespace-pre-wrap">{sanitizeSupportReply(complaint.escalation_reply)}</p>
+                        </div>
+                      )}
                       {/* Notes thread — user (not admin) view */}
                       <ComplaintNotesThread
                         complaintId={complaint.id}
