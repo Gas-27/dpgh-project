@@ -45,7 +45,6 @@ import {
   Loader2, Wallet, Search, Bell, Send, ArrowDownToLine, ShieldAlert, Shield, Gift, AlertCircle, Settings2, Megaphone, Smartphone, LogIn, DollarSign, Package, Play, MessageCircle, KeyRound, Route, ClipboardList, Crown, Settings,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { AdminStoreRefundsCard } from "@/components/AdminStoreRefundsCard";
 import AdminSocialBoostPricing from "@/components/AdminSocialBoostPricing";
 import AdminStorePricesManager from "@/components/AdminStorePricesManager";
 import AdminSocialBoostProviders from "@/components/AdminSocialBoostProviders";
@@ -3253,7 +3252,6 @@ const AdminDashboard = () => {
           {/* ORDERS TAB */}
           {canSee("orders") && (
             <TabsContent value="orders" className="space-y-4">
-              <AdminStoreRefundsCard />
               {failedCount > 0 && (
                 <div className="flex flex-col gap-3 p-4 rounded-lg border border-destructive/30 bg-destructive/5 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-sm text-foreground"><span className="font-bold text-destructive">{failedCount} failed</span> order(s) — payment received but data not fulfilled. Retry them one by one, or retry all at once.</p>
