@@ -71,7 +71,7 @@ export default function AgentAFABundleRegistrations({
       const query = () =>
         supabase
           .from('afa_registrations')
-          .select('*')
+          .select('id, customer_name, customer_phone, date_of_birth, ghana_card, region, crop, town, occupation, amount_paid, payment_status, registration_status, created_at')
           .eq('agent_store_id', agentStoreId)
           .order('created_at', { ascending: false })
           .limit(1000);

@@ -1,3 +1,4 @@
+import { ORDER_PUBLIC_COLUMNS } from "../lib/publicColumns";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { getOrderProfit } from "@/lib/orderProfit";
@@ -56,7 +57,7 @@ export default function SubagentsList({ agentStoreId, subagents, onRefresh }: Su
       setLoading(true);
       // Fetch orders, withdrawals, and topups in parallel
       const [ordersResult, withdrawalsResult, topupsResult] = await Promise.all([
-        supabase.from("orders").select("*").eq("subagent_store_id", subagent.id),
+        supabase.from("orders").select(ORDER_PUBLIC_COLUMNS).eq("subagent_store_id", subagent.id),
         supabase.from("withdrawal_requests").select("*").eq("subagent_store_id", subagent.id),
         supabase.from("subagent_wallet_topups").select("*").eq("subagent_store_id", subagent.id)
       ]);

@@ -1,3 +1,4 @@
+import { ORDER_PUBLIC_COLUMNS } from "../lib/publicColumns";
 import DashboardTutorial, { USER_TUTORIAL } from "@/components/DashboardTutorial";
 import ApiKnowledgeGate from "@/components/ApiKnowledgeGate";
 import { useEffect, useRef, useState } from "react";
@@ -281,14 +282,13 @@ const UserDashboard = () => {
       const searchFilters = [
         `customer_number.ilike.%${term}%`,
         `network.ilike.%${term}%`,
-        `provider_reference.ilike.%${term}%`,
       ];
       if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(term)) {
         searchFilters.push(`id.eq.${term}`);
       }
       const { data, error } = await supabase
         .from("orders")
-        .select("id, customer_id, user_id, customer_number, package_id, network, size_gb, size_gb_text, amount, selling_price, status, order_status, fulfillment_status, payment_method, source, provider_reference, provider_order_id, created_at, updated_at")
+        .select("id, customer_id, user_id, customer_number, package_id, network, size_gb, size_gb_text, amount, selling_price, status, order_status, fulfillment_status, payment_method, source, created_at, updated_at")
         .or(ownerFilter)
         .or(searchFilters.join(","))
         .order("created_at", { ascending: false })
@@ -446,7 +446,7 @@ const UserDashboard = () => {
   // Orders guardrail: keep columns explicit and bound every read; never use select('*') or an unbounded full-table query here.
   const { data: ordersData, error: ordersError, count: ordersCount } = await supabase
   .from("orders")
-  .select("id, customer_id, user_id, customer_number, package_id, network, size_gb, size_gb_text, amount, selling_price, status, order_status, fulfillment_status, payment_method, source, provider_reference, provider_order_id, created_at, updated_at", { count: "estimated" })
+  .select("id, customer_id, user_id, customer_number, package_id, network, size_gb, size_gb_text, amount, selling_price, status, order_status, fulfillment_status, payment_method, source, created_at, updated_at", { count: "estimated" })
   .or(`customer_id.eq.${effectiveUserId},user_id.eq.${effectiveUserId}`)
   .order("created_at", { ascending: false })
   .limit(1000);
@@ -705,7 +705,7 @@ const UserDashboard = () => {
     : `user_id.eq.${targetUserId}`;
   const { data: orders, error } = await supabase
   .from("orders")
-  .select("id, user_id, customer_id, customer_number, package_id, network, size_gb, size_gb_text, amount, selling_price, status, order_status, fulfillment_status, source, provider_reference, provider_order_id, created_at, updated_at")
+  .select("id, user_id, customer_id, customer_number, package_id, network, size_gb, size_gb_text, amount, selling_price, status, order_status, fulfillment_status, source, created_at, updated_at")
   .or(ownerFilter)
   .eq("source", "api")
     .order("created_at", { ascending: false })
@@ -998,7 +998,7 @@ const UserDashboard = () => {
         // Refresh orders
         const { data: ordersData } = await supabase
           .from("orders")
-          .select("*")
+          .select(ORDER_PUBLIC_COLUMNS)
           .eq("customer_id", effectiveUserId)
           .order("created_at", { ascending: false });
         

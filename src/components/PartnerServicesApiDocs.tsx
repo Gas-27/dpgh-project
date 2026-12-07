@@ -202,7 +202,7 @@ function DataAirtimeDocs() {
           Sell instant MTN, Telecel and AirtelTigo data bundles and airtime from your own website or app. Orders are paid from your API wallet and you earn 1.5% commission on every sale.
         </p>
         <p className="rounded-lg border border-border bg-muted p-3 text-sm text-muted-foreground">
-          This is the same <strong className="text-foreground">instant (normal) data</strong> that is sold on the Instant Data screen of the dashboard, delivered through our Korba connection. It is a separate product from Cheap Data: Cheap Data packages and their order endpoint are documented in the other API tabs and cannot be bought through this endpoint.
+          This is the same <strong className="text-foreground">instant (normal) data</strong> that is sold on the Instant Data screen of the dashboard, delivered through our network. It is a separate product from Cheap Data: Cheap Data packages and their order endpoint are documented in the other API tabs and cannot be bought through this endpoint.
         </p>
       </CardHeader>
       <CardContent className="space-y-5">

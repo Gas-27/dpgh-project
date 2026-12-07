@@ -98,6 +98,7 @@ export default function AFARegistrationTracker({ storeLabel }: AFATrackerProps) 
   const [dialed1848, setDialed1848] = useState(false);
   const [reportNote, setReportNote] = useState("");
   const [submittingReport, setSubmittingReport] = useState(false);
+  const [reportReplies, setReportReplies] = useState<Record<string, { status: string; reply: string | null }>>({});
   const [reportedIds, setReportedIds] = useState<Set<string>>(() => new Set());
   // Screenshot upload for report
   const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
@@ -121,7 +122,9 @@ export default function AFARegistrationTracker({ storeLabel }: AFATrackerProps) 
         const { data: reported } = await (supabase as any).rpc("get_reported_afa_registration_ids", {
           p_ids: found.map((r) => r.id),
         });
-        setReportedIds(new Set(((reported ?? []) as Array<{ registration_id: string }>).map((r) => String(r.registration_id))));
+        const reportedRows = (reported ?? []) as Array<{ registration_id: string; report_id?: string }>;
+        setReportedIds(new Set(reportedRows.map((r) => String(r.registration_id))));
+        reportedRows.forEach((r) => { if (r.report_id) void loadReportReply(String(r.registration_id), String(r.report_id)); });
       }
     } catch (err: any) {
       toast({ title: "Error", description: err.message || "Could not fetch registration.", variant: "destructive" });
@@ -151,6 +154,12 @@ export default function AFARegistrationTracker({ storeLabel }: AFATrackerProps) 
     if (screenshotRef.current) screenshotRef.current.value = "";
   };
 
+  const loadReportReply = async (registrationId: string, reportId: string) => {
+    const { data } = await (supabase as any).rpc("get_afa_report_reply", { p_report_id: reportId });
+    const row = Array.isArray(data) ? data[0] : data;
+    if (row) setReportReplies((prev) => ({ ...prev, [registrationId]: { status: String(row.status ?? ""), reply: row.reply ?? null } }));
+  };
+
   const submitReport = async (reg: Registration) => {
     if (!dialed1848) {
       toast({ title: "Please confirm", description: "Please confirm you have dialed *1848# first.", variant: "destructive" });
@@ -174,7 +183,7 @@ export default function AFARegistrationTracker({ storeLabel }: AFATrackerProps) 
       const { data: urlData } = supabase.storage.from("complaint-screenshots").getPublicUrl(path);
       const screenshotUrl = urlData?.publicUrl || null;
 
-const { error } = await (supabase as any).rpc("submit_afa_registration_report", {
+const { data: newReportId, error } = await (supabase as any).rpc("submit_afa_registration_report", {
         p_registration_id: reg.id,
         p_phone: reg.customer_phone,
         p_name: reg.customer_name,
@@ -185,6 +194,7 @@ const { error } = await (supabase as any).rpc("submit_afa_registration_report", 
       if (error) throw error;
       toast({ title: "Report submitted", description: "Our team will review your case shortly." });
       setReportedIds((prev) => new Set(prev).add(reg.id));
+      if (typeof newReportId === "string") void loadReportReply(reg.id, newReportId);
       setReportingId(null);
       setDialed1848(false);
       setReportNote("");
@@ -315,7 +325,15 @@ const { error } = await (supabase as any).rpc("submit_afa_registration_report", 
               {!isReporting && (
                 <div className="pt-2 border-t border-border">
                   {reportedIds.has(reg.id) ? (
-                    <AlreadyReportedButton />
+                    <>
+                      <AlreadyReportedButton />
+                      {reportReplies[reg.id] && (
+                        <div className="mt-2 rounded-md border border-border bg-muted/40 p-3 text-sm">
+                          <p className="text-xs text-muted-foreground">Report status: <span className="font-medium capitalize text-foreground">{reportReplies[reg.id].status || "pending"}</span></p>
+                          {reportReplies[reg.id].reply && <p className="mt-1 whitespace-pre-wrap">{reportReplies[reg.id].reply}</p>}
+                        </div>
+                      )}
+                    </>
                   ) : isApproved ? (
                     <>
                       <p className="text-xs text-muted-foreground mb-2">

@@ -1,3 +1,4 @@
+import { ORDER_PUBLIC_COLUMNS } from "../lib/publicColumns";
 import DashboardTutorial, { AGENT_TUTORIAL } from "@/components/DashboardTutorial";
 import ApiKnowledgeGate from "@/components/ApiKnowledgeGate";
 import FlyerTabs from "@/components/FlyerExtras";
@@ -742,7 +743,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     if (subagentIds.length > 0) {
       const { data: subOrders } = await supabase
         .from("orders")
-        .select("*, subagent_stores(store_name), sub_subagent_stores(store_name)")
+        .select(`${ORDER_PUBLIC_COLUMNS}, subagent_stores(store_name), sub_subagent_stores(store_name)`)
         .in("subagent_store_id", subagentIds)
         .range(0, 99999);
       subagentOrdersLocal = subOrders || [];
@@ -873,7 +874,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     try {
       const { data } = await supabase
         .from("orders")
-        .select("*")
+        .select(ORDER_PUBLIC_COLUMNS)
         .eq("sub_subagent_store_id", subSubagentStoreId)
         .order("created_at", { ascending: false })
         .limit(200);
@@ -1001,11 +1002,11 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
         supabase.from("data_packages").select("*, view_count").order("size_gb"),
         supabase.from("agent_package_prices").select("package_id, sell_price").eq("agent_store_id", sd.id),
         // Fetch normal agent store orders with subagent info
-        supabase.from("orders").select("*, subagent_stores(store_name), sub_subagent_stores(store_name)").eq("agent_store_id", sd.id).order("created_at", { ascending: false }).range(0, 999),
+        supabase.from("orders").select(`${ORDER_PUBLIC_COLUMNS}, subagent_stores(store_name), sub_subagent_stores(store_name)`).eq("agent_store_id", sd.id).order("created_at", { ascending: false }).range(0, 999),
         // Fetch API orders made by this api_user (orders where source=api and user_id is the api_user's identity)
-        apiUserData ? supabase.from("orders").select("*").eq("source", "api").or(`user_id.eq.${apiUserData.identity_id},user_id.eq.${apiUserData.id},customer_id.eq.${effectiveUserId}`).order("created_at", { ascending: false }).range(0, 999) : Promise.resolve({ data: [], count: 0, error: null }),
+        apiUserData ? supabase.from("orders").select(ORDER_PUBLIC_COLUMNS).eq("source", "api").or(`user_id.eq.${apiUserData.identity_id},user_id.eq.${apiUserData.id},customer_id.eq.${effectiveUserId}`).order("created_at", { ascending: false }).range(0, 999) : Promise.resolve({ data: [], count: 0, error: null }),
         // Fetch personal purchases made from the Packages/UserDashboard page (customer_id = auth user, no agent_store_id)
-        supabase.from("orders").select("*").eq("customer_id", effectiveUserId).is("agent_store_id", null).order("created_at", { ascending: false }).range(0, 999),
+        supabase.from("orders").select(ORDER_PUBLIC_COLUMNS).eq("customer_id", effectiveUserId).is("agent_store_id", null).order("created_at", { ascending: false }).range(0, 999),
         supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", sd.id).order("created_at", { ascending: false }),
         supabase.from("subagent_stores").select(SUBAGENT_PUBLIC_COLUMNS).eq("agent_store_id", sd.id).order("created_at", { ascending: false }),
         supabase.from("agent_custom_base_prices").select("package_id, custom_base_price").eq("agent_store_id", sd.id),
@@ -1376,7 +1377,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
       // Step 2: fetch orders where api_user = api_users.id
       const { data, error } = await supabase
         .from("orders")
-        .select("*")
+        .select(ORDER_PUBLIC_COLUMNS)
         .eq("api_user", apiUserRow.id)
         .order("created_at", { ascending: false });
 
@@ -1470,7 +1471,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     const watermark = ordersWatermarkRef.current;
     let query = supabase
       .from("orders")
-      .select("*")
+      .select(ORDER_PUBLIC_COLUMNS)
       .eq("agent_store_id", store.id)
       .order("updated_at", { ascending: false })
       .limit(100);
