@@ -23,7 +23,8 @@ import { SUBAGENT_PUBLIC_COLUMNS } from "@/lib/storePrivateDetails";
 
 interface Complaint {
   id: string;
-  complaint_type: "storefront" | "agent" | "subagent" | "sub-subagent" | "api_order";
+  complaint_type: "storefront" | "agent" | "subagent" | "sub-subagent" | "api_order" | "api_customer";
+  external_reference?: string | null;
   order_id: string;
   agent_store_id: string;
   subagent_store_id: string;
@@ -99,7 +100,7 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [networkFilter, setNetworkFilter] = useState<string>("all");
-  const [activeTab, setActiveTab] = useState<"all" | "storefront" | "agent" | "subagent" | "sub-subagent" | "api_order">(isAgent ? "agent" : "all");
+  const [activeTab, setActiveTab] = useState<"all" | "storefront" | "agent" | "subagent" | "sub-subagent" | "api_order" | "api_customer">(isAgent ? "agent" : "all");
   const [tableError, setTableError] = useState(false);
   const [columnsMissing, setColumnsMissing] = useState(false);
   const [selectedComplaints, setSelectedComplaints] = useState<Set<string>>(new Set());
@@ -126,7 +127,7 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
       // Tier 3: base columns only (always works)
       // Keep the complaints query flat. The previous nested PostgREST joins could
       // fail the entire request when an optional relationship/column was missing.
-      const TIER1 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, screenshot_url, sms_screenshot_url, owing_airtime, owing_bundle, owing_momo, status, created_at";
+      const TIER1 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, screenshot_url, sms_screenshot_url, owing_airtime, owing_bundle, owing_momo, status, created_at, api_user_id, external_reference, source";
       const TIER2 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, screenshot_url, owing_airtime, owing_bundle, owing_momo, status, created_at";
       const TIER3 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, screenshot_url, status, created_at";
       const TIER4 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, status, created_at";
@@ -417,6 +418,7 @@ ALTER TYPE public.app_role ADD VALUE IF NOT EXISTS 'sub_admin';`}
                 <TabsTrigger value="subagent">Subagent ({complaints.filter(c => c.complaint_type === "subagent").length})</TabsTrigger>
                 <TabsTrigger value="sub-subagent">Sub-Subagent ({complaints.filter(c => c.complaint_type === "sub-subagent").length})</TabsTrigger>
               <TabsTrigger value="api_order">API Orders ({complaints.filter(c => c.complaint_type === "api_order").length})</TabsTrigger>
+              <TabsTrigger value="api_customer">API Customers ({complaints.filter(c => c.complaint_type === "api_customer").length})</TabsTrigger>
 
               </TabsList>
 
@@ -748,6 +750,9 @@ function ComplaintDetailDialog({ complaint, onClose, onPreviewImage, updateCompl
           <div>
             <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">{complaint.complaint_title}</p>
             <p className="text-sm whitespace-pre-wrap">{complaint.complaint_details}</p>
+            {complaint.external_reference && (
+              <p className="mt-1 text-xs text-muted-foreground">API ticket: {complaint.external_reference}</p>
+            )}
           </div>
 
           <Separator />
@@ -836,6 +841,7 @@ function ComplaintsTable({
   const typeLabel = (c: Complaint) => {
     if (c.complaint_type === "agent") return <Badge className="bg-blue-500/20 text-blue-400 border-blue-500/30 text-xs">Agent</Badge>;
     if (c.complaint_type === "subagent") return <Badge className="bg-purple-500/20 text-purple-400 border-purple-500/30 text-xs">Subagent</Badge>;
+    if (c.complaint_type === "api_customer") return <Badge className="bg-orange-500/20 text-orange-400 border-orange-500/30 text-xs">API Customer</Badge>;
     return <Badge className="bg-muted text-muted-foreground text-xs">Storefront</Badge>;
   };
 
@@ -983,7 +989,12 @@ function ComplaintsTable({
                         />
                       </TableCell>
                     )}
-                    <TableCell>{typeLabel(c)}</TableCell>
+                    <TableCell>
+                      {typeLabel(c)}
+                      {c.external_reference && (
+                        <p className="mt-1 text-[10px] text-muted-foreground">API ticket: {c.external_reference}</p>
+                      )}
+                    </TableCell>
                     <TableCell className="text-sm">
                       <div>
                         <p className="font-medium">{c.customer_number}</p>
