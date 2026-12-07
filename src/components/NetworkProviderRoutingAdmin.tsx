@@ -89,6 +89,121 @@ function providerOptions(networkKey: string, selected?: string) {
   return options;
 }
 
+type ApplyTo = "api" | "site" | "both";
+type ApiFirstRow = { network_key: string; primary_provider_key: string; fallback_provider_key: string | null; enabled: boolean; apply_to: ApplyTo };
+
+const tskFirstNetworks = [
+  { key: "mtn", label: "MTN", defaultFallback: "dakazina" as string | null },
+  { key: "mtn_express", label: "MTN Express", defaultFallback: "dakazina" as string | null },
+  { key: "telecel", label: "Telecel", defaultFallback: null as string | null },
+];
+const applyToOptions: { value: ApplyTo; label: string }[] = [
+  { value: "api", label: "API orders only" },
+  { value: "site", label: "Site orders only" },
+  { value: "both", label: "Both" },
+];
+const NORMAL_ROUTE = "__normal__";
+
+function TskFirstCard() {
+  const { toast } = useToast();
+  const [rows, setRows] = useState<Record<string, ApiFirstRow>>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState<string | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    const { data, error } = await supabase.from("network_api_first_routes").select("*");
+    if (error) toast({ title: "Could not load TSK first settings", description: error.message, variant: "destructive" });
+    else setRows(Object.fromEntries(((data ?? []) as ApiFirstRow[]).map((r) => [r.network_key, r])));
+    setLoading(false);
+  };
+
+  useEffect(() => { void load(); }, []);
+
+  const rowFor = (network: (typeof tskFirstNetworks)[number]): ApiFirstRow =>
+    rows[network.key] ?? { network_key: network.key, primary_provider_key: "tsk", fallback_provider_key: network.defaultFallback, enabled: false, apply_to: "api" };
+
+  const save = async (network: (typeof tskFirstNetworks)[number], patch: Partial<Pick<ApiFirstRow, "enabled" | "fallback_provider_key" | "apply_to">>) => {
+    const current = rowFor(network);
+    const next = { ...current, ...patch };
+    setSaving(network.key);
+    const { data, error } = await supabase.rpc("admin_set_api_first_route", {
+      p_network_key: network.key,
+      p_enabled: next.enabled,
+      p_primary_provider_key: "tsk",
+      p_fallback_provider_key: next.fallback_provider_key,
+      p_apply_to: next.apply_to,
+    });
+    if (error) {
+      toast({ title: `${network.label} not saved`, description: error.message, variant: "destructive" });
+    } else {
+      const saved = (Array.isArray(data) ? data[0] : data) as ApiFirstRow | null;
+      if (saved) setRows((r) => ({ ...r, [network.key]: saved }));
+      else await load();
+      toast({ title: `${network.label} saved`, description: next.enabled ? "TSK first is on." : "TSK first is off." });
+    }
+    setSaving(null);
+  };
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-start justify-between gap-4">
+        <div>
+          <CardTitle className="flex items-center gap-2"><Route className="size-5" /> TSK first</CardTitle>
+          <CardDescription>Send orders to TSK Connect first. If TSK rejects an order (e.g. number not verified), it is sent to the fallback provider automatically — the customer is never refunded for a TSK rejection.</CardDescription>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}><RefreshCw data-icon="inline-start" /> Refresh</Button>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {loading ? <div className="flex items-center gap-2 py-6 text-muted-foreground"><Loader2 className="animate-spin" /> Loading...</div> : (
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50"><tr>
+                <th className="p-3 text-left font-medium">Network</th>
+                <th className="p-3 text-left font-medium">Enabled</th>
+                <th className="p-3 text-left font-medium">Primary</th>
+                <th className="p-3 text-left font-medium">Applies to</th>
+                <th className="p-3 text-left font-medium">Fallback provider</th>
+              </tr></thead>
+              <tbody>
+                {tskFirstNetworks.map((network) => {
+                  const row = rowFor(network);
+                  const busy = saving === network.key;
+                  const fallbackOptions = providerOptions(network.key, row.fallback_provider_key ?? undefined).filter((o) => o.key !== "tsk");
+                  return <tr key={network.key} className="border-t">
+                    <td className="p-3 font-medium">{network.label}</td>
+                    <td className="p-3"><div className="flex items-center gap-2">
+                      <Switch checked={row.enabled} onCheckedChange={(checked) => void save(network, { enabled: checked })} disabled={busy} aria-label={`${network.label} TSK first enabled`} />
+                      {busy && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+                    </div></td>
+                    <td className="p-3">TSK Connect</td>
+                    <td className="p-3">
+                      <Select value={row.apply_to} onValueChange={(value) => void save(network, { apply_to: value as ApplyTo })} disabled={busy}>
+                        <SelectTrigger className="min-w-44"><SelectValue /></SelectTrigger>
+                        <SelectContent>{applyToOptions.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
+                      </Select>
+                    </td>
+                    <td className="p-3">
+                      <Select value={row.fallback_provider_key ?? NORMAL_ROUTE} onValueChange={(value) => void save(network, { fallback_provider_key: value === NORMAL_ROUTE ? null : value })} disabled={busy}>
+                        <SelectTrigger className="min-w-48"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={NORMAL_ROUTE}>Network&apos;s normal route</SelectItem>
+                          {fallbackOptions.map((o) => <SelectItem key={o.key} value={o.key}>{o.label}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </td>
+                  </tr>;
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">Site orders cover site, wallet, Paystack and USSD orders. TSK only takes these sizes — other sizes go straight to the fallback: MTN/MTN Express 1,2,3,4,5,6,7,8,10,12,15,20,25,30,40,50,100GB; Telecel 10,15,20,25,30,40,50,100GB.</p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function NetworkProviderRoutingAdmin() {
   const { toast } = useToast();
   const [routes, setRoutes] = useState<RouteRow[]>([]);
@@ -246,6 +361,8 @@ export default function NetworkProviderRoutingAdmin() {
         )}
       </CardContent>
     </Card>
+
+    <TskFirstCard />
 
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-4">
