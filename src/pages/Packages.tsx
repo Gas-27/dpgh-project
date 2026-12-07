@@ -91,7 +91,6 @@ interface Order {
   fulfillment_status: string;
   order_status: string;
   created_at: string;
-  provider_reference?: string | null;
   agent_store_id?: string | null;
   subagent_store_id?: string | null;
   sub_subagent_store_id?: string | null;
@@ -1456,10 +1455,8 @@ const searchOrders = async (input?: string) => {
     if (existingStatuses.some((status) => ["delivered", "completed", "failed", "failure", "cancelled", "canceled"].includes(status))) return order;
     const network = String(order.network ?? "").toLowerCase();
     if (network !== "mtn_express" && network !== "atbigtime") return order;
-      const reference = order.provider_reference ?? order.provider_order_id;
-      if (!reference) return order;
       const { data: checked, error: checkError } = await supabase.functions.invoke("check-order", {
-        body: { order_id: order.id, reference },
+        body: { order_id: order.id },
       });
       if (checkError) console.error("[v0] Order status check failed:", checkError);
       return checked?.order_status ? { ...order, order_status: checked.order_status, fulfillment_status: checked.order_status, status: checked.order_status } : order;

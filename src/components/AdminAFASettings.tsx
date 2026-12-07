@@ -27,10 +27,33 @@ export default function AdminAFASettings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [afaProvider, setAfaProvider] = useState<'cledanet' | 'maptech'>('cledanet');
+  const [savingProvider, setSavingProvider] = useState(false);
 
   useEffect(() => {
     fetchAFASettings();
+    void loadAfaProvider();
   }, []);
+
+  const loadAfaProvider = async () => {
+    const { data } = await (supabase as any).rpc('admin_get_afa_provider');
+    const current = String((Array.isArray(data) ? data[0]?.provider : data?.provider) ?? '').toLowerCase();
+    if (current === 'cledanet' || current === 'maptech') setAfaProvider(current);
+  };
+
+  const saveAfaProvider = async (next: 'cledanet' | 'maptech') => {
+    const previous = afaProvider;
+    setAfaProvider(next);
+    setSavingProvider(true);
+    const { error } = await (supabase as any).rpc('admin_set_afa_provider', { p_provider: next });
+    setSavingProvider(false);
+    if (error) {
+      setAfaProvider(previous);
+      toast({ title: 'Error', description: error.message || 'Failed to update AFA provider', variant: 'destructive' });
+      return;
+    }
+    toast({ title: 'AFA provider updated', description: `Now using ${next === 'cledanet' ? 'CledaNet' : 'Maptech'}` });
+  };
 
   const fetchAFASettings = async () => {
     setLoading(true);
@@ -105,6 +128,28 @@ export default function AdminAFASettings() {
           <CardTitle>AFA Registration Settings</CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
+          {/* AFA provider */}
+          <div className="flex items-center justify-between gap-4 p-4 bg-muted rounded-lg">
+            <div>
+              <Label className="text-base font-semibold">AFA provider</Label>
+              <p className="text-sm text-muted-foreground mt-1">Choose which provider processes new AFA registrations.</p>
+            </div>
+            <div className="flex gap-2">
+              {(['cledanet', 'maptech'] as const).map((option) => (
+                <Button
+                  key={option}
+                  type="button"
+                  size="sm"
+                  variant={afaProvider === option ? 'default' : 'outline'}
+                  disabled={savingProvider}
+                  onClick={() => afaProvider !== option && saveAfaProvider(option)}
+                >
+                  {option === 'cledanet' ? 'CledaNet' : 'Maptech'}
+                </Button>
+              ))}
+            </div>
+          </div>
+
           {/* Enable/Disable AFA */}
           <div className="flex items-center justify-between p-4 bg-muted rounded-lg">
             <div>

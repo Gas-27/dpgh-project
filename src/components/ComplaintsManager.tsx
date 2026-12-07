@@ -47,10 +47,14 @@ interface Complaint {
     created_at: string;
     updated_at?: string;
     order_status?: string;
+  status?: string;
     agent_store_id?: string;
     subagent_store_id?: string;
     customer_id?: string;
     customer_number?: string;
+    fulfillment_provider?: string | null;
+    purchase_provider?: string | null;
+ provider_attempts?: Array<{ provider?: string; status?: string }> | null;
   };
   agent_stores?: {
     store_name: string;
@@ -99,6 +103,8 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [networkFilter, setNetworkFilter] = useState<string>("all");
+  const [providerFilter, setProviderFilter] = useState<string>("all");
+  const [deliveredOnly, setDeliveredOnly] = useState(false);
   const [activeTab, setActiveTab] = useState<"all" | "storefront" | "agent" | "subagent" | "sub-subagent" | "api_order">(isAgent ? "agent" : "all");
   const [tableError, setTableError] = useState(false);
   const [columnsMissing, setColumnsMissing] = useState(false);
@@ -172,8 +178,31 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
 
       // Orders are protected by RLS, so the admin complaint view loads the
       // minimal order fields through the server-side admin endpoint.
-      const ordersPromise = orderIds.length
-        ? supabase.from("orders").select("id, network, size_gb, package_id, amount, status, order_status, fulfillment_status, created_at, updated_at, agent_store_id, subagent_store_id, customer_id, customer_number").in("id", orderIds.slice(0, 500)).then(({ data }) => ({ orders: data ?? [] }))
+      // Load every complaint's order in chunks so provider/delivered filters work for all of them.
+      const ORDER_CHUNK = 150;
+      const orderChunks: string[][] = [];
+      for (let i = 0; i < orderIds.length; i += ORDER_CHUNK) orderChunks.push(orderIds.slice(i, i + ORDER_CHUNK) as string[]);
+      const accessToken = (await supabase.auth.getSession()).data.session?.access_token ?? "";
+      const loadOrderChunk = async (chunk: string[]): Promise<any[]> => {
+        // Admin endpoint bypasses RLS so provider data is always present; fall back to a direct query.
+        try {
+          const res = await fetch("/api/fetch-complaint-orders", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+            body: JSON.stringify({ orderIds: chunk }),
+          });
+          if (res.ok) {
+            const body = await res.json();
+            return body.orders ?? [];
+          }
+        } catch {
+          // use direct query below
+        }
+        const { data } = await supabase.from("orders").select("id, network, size_gb, package_id, amount, status, order_status, fulfillment_status, created_at, updated_at, agent_store_id, subagent_store_id, customer_id, customer_number, fulfillment_provider, purchase_provider, provider_attempts").in("id", chunk);
+        return data ?? [];
+      };
+      const ordersPromise = orderChunks.length
+        ? Promise.all(orderChunks.map(loadOrderChunk)).then((parts) => ({ orders: parts.flat() }))
         : Promise.resolve({ orders: [] });
 
       const [ordersResult, agentsResult, subagentsResult] = await Promise.all([
@@ -230,8 +259,16 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
       (c.subagent_stores?.store_name || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
 
       (c.order_id || "").toLowerCase().includes(searchTerm.toLowerCase());
-    return typeMatch && networkMatch && searchMatch;
+    const providerMatch =
+      providerFilter === "all" ||
+      (providerFilter === "unknown"
+        ? complaintProviders(c).length === 0
+        : complaintProviders(c).includes(providerFilter));
+    const deliveredMatch = !deliveredOnly || isDeliveredOrder(c.orders);
+    return typeMatch && networkMatch && providerMatch && deliveredMatch && searchMatch;
   });
+
+  const providerOptions = [...new Set([...KNOWN_PROVIDERS.map((p) => p.key), ...complaints.flatMap(complaintProviders)])];
 
   const updateComplaintStatus = async (id: string, newStatus: string) => {
     try {
@@ -427,6 +464,11 @@ ALTER TYPE public.app_role ADD VALUE IF NOT EXISTS 'sub_admin';`}
                   setSearchTerm={(v) => { setSearchTerm(v); setPage(1); }}
                   networkFilter={networkFilter}
                   setNetworkFilter={(v) => { setNetworkFilter(v); setPage(1); }}
+                  providerFilter={providerFilter}
+                  setProviderFilter={(v) => { setProviderFilter(v); setPage(1); }}
+                  providerOptions={providerOptions}
+            deliveredOnly={deliveredOnly}
+            setDeliveredOnly={(v) => { setDeliveredOnly(v); setPage(1); }}
                   selectedComplaints={selectedComplaints}
                   setSelectedComplaints={setSelectedComplaints}
                   selectAll={selectAll}
@@ -462,6 +504,11 @@ ALTER TYPE public.app_role ADD VALUE IF NOT EXISTS 'sub_admin';`}
                 setSearchTerm={(v) => { setSearchTerm(v); setPage(1); }}
                 networkFilter={networkFilter}
                 setNetworkFilter={(v) => { setNetworkFilter(v); setPage(1); }}
+                providerFilter={providerFilter}
+                setProviderFilter={(v) => { setProviderFilter(v); setPage(1); }}
+                providerOptions={providerOptions}
+            deliveredOnly={deliveredOnly}
+            setDeliveredOnly={(v) => { setDeliveredOnly(v); setPage(1); }}
                 selectedComplaints={selectedComplaints}
                 setSelectedComplaints={setSelectedComplaints}
                 selectAll={selectAll}
@@ -782,6 +829,11 @@ interface ComplaintsTableProps {
   setSearchTerm: (v: string) => void;
   networkFilter: string;
   setNetworkFilter: (v: string) => void;
+  providerFilter: string;
+  setProviderFilter: (v: string) => void;
+  providerOptions: string[];
+  deliveredOnly: boolean;
+  setDeliveredOnly: (v: boolean) => void;
   selectedComplaints: Set<string>;
   setSelectedComplaints: (s: Set<string>) => void;
   selectAll: boolean;
@@ -798,9 +850,55 @@ interface ComplaintsTableProps {
   readOnly?: boolean;
 }
 
+const KNOWN_PROVIDERS = [
+  { key: "tsk", label: "TSK Connect" },
+  { key: "dakazina", label: "Dakazina" },
+  { key: "ghdataconnect", label: "GH Data Connect" },
+  { key: "maptech", label: "Maptech" },
+  { key: "bossudata", label: "BossuData" },
+  { key: "cledanet", label: "Cledanet" },
+  { key: "datahubgh", label: "DataHubGH" },
+  { key: "datahubnet", label: "Datahubnet" },
+  { key: "spendless", label: "Spendless" },
+  { key: "orisjay", label: "Orisjay" },
+  { key: "fastdealgh", label: "FastDealGH" },
+  { key: "fastdealsgh_mashup", label: "FastDealsGH MashUp" },
+  { key: "bundlezone", label: "Bundle Zone" },
+  { key: "bundlezonegh", label: "BundleZoneGH" },
+  { key: "fricopay", label: "Fricopay" },
+  { key: "datamart", label: "Datamart" },
+  { key: "datamart_mashup", label: "DataMart MashUp" },
+  { key: "realest", label: "Realest Plug" },
+  { key: "hubnet", label: "Hubnet" },
+];
+
+const providerLabel = (key: string) => KNOWN_PROVIDERS.find((p) => p.key === key)?.label ?? key;
+
+function isDeliveredOrder(order?: Complaint["orders"] | null): boolean {
+  if (!order) return false;
+  return [order.status, order.order_status, order.fulfillment_status]
+    .filter(Boolean)
+    .some((v) => ["delivered", "completed"].includes(String(v).toLowerCase().replace(/[ _-]/g, "")));
+}
+
+const normalizeProvider = (v?: string | null) => String(v ?? "").trim().toLowerCase();
+
+// Every provider an order was ever sent to: current, purchase-time and all retry attempts.
+function complaintProviders(c: Complaint): string[] {
+  const o = c.orders;
+  const attempts = Array.isArray(o?.provider_attempts) ? o!.provider_attempts!.map((a) => normalizeProvider(a?.provider)) : [];
+  return [...new Set([normalizeProvider(o?.fulfillment_provider), normalizeProvider(o?.purchase_provider), ...attempts].filter(Boolean))];
+}
+
+function complaintProvider(c: Complaint): string {
+  return complaintProviders(c)[0] ?? "";
+}
+
 function ComplaintsTable({
   complaints, searchTerm, setSearchTerm,
   networkFilter, setNetworkFilter,
+  providerFilter, setProviderFilter, providerOptions,
+  deliveredOnly, setDeliveredOnly,
   selectedComplaints, setSelectedComplaints,
   selectAll, setSelectAll,
   bulkUpdating, bulkUpdateStatus, updateComplaintStatus,
@@ -869,6 +967,27 @@ function ComplaintsTable({
             <option value="telecel_special">Telecel Special</option>
           </select>
         </div>
+        <select
+          aria-label="Filter by provider the order was sent to"
+          value={providerFilter}
+          onChange={e => setProviderFilter(e.target.value)}
+          className="text-sm border border-border rounded-md bg-background px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-primary"
+        >
+          <option value="all">All Providers</option>
+          {providerOptions.map((p) => (
+            <option key={p} value={p}>{providerLabel(p)}</option>
+          ))}
+          <option value="unknown">Unknown provider</option>
+        </select>
+        <label className="flex items-center gap-1.5 text-sm cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={deliveredOnly}
+            onChange={e => setDeliveredOnly(e.target.checked)}
+            className="h-4 w-4 accent-primary"
+          />
+          Delivered orders only
+        </label>
         {!readOnly && selectedComplaints.size > 0 && (
           <>
             <button

@@ -1,3 +1,4 @@
+import { ORDER_PUBLIC_COLUMNS } from "../lib/publicColumns";
 import PackageStatusIndicator from "@/components/PackageStatusIndicator";
 import DashboardTutorial, { SUBSUBAGENT_TUTORIAL } from "@/components/DashboardTutorial";
 import FlyerTabs from "@/components/FlyerExtras";
@@ -81,6 +82,7 @@ import NotificationPopup from "@/components/NotificationPopup";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
 import { USSD_CODES } from "@/lib/ussdCodes";
+import { isUssdOrder } from "@/lib/orderSource";
 import { withStorePrivateDetail, fetchWalletBalance } from "@/lib/storePrivateDetails";
 
 // Helper function to get current order stage
@@ -121,6 +123,8 @@ interface SubagentStore {
 }
 
 interface Order {
+  source?: string | null;
+  paystack_reference?: string | null;
   id: string;
   customer_number: string;
   network: string;
@@ -580,7 +584,7 @@ const SubSubagentDashboard = () => {
           parentTemplatePricesResult,
           parentSubagentCostResult
         ] = await Promise.all([
-          supabase.from("orders").select("*").eq("sub_subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
+          supabase.from("orders").select(ORDER_PUBLIC_COLUMNS).eq("sub_subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
           supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", store.id).eq("requester_type", "sub_subagent").order("created_at", { ascending: false }),
           user?.id
     ? supabase.from("transfer_recipients").select("*").eq("user_id", user.id).eq("status", "active").order("created_at", { ascending: false })
@@ -713,7 +717,7 @@ const SubSubagentDashboard = () => {
           parentTemplatePricesResult,
           parentSubagentCostResult
         ] = await Promise.all([
-          supabase.from("orders").select("*").eq("sub_subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
+          supabase.from("orders").select(ORDER_PUBLIC_COLUMNS).eq("sub_subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
           supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", store.id).eq("requester_type", "sub_subagent").order("created_at", { ascending: false }),
           supabase.from("transfer_recipients").select("*").eq("user_id", effectiveUserId).eq("status", "active").order("created_at", { ascending: false }),
           supabase.from("data_packages").select("*, view_count").order("size_gb"),
@@ -2109,6 +2113,7 @@ return (
                             <TableHead>Base Cost</TableHead>
                             <TableHead>Profit</TableHead>
                             <TableHead>Payment Method</TableHead>
+                            <TableHead>Source</TableHead>
                             <TableHead>Order Status</TableHead>
                             <TableHead>Payment Status</TableHead>
                           </TableRow>
@@ -2144,6 +2149,7 @@ return (
                                   GHC{Number(profit).toFixed(2)}
                                 </TableCell>
                                 <TableCell className="capitalize text-sm">{order.payment_method === "wallet" ? "Wallet" : order.payment_method === "paystack" ? "Paystack" : order.payment_method || "Paystack"}</TableCell>
+                                <TableCell><Badge variant="outline" className="text-xs">{isUssdOrder(order) ? "USSD" : "Direct"}</Badge></TableCell>
                                 <TableCell>
                                   <OrderStatusBadge status={normalizeOrderStatus(order)} network={order.network} />
                                 </TableCell>

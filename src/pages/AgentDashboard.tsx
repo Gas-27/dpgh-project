@@ -1,3 +1,4 @@
+import { ORDER_PUBLIC_COLUMNS } from "../lib/publicColumns";
 import DashboardTutorial, { AGENT_TUTORIAL } from "@/components/DashboardTutorial";
 import ApiKnowledgeGate from "@/components/ApiKnowledgeGate";
 import FlyerTabs from "@/components/FlyerExtras";
@@ -23,7 +24,7 @@ import { verifyHubtelMsisdn } from "@/services/hubtelService";
 import { useAuth } from "@/hooks/useAuth";
 import { OrderStatusBadge } from "@/components/OrderStatusBadge";
 import { OrderSourceFilter } from "@/components/OrderSourceFilter";
-import { getOrderSource, ORDER_SOURCE_LABELS, type OrderSourceFilterKey } from "@/lib/orderSource";
+import { getOrderSource, isUssdOrder, ORDER_SOURCE_LABELS, type OrderSourceFilterKey } from "@/lib/orderSource";
 import { SourceInfoDialog, type SourceInfo } from "@/components/SourceInfoDialog";
 import PackageStatusIndicator from "@/components/PackageStatusIndicator";
 import { RefundStatusCell } from "@/components/RefundStatusCell";
@@ -779,7 +780,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     if (subagentIds.length > 0) {
       const { data: subOrders } = await supabase
         .from("orders")
-        .select("*, subagent_stores(store_name), sub_subagent_stores(store_name)")
+        .select(`${ORDER_PUBLIC_COLUMNS}, subagent_stores(store_name), sub_subagent_stores(store_name)`)
         .in("subagent_store_id", subagentIds)
         .range(0, 99999);
       subagentOrdersLocal = subOrders || [];
@@ -904,7 +905,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     try {
       const { data } = await supabase
         .from("orders")
-        .select("*")
+        .select(ORDER_PUBLIC_COLUMNS)
         .eq("sub_subagent_store_id", subSubagentStoreId)
         .order("created_at", { ascending: false })
         .limit(200);
@@ -1032,11 +1033,11 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
         supabase.from("data_packages").select("*, view_count").order("size_gb"),
         supabase.from("agent_package_prices").select("package_id, sell_price").eq("agent_store_id", sd.id),
         // Fetch normal agent store orders with subagent info
-        supabase.from("orders").select("*, subagent_stores(store_name), sub_subagent_stores(store_name)").eq("agent_store_id", sd.id).order("created_at", { ascending: false }).range(0, 999),
+        supabase.from("orders").select(`${ORDER_PUBLIC_COLUMNS}, subagent_stores(store_name), sub_subagent_stores(store_name)`).eq("agent_store_id", sd.id).order("created_at", { ascending: false }).range(0, 999),
         // Fetch API orders made by this api_user (orders where source=api and user_id is the api_user's identity)
-        apiUserData ? supabase.from("orders").select("*").eq("source", "api").or(`user_id.eq.${apiUserData.identity_id},user_id.eq.${apiUserData.id},customer_id.eq.${effectiveUserId}`).order("created_at", { ascending: false }).range(0, 999) : Promise.resolve({ data: [], count: 0, error: null }),
+        apiUserData ? supabase.from("orders").select(ORDER_PUBLIC_COLUMNS).eq("source", "api").or(`user_id.eq.${apiUserData.identity_id},user_id.eq.${apiUserData.id},customer_id.eq.${effectiveUserId}`).order("created_at", { ascending: false }).range(0, 999) : Promise.resolve({ data: [], count: 0, error: null }),
         // Fetch personal purchases made from the Packages/UserDashboard page (customer_id = auth user, no agent_store_id)
-        supabase.from("orders").select("*").eq("customer_id", effectiveUserId).is("agent_store_id", null).order("created_at", { ascending: false }).range(0, 999),
+        supabase.from("orders").select(ORDER_PUBLIC_COLUMNS).eq("customer_id", effectiveUserId).is("agent_store_id", null).order("created_at", { ascending: false }).range(0, 999),
         supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", sd.id).order("created_at", { ascending: false }),
         (supabase as any).rpc("get_subagent_stores_private", { p_agent_store_id: sd.id }).order("created_at", { ascending: false }),
         supabase.from("agent_custom_base_prices").select("package_id, custom_base_price").eq("agent_store_id", sd.id),
@@ -1407,7 +1408,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
       // Step 2: fetch orders where api_user = api_users.id
       const { data, error } = await supabase
         .from("orders")
-        .select("*")
+        .select(ORDER_PUBLIC_COLUMNS)
         .eq("api_user", apiUserRow.id)
         .order("created_at", { ascending: false });
 
@@ -1501,7 +1502,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     const watermark = ordersWatermarkRef.current;
     let query = supabase
       .from("orders")
-      .select("*")
+      .select(ORDER_PUBLIC_COLUMNS)
       .eq("agent_store_id", store.id)
       .order("updated_at", { ascending: false })
       .limit(100);
@@ -2961,7 +2962,7 @@ return (
                           setSourceDialogOpen(true);
                         };
 
-                        return (<TableRow key={order.id}><TableCell className="text-sm whitespace-nowrap">{order.created_at ? new Date(order.created_at).toLocaleString() : "—"}{isMergedFromUser && <div className="mt-1"><Badge variant="outline" className="text-xs">From user account</Badge></div>}</TableCell><TableCell className="font-mono text-sm">{order.customer_number || "—"}</TableCell><TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{order.network ? (isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network) : "—"}</TableCell><TableCell className="font-display font-bold">{(order as any).size_gb_text || (order.size_gb != null ? order.size_gb + "GB" : "—")}</TableCell><TableCell>GHC {Number(sellPrice).toFixed(2)}</TableCell><TableCell className="text-muted-foreground">GHC {Number(baseCost).toFixed(2)}</TableCell><TableCell className={profit >= 0 ? "text-green-400 font-semibold" : "text-red-400"}>GHC {Number(profit).toFixed(2)}</TableCell><TableCell><Badge variant="outline" className="text-xs">{paymentMethodDisplay}</Badge></TableCell><TableCell>{isSubSubagentOrder ? <button onClick={handleSourceClick} className="cursor-pointer"><Badge variant="outline" className="text-xs bg-cyan-500/10 text-cyan-400 border-cyan-500/30 hover:bg-cyan-500/20 cursor-pointer">{subSubagentName}</Badge></button> : isSubagentOrder ? <button onClick={handleSourceClick} className="cursor-pointer"><Badge variant="outline" className="text-xs bg-purple-500/10 text-purple-400 border-purple-500/30 hover:bg-purple-500/20 cursor-pointer">{subagentName}</Badge></button> : isAPIOrder ? <Badge variant="outline" className="text-xs bg-orange-500/10 text-orange-400 border-orange-500/30">API</Badge> : <Badge variant="outline" className="text-xs bg-blue-500/10 text-blue-400 border-blue-500/30">Direct</Badge>}</TableCell><TableCell><OrderStatusBadge status={normalizeOrderStatus(order)} /></TableCell><TableCell>{(order.status === "refunded" || order.fulfillment_status === "refunded") ? <Badge className="text-xs bg-orange-500/20 text-orange-400 border border-orange-500/30">Refunded</Badge> : <Badge className="text-xs bg-green-600/20 text-green-400 border border-green-600/30">completed</Badge>}</TableCell><TableCell>{normalizeOrderStatus(order) !== "refunded" ? (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>) : <span className="text-muted-foreground">—</span>}</TableCell></TableRow>); })}</TableBody></Table></div>
+                        return (<TableRow key={order.id}><TableCell className="text-sm whitespace-nowrap">{order.created_at ? new Date(order.created_at).toLocaleString() : "—"}{isMergedFromUser && <div className="mt-1"><Badge variant="outline" className="text-xs">From user account</Badge></div>}</TableCell><TableCell className="font-mono text-sm">{order.customer_number || "—"}</TableCell><TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{order.network ? (isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network) : "—"}</TableCell><TableCell className="font-display font-bold">{(order as any).size_gb_text || (order.size_gb != null ? order.size_gb + "GB" : "—")}</TableCell><TableCell>GHC {Number(sellPrice).toFixed(2)}</TableCell><TableCell className="text-muted-foreground">GHC {Number(baseCost).toFixed(2)}</TableCell><TableCell className={profit >= 0 ? "text-green-400 font-semibold" : "text-red-400"}>GHC {Number(profit).toFixed(2)}</TableCell><TableCell><Badge variant="outline" className="text-xs">{paymentMethodDisplay}</Badge></TableCell><TableCell>{isSubSubagentOrder ? <button onClick={handleSourceClick} className="cursor-pointer"><Badge variant="outline" className="text-xs bg-cyan-500/10 text-cyan-400 border-cyan-500/30 hover:bg-cyan-500/20 cursor-pointer">{subSubagentName}</Badge></button> : isSubagentOrder ? <button onClick={handleSourceClick} className="cursor-pointer"><Badge variant="outline" className="text-xs bg-purple-500/10 text-purple-400 border-purple-500/30 hover:bg-purple-500/20 cursor-pointer">{subagentName}</Badge></button> : isAPIOrder ? <Badge variant="outline" className="text-xs bg-orange-500/10 text-orange-400 border-orange-500/30">API</Badge> : <Badge variant="outline" className="text-xs bg-blue-500/10 text-blue-400 border-blue-500/30">{isUssdOrder(order as any) ? "USSD" : "Direct"}</Badge>}{(isSubagentOrder || isSubSubagentOrder) && isUssdOrder(order as any) && <Badge variant="outline" className="ml-1 text-xs">USSD</Badge>}</TableCell><TableCell><OrderStatusBadge status={normalizeOrderStatus(order)} /></TableCell><TableCell>{(order.status === "refunded" || order.fulfillment_status === "refunded") ? <Badge className="text-xs bg-orange-500/20 text-orange-400 border border-orange-500/30">Refunded</Badge> : <Badge className="text-xs bg-green-600/20 text-green-400 border border-green-600/30">completed</Badge>}</TableCell><TableCell>{normalizeOrderStatus(order) !== "refunded" ? (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>) : <span className="text-muted-foreground">—</span>}</TableCell></TableRow>); })}</TableBody></Table></div>
                     {apiReportOrder && (<ReportComplaintDialog open={Boolean(apiReportOrder)} onOpenChange={(open) => { if (!open) setApiReportOrder(null); }} order={{ id: apiReportOrder.id, customer_number: apiReportOrder.customer_number, network: apiReportOrder.network, size_gb: Number(apiReportOrder.size_gb || 0), amount: Number(apiReportOrder.selling_price || apiReportOrder.amount || 0), created_at: apiReportOrder.created_at, fulfillment_status: apiReportOrder.fulfillment_status || "delivered", status: apiReportOrder.status || "delivered" }} complaintType="api_order" agentStoreId={store?.id} />)}
                     {/* Pagination */}
                     {filteredOrders.length > ordersPerPage && (() => {

@@ -169,6 +169,19 @@ const AdminDashboard = () => {
   const [customerSearchTerm, setCustomerSearchTerm] = useState("");
   const [customerExactMatch, setCustomerExactMatch] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
+ const [ussdReferences, setUssdReferences] = useState<Set<string>>(new Set());
+ useEffect(() => {
+  let cancelled = false;
+  supabase
+   .from("ussd_transactions")
+   .select("paystack_reference")
+   .order("created_at", { ascending: false })
+   .limit(5000)
+   .then(({ data }) => {
+    if (!cancelled && data) setUssdReferences(new Set(data.map((r: any) => String(r.paystack_reference || "")).filter(Boolean)));
+   });
+  return () => { cancelled = true; };
+ }, []);
   const [filteredOrdersFromDB, setFilteredOrdersFromDB] = useState<Order[]>([]);
   const [isFilteringOrders, setIsFilteringOrders] = useState(false);
   const [apiErrors, setAPIErrors] = useState<any[]>([]);
@@ -3616,6 +3629,7 @@ const AdminDashboard = () => {
                                 sourceLabel = agentStore.store_name || "Agent";
                                 sourceBadgeClass = "bg-green-500/10 text-green-400 border-green-500/30";
                               }
+                              const isUssdOrder = !isAPIOrder && !!(order as any).paystack_reference && ussdReferences.has(String((order as any).paystack_reference));
                               
                               return (
                               <TableRow key={order.id} className={selectedOrderIds.has(order.id) ? "bg-cyan-500/10" : ""}>
@@ -3706,6 +3720,9 @@ const AdminDashboard = () => {
                                     >
                                       {sourceLabel.length > 12 ? sourceLabel.slice(0, 12) + "..." : sourceLabel}
                                     </Badge>
+                                    {isUssdOrder && (
+                                      <Badge variant="outline" className="text-xs bg-amber-500/10 text-amber-400 border-amber-500/30">USSD</Badge>
+                                    )}
                                     {isAPIOrder && (
                                       <p className="text-xs text-muted-foreground">
                                         <span>API: {(order.api_user || "").slice(0, 16)}</span>

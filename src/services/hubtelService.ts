@@ -51,10 +51,10 @@ const invokeHubtel = async <T>(body: Record<string, unknown>) => {
   const { data, error } = await supabase.functions.invoke("hubtel-gateway", {
     body,
   });
-  if (error) throw new Error(error.message || "Hubtel request failed");
+  if (error) throw new Error("Request failed. Please try again.");
   const response = data as HubtelResponse<T>;
   if (!response?.success)
-    throw new Error(response?.error || "Hubtel request failed");
+    throw new Error(response?.error || "Request failed. Please try again.");
   return response;
 };
 

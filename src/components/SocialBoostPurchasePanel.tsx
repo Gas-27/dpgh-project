@@ -84,7 +84,6 @@ const platformTileBg: Record<string, string> = {
   Pinterest: "bg-red-700",
   Reddit: "bg-orange-600",
 };
-const providerRank = (item: ProviderService) => (item.provider && item.provider !== "exoboost" ? 1 : 0);
 const fallbackServices: ProviderService[] = [{ service: 1, name: "Followers", category: "TikTok", rate: "0.90", min: "50", max: "50000", average_time: "4 Hours", refill: true, cancel: true }];
 
 export default function SocialBoostPurchasePanel({ walletBalance, ownerType = "user", storeId = null, canSetPrices = false, checkoutMode = "wallet", showHistory = true, pricingMode = "storefront", purchaseSource, requireAuth = false }: Props) {
@@ -142,7 +141,7 @@ export default function SocialBoostPurchasePanel({ walletBalance, ownerType = "u
   const orderedCategoryServices = [...categoryServices].sort((a, b) => {
     const aFollowers = a.name.toLowerCase().includes("follower") ? 0 : 1;
     const bFollowers = b.name.toLowerCase().includes("follower") ? 0 : 1;
-    return providerRank(a) - providerRank(b) || aFollowers - bFollowers || a.name.localeCompare(b.name);
+    return aFollowers - bFollowers || a.name.localeCompare(b.name);
   });
   const serviceTypes = Array.from(new Set(orderedCategoryServices.map((item) => item.name.trim()))).filter(Boolean);
 
@@ -152,7 +151,7 @@ export default function SocialBoostPurchasePanel({ walletBalance, ownerType = "u
     checkoutMode === "wallet"
       ? supabase.functions.invoke("social-boost", { body: { action: "services" } })
       : Promise.resolve({ data: [] }),
-    fetchAllRows(() => (supabase as any).from("social_boost_service_pricing").select("service_id,service_name,category,provider,default_price_per_1000,admin_price_per_1000,min_quantity,max_quantity,average_completion_time,notes").order("service_id")).then((data) => ({ data })).catch(() => ({ data: [] as any[] })),
+    fetchAllRows(() => (supabase as any).from("social_boost_service_pricing").select("service_id,service_name,category,default_price_per_1000,admin_price_per_1000,min_quantity,max_quantity,average_completion_time,notes").order("service_id")).then((data) => ({ data })).catch(() => ({ data: [] as any[] })),
   ]).then(([providerResult, pricingResult]) => {
     if (!mounted) return;
     const providerServices = Array.isArray(providerResult.data) ? providerResult.data : [];
@@ -161,8 +160,7 @@ export default function SocialBoostPurchasePanel({ walletBalance, ownerType = "u
       service: Number(row.service_id),
       name: String(row.service_name || `Service ${row.service_id}`),
       category: String(row.category || "Social Boost"),
-      provider: row.provider ?? null,
-      rate: String(Number(row.admin_price_per_1000) > 0 ? row.admin_price_per_1000 : Number(row.default_price_per_1000) > 0 ? row.default_price_per_1000 : 0),
+            rate: String(Number(row.admin_price_per_1000) > 0 ? row.admin_price_per_1000 : Number(row.default_price_per_1000) > 0 ? row.default_price_per_1000 : 0),
       min: String(row.min_quantity ?? 1),
       max: String(row.max_quantity ?? 100000),
       average_time: String(row.average_completion_time || "Provider estimate"),
@@ -225,7 +223,7 @@ export default function SocialBoostPurchasePanel({ walletBalance, ownerType = "u
     if (!pending.length) return;
     const updates = await Promise.all(pending.map(async (item: any) => {
       try {
-        const { data: latest, error } = await supabase.functions.invoke("social-boost", { body: { action: "status", order: item.provider_order_id } });
+        const { data: latest, error } = await supabase.functions.invoke("social-boost", { body: { action: "status", order: String(item.provider_order_id) } });
         if (error || !latest || latest.error) return null;
         const fields = {
           provider_status: String(latest.status ?? item.provider_status ?? "processing"),
@@ -459,7 +457,6 @@ if (storeId && ["agent", "subagent", "subsubagent"].includes(normalizedOwnerType
       p_service: `${service.service}:${service.name}`,
       p_target_link: targetLink.trim(),
       p_quantity: numericQuantity,
-      p_provider_order_id: null,
     });
     if (walletError || !walletOrder?.order_number) {
       setBuying(false);
@@ -494,7 +491,6 @@ if (storeId && ["agent", "subagent", "subsubagent"].includes(normalizedOwnerType
       return sameService && normalizeLink(String(item.target_link ?? "")) === link && isSocialBoostOrderActive(item);
     });
     for (const item of matches) {
-      if (!item.provider_order_id) return true;
       const { data } = await supabase.functions.invoke("social-boost", { body: { action: "status", order: String(item.provider_order_id) } });
       if (!data?.status) return true;
       if (isSocialBoostOrderActive({ provider_status: data.status })) return true;
@@ -509,12 +505,11 @@ if (storeId && ["agent", "subagent", "subsubagent"].includes(normalizedOwnerType
     if (localError || !local) return setOrderStatus(localError?.message ?? "Order not found");
     const order = Array.isArray(local) ? local[0] : local;
     if (localError || !order) return setOrderStatus(localError?.message ?? "Order not found");
-  const providerOrder = order.provider_order_id ?? searchOrder.trim();
-  const { data, error } = order.provider_order_id
-    ? await supabase.functions.invoke("social-boost", { body: { action: "status", order: providerOrder } })
-    : { data: null, error: null };
+  const { data, error } = await supabase.functions.invoke("social-boost", { body: { action: "status", order: String(order.provider_order_id ?? lookup) } });
   if (error && !order.provider_status) return setOrderStatus("This order is still being processed. Please try again shortly.");
-  const latest = { ...order, ...(data ?? {}), provider_status: data?.status ?? order.provider_status };
+  const { provider_order_id: _hiddenId, provider: _hiddenProvider, ...safeOrder } = order as any;
+  const { charge: _hiddenCharge, currency: _hiddenCurrency, provider: _hiddenStatusProvider, provider_order_id: _hiddenStatusId, order: _hiddenStatusOrder, ...safeStatus } = (data ?? {}) as any;
+  const latest = { ...safeOrder, ...safeStatus, provider_status: data?.status ?? order.provider_status };
     setTrackedOrder(latest);
     setOrderStatus(data?.status ? `Status: ${data.status}` : data?.error ?? "Order status unavailable");
   };

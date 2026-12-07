@@ -37,7 +37,7 @@ export async function getKorbaDataBundles(networkCode: string) {
 
 export async function registerKorbaMeter(input: { alias: string; meterNumber: string; phoneNumber: string; meterCategory: "PREPAID" | "POSTPAID"; accountNumber?: string }) {
   const { data, error } = await supabase.functions.invoke("korba-gateway", { body: { operation: "add_meter", alias: input.alias, meter_number: input.meterNumber, phone_number: input.phoneNumber, meter_category: input.meterCategory, account_number: input.accountNumber } });
-  if (error) throw new Error("Korba meter registration failed. Please check the meter details and try again.");
+  if (error) throw new Error("Meter registration failed. Please check the meter details and try again.");
   if (!data?.success) throw new Error(String(data?.error_message || data?.message || "The ECG meter could not be registered."));
   return data;
 }
@@ -55,7 +55,7 @@ export async function lookupKorbaUtility(input: {
   console.log("[v0] Korba utility lookup response", { data, error: error ? { message: error.message, status: error.context?.status } : null });
   if (error) {
     const errorBody = error.context instanceof Response ? await error.context.clone().json().catch(() => null) : null;
-    throw new Error(String(errorBody?.error || errorBody?.error_message || "Korba utility lookup failed. Please check the number and try again."));
+    throw new Error(String(errorBody?.error || errorBody?.error_message || "Utility lookup failed. Please check the number and try again."));
   }
   if (!data?.success) throw new Error(String(data?.error_message || data?.message || "The utility number could not be verified."));
   return data;
