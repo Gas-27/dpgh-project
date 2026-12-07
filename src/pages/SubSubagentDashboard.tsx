@@ -13,15 +13,9 @@ import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
   import { getWithdrawalPauseMessage } from "@/lib/withdrawalControls";
 import { debitOwnWallet, refundFailedOrder, creditUpline, newOrderId } from "@/lib/wallet";
    import PromoCodesPanel from "@/components/PromoCodesPanel";
-import { refundStorefrontOrder } from "@/services/paystackRefund";
 import { verifyHubtelMsisdn } from "@/services/hubtelService";
 import { useAuth } from "@/hooks/useAuth";
 import { OrderStatusBadge } from "@/components/OrderStatusBadge";
-import { RefundStatusCell } from "@/components/RefundStatusCell";
-import { StoreRefundInfoBox } from "@/components/StoreRefundInfoBox";
-import { StoreRefundOrderDetails } from "@/components/StoreRefundOrderDetails";
-import { StoreSocialBoostRefunds } from "@/components/StoreSocialBoostRefunds";
-import { useStorefrontRefunds } from "@/hooks/useStorefrontRefunds";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -210,9 +204,6 @@ const SubSubagentDashboard = () => {
   const [reportOrder, setReportOrder] = useState<any | null>(null);
   const [allRefundedOrders, setAllRefundedOrders] = useState<Order[]>([]);
   const [refundedOrdersTotal, setRefundedOrdersTotal] = useState(0);
-  const [refundingOwnOrderId, setRefundingOwnOrderId] = useState<string | null>(null);
-  const [initiatedOwnRefundIds, setInitiatedOwnRefundIds] = useState<Set<string>>(new Set());
-  const { refundsByOrderId, setOptimisticRefund, clearRefund } = useStorefrontRefunds(subagentStore?.id);
   const [withdrawals, setWithdrawals] = useState<WithdrawalRequest[]>([]);
   const [totalOrderCount, setTotalOrderCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -362,40 +353,6 @@ const SubSubagentDashboard = () => {
 
   const getAvailableBalance = () => availableWalletBalance;
 
-  const processOwnStorefrontRefund = async (order: any) => {
-    const paystackReference = String(order.paystack_reference || order.reference || "").trim();
-    const amount = Number(order.amount || order.selling_price || 0);
-    if (!paystackReference || amount <= 0) {
-      toast({ title: "Refund unavailable", description: "This order is missing its Paystack reference or amount.", variant: "destructive" });
-      return;
-    }
-  const confirmed = window.confirm("What you need to do: Nothing — no need to re-order or re-pay. Just wait; it delivers once it’s cleared. If you’d rather have a refund, contact support. ⚠️ Note: taking the refund removes this number from the batch we re-submit, so it won’t be delivered later.\n\nContinue with cancel and refund?");
-  if (!confirmed) return;
-  setRefundingOwnOrderId(order.id);
-  setInitiatedOwnRefundIds((current) => new Set(current).add(order.id));
-  setOptimisticRefund(order.id, {
-    status: "pending",
-    amount,
-    paystack_reference: paystackReference,
-    reason: "Direct sub-subagent storefront customer refund",
-    created_at: new Date().toISOString(),
-    processed_at: null,
-  });
-  try {
-  const result = await refundStorefrontOrder({ orderId: order.id, actorRole: "sub_subagent", storefrontId: subagentStore!.id, amount, paystackReference, phone: order.customer_number, reason: "Direct sub-subagent storefront customer refund" });
-  toast({ title: "Refund through Paystack submitted", description: result.message });
-  } catch (error: any) {
-  setInitiatedOwnRefundIds((current) => {
-  const next = new Set(current);
-  next.delete(order.id);
-  return next;
-  });
-  clearRefund(order.id);
-  toast({ title: "Refund failed", description: error?.message || "Unable to submit refund.", variant: "destructive" });
-  } finally {
-  setRefundingOwnOrderId(null);
-  }
-  };
 
   useEffect(() => {
     // For sub-subagents: use store_id from URL (after registration) or user's stored data
@@ -3252,94 +3209,54 @@ handleMobileNumberChange(digits);
 
           {/* =================== REFUNDS TAB =================== */}
           <TabsContent value="refunds" className="mt-0 space-y-6">
-            <StoreRefundInfoBox />
-            <Card className="border-orange-500/30 bg-orange-500/5">
+            <Card className="border-blue-500/30 bg-blue-500/5">
               <CardContent className="p-4">
-                <p className="text-sm text-orange-400">
-                  <strong>Refunds:</strong> These are your orders that have been marked as refunded by admin. Contact your subagent or admin if you need a refund credited back to your wallet.
-                </p>
+                <p className="text-sm font-semibold text-blue-400">Refunds are handled by the admin.</p>
+                <p className="text-xs text-blue-300/80 mt-1">If a customer needs a refund, contact support. Orders the admin has refunded are listed below for your records.</p>
               </CardContent>
             </Card>
-
-            {(() => {
-              const isRefunded = (o: Order) =>
-                o.fulfillment_status === "refunded" ||
-                o.status === "refunded" ||
-                (o.order_status || "").toLowerCase() === "refunded";
-
-              const refundedOrders = allRefundedOrders;
-
-              return (
-                <>
-                  <Card className="border-orange-500/30 bg-orange-500/5">
-                    <CardContent className="p-6">
-                      <div>
-                        <p className="text-xs text-muted-foreground">Total Refunded Orders</p>
-                        <p className="font-display text-3xl font-bold text-orange-400 mt-1">{refundedOrders.length}</p>
-                        <p className="text-xs text-muted-foreground mt-1">GHC {refundedOrdersTotal.toFixed(2)}</p>
-                      </div>
-                    </CardContent>
-                  </Card>
-
-                  {refundedOrders.length === 0 ? (
-                    <Card>
-                      <CardContent className="p-12 text-center">
-                        <RotateCcw className="h-10 w-10 mx-auto text-muted-foreground/30 mb-3" />
-                        <p className="text-muted-foreground">No refunded orders yet</p>
-                      </CardContent>
-                    </Card>
-                  ) : (
-                    <Card>
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>Date</TableHead>
-                            <TableHead>Phone</TableHead>
-                            <TableHead>Network</TableHead>
-                            <TableHead>Size</TableHead>
-                            <TableHead>Amount</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead>Customer Refund</TableHead>
-                            <TableHead>Details</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {refundedOrders.map((order: any) => (
-                            <TableRow key={order.id}>
-                              <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
-                                {order.created_at ? new Date(order.created_at).toLocaleDateString() : "—"}
-                              </TableCell>
-                              <TableCell className="font-medium">{order.customer_number}</TableCell>
-                              <TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</TableCell>
-                              <TableCell>{(order as any).size_gb_text || `${order.size_gb}GB`}</TableCell>
-                              <TableCell className="font-medium">GHS {Number(order.selling_price || order.amount || 0).toFixed(2)}</TableCell>
-                              <TableCell>
-                                <Badge className="text-xs bg-orange-500/20 text-orange-400 border border-orange-500/30">
-                                  Refunded
-                                </Badge>
-                              </TableCell>
-                              <TableCell>
-                                {refundsByOrderId[order.id] ? (
-                                  <RefundStatusCell refund={refundsByOrderId[order.id]} />
-                                ) : ["waiting", "number verifying", "number_verifying"].includes(String(order.status ?? order.fulfillment_status ?? order.order_status ?? "").toLowerCase()) && !(order as any).paystack_refund_id && !(order as any).refund_id ? (
-                                  <Button size="sm" variant="outline" disabled={refundingOwnOrderId === order.id || initiatedOwnRefundIds.has(order.id)} onClick={() => processOwnStorefrontRefund(order)}>
-                                    {refundingOwnOrderId === order.id ? "Processing..." : initiatedOwnRefundIds.has(order.id) ? "Refund initiated" : "Cancel & refund"}
-                                  </Button>
-                                ) : <span className="text-xs text-green-400">Refund submitted</span>}
-                              </TableCell>
-                              <TableCell>
-                                <StoreRefundOrderDetails order={order} ownStoreOrder />
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </Card>
-                  )}
-                </>
-              );
-            })()}
-            <StoreSocialBoostRefunds storeId={subagentStore?.id} />
+            <Card className="border-orange-500/30 bg-orange-500/5">
+              <CardContent className="p-6">
+                <p className="text-xs text-muted-foreground">Total Refunded Orders</p>
+                <p className="font-display text-3xl font-bold text-orange-400 mt-1">{allRefundedOrders.length}</p>
+                <p className="text-xs text-muted-foreground mt-1">GHC {refundedOrdersTotal.toFixed(2)}</p>
+              </CardContent>
+            </Card>
+            {allRefundedOrders.length === 0 ? (
+              <Card>
+                <CardContent className="p-12 text-center">
+                  <RotateCcw className="h-10 w-10 mx-auto text-muted-foreground/30 mb-3" />
+                  <p className="text-muted-foreground">No refunded orders yet</p>
+                </CardContent>
+              </Card>
+            ) : (
+              <Card>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Phone</TableHead>
+                      <TableHead>Network</TableHead>
+                      <TableHead>Size</TableHead>
+                      <TableHead>Amount</TableHead>
+                      <TableHead>Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {allRefundedOrders.map((order: any) => (
+                      <TableRow key={order.id}>
+                        <TableCell className="text-sm text-muted-foreground whitespace-nowrap">{order.created_at ? new Date(order.created_at).toLocaleDateString() : "—"}</TableCell>
+                        <TableCell className="font-medium">{order.customer_number}</TableCell>
+                        <TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</TableCell>
+                        <TableCell>{order.size_gb_text || `${order.size_gb}GB`}</TableCell>
+                        <TableCell className="font-medium">GHS {Number(order.selling_price || order.amount || 0).toFixed(2)}</TableCell>
+                        <TableCell><Badge className="text-xs bg-orange-500/20 text-orange-400 border border-orange-500/30">Refunded</Badge></TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
+            )}
           </TabsContent>
 
           {/* ─────────── AFA REGISTRATION PRICING ─────────── */}

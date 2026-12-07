@@ -20,7 +20,6 @@ import { CHEAP_DATA_NAV, SOCIAL_BOOST_NAV } from "@/lib/apiDocNavItems";
 import { isNumberSubmittedForApproval } from "@/lib/numberApprovalCheck";
   import { VerificationOrdersCard } from "@/components/VerificationOrdersCard";
   import PromoCodesPanel from "@/components/PromoCodesPanel";
-import { refundStorefrontOrder } from "@/services/paystackRefund";
 import { verifyHubtelMsisdn } from "@/services/hubtelService";
 import { useAuth } from "@/hooks/useAuth";
 import { OrderStatusBadge } from "@/components/OrderStatusBadge";
@@ -28,11 +27,6 @@ import { OrderSourceFilter } from "@/components/OrderSourceFilter";
 import { getOrderSource, isUssdOrder, ORDER_SOURCE_LABELS, type OrderSourceFilterKey } from "@/lib/orderSource";
 import { SourceInfoDialog, type SourceInfo } from "@/components/SourceInfoDialog";
 import PackageStatusIndicator from "@/components/PackageStatusIndicator";
-import { RefundStatusCell } from "@/components/RefundStatusCell";
-import { StoreRefundInfoBox } from "@/components/StoreRefundInfoBox";
-import { StoreRefundOrderDetails } from "@/components/StoreRefundOrderDetails";
-import { StoreSocialBoostRefunds } from "@/components/StoreSocialBoostRefunds";
-import { useStorefrontRefunds } from "@/hooks/useStorefrontRefunds";
 import { Navigate, Link, useNavigate } from "react-router-dom";
 import { DOMAINS } from "@/config/domains";
 import { openGameHubIfAvailable } from "@/lib/tabControls";
@@ -552,13 +546,7 @@ const localNumber = number.replace(/\D/g, "");
   const [agentPrices, setAgentPrices] = useState<Record<string, number>>({});
 
   // Refund state for subagent orders
-  const [selectedSubagentOrderIds, setSelectedSubagentOrderIds] = useState<Set<string>>(new Set());
-  const [refundingSubagentOrders, setRefundingSubagentOrders] = useState<Set<string>>(new Set());
-  const [refundingDirectOrderId, setRefundingDirectOrderId] = useState<string | null>(null);
-  const [initiatedDirectRefundIds, setInitiatedDirectRefundIds] = useState<Set<string>>(new Set());
-  const [refundFilterAgent, setRefundFilterAgent] = useState<"all" | "processing" | "delivered" | "refunded">("all");
   const [subagentBasePrices, setSubagentBasePrices] = useState<Record<string, number>>({});
-  const { refundsByOrderId, setOptimisticRefund, clearRefund } = useStorefrontRefunds(store?.id);
 
   // Withdrawal source selection
   const [withdrawSource, setWithdrawSource] = useState<"wallet" | "subagent_commission">("wallet");
@@ -2244,193 +2232,6 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
     }
   };
   
-  const processDirectStorefrontRefund = async (order: any) => {
-    const paystackReference = String(order.paystack_reference || order.reference || "").trim();
-    const refundAmount = Number(order.amount || order.total_amount || order.agent_price || order.base_price || 0);
-    if (!paystackReference) {
-      toast({ title: "Refund unavailable", description: "This order has no Paystack reference.", variant: "destructive" });
-      return;
-    }
-    if (refundAmount <= 0) {
-      toast({ title: "Refund unavailable", description: "The store-side refund amount could not be determined.", variant: "destructive" });
-      return;
-    }
-    const confirmed = window.confirm("What you need to do: Nothing — no need to re-order or re-pay. Just wait; it delivers once it’s cleared. If you’d rather have a refund, contact support. Note: taking the refund removes this number from the batch we re-submit, so it won’t be delivered later.\n\nContinue with cancel and refund?");
-    if (!confirmed) return;
-    setRefundingDirectOrderId(order.id);
-  setInitiatedDirectRefundIds((current) => new Set(current).add(order.id));
-  setOptimisticRefund(order.id, {
-    status: "pending",
-    amount: refundAmount,
-    paystack_reference: paystackReference,
-    reason: "Direct storefront customer refund",
-    created_at: new Date().toISOString(),
-    processed_at: null,
-  });
-  try {
-      const result = await refundStorefrontOrder({
-        orderId: order.id,
-        actorRole: "agent",
-        storefrontId: store.id,
-        amount: refundAmount,
-        paystackReference,
-        phone: order.customer_number,
-        reason: "Direct storefront customer refund",
-      });
-      toast({ title: "Refund through Paystack submitted", description: result.message });
-  } catch (error: any) {
-  setInitiatedDirectRefundIds((current) => {
-    const next = new Set(current);
-    next.delete(order.id);
-    return next;
-  });
-  clearRefund(order.id);
-  toast({ title: "Refund failed", description: error?.message || "Top up your wallet before trying again.", variant: "destructive" });
-    } finally {
-      setRefundingDirectOrderId(null);
-    }
-  };
-
-  // Process refunds for subagent orders (defined before guards to keep hook order stable)
-  // Handles: direct subagent orders → credit subagent wallet at agent_price
-  //          sub-subagent orders ��� credit subagent wallet at subagent_package_prices.base_price
-  const processSubagentRefunds = async () => {
-    if (selectedSubagentOrderIds.size === 0) {
-      toast({ title: "Error", description: "No orders selected", variant: "destructive" });
-      return;
-    }
-
-    setRefundingSubagentOrders(selectedSubagentOrderIds);
-    let successCount = 0;
-    let errorCount = 0;
-
-    // Helper: resolve the price the subagent was charged (i.e. admin base price stored on order).
-    // For sub-subagent orders we look up subagent_package_prices; fallback is order.base_price.
-    const resolveSubagentBasePrice = async (order: any) => {
-      if (order.package_id && order.subagent_store_id) {
-        const { data } = await supabase
-          .from("subagent_package_prices")
-          .select("base_price")
-          .eq("subagent_store_id", order.subagent_store_id)
-          .eq("package_id", order.package_id)
-          .maybeSingle();
-        if (data?.base_price != null) return Number(data.base_price);
-      }
-      // Fallback: use the admin base price stored on the order itself
-      return Number(order.base_price || 0);
-    };
-
-    for (const orderId of selectedSubagentOrderIds) {
-      try {
-        // Check both subagentOrders and orders for the order
-        let order = subagentOrders.find(o => o.id === orderId);
-        if (!order) {
-          order = orders.find(o => o.id === orderId);
-        }
-        if (!order) continue;
-
-        // Only allow refunding orders that have already been refunded by admin
-        const isRefunded = order.fulfillment_status === "refunded" || order.status === "refunded" || (order.order_status || "").toLowerCase() === "refunded";
-        if (!isRefunded) {
-          errorCount++;
-          continue;
-        }
-
-        // Block double-refund: if agent already refunded this order, skip it
-        if (order.agent_refunded_subagent === true) {
-          toast({ title: "Already Refunded", description: `Order ${orderId.slice(0, 8)} was already refunded to the subagent. Each order can only be refunded once.`, variant: "destructive" });
-          errorCount++;
-          continue;
-        }
-
-        // Determine refund target and amount
-        let targetSubagentId: string | null = null;
-        let refundAmount = 0;
-
-        const isSubSubagentOrder = !!(order as any).sub_subagent_store_id;
-        if (isSubSubagentOrder && order.subagent_store_id) {
-          // Sub-subagent order: refund to the subagent at the subagent-to-sub-subagent base price
-          targetSubagentId = order.subagent_store_id;
-          refundAmount = await resolveSubagentBasePrice(order);
-        } else if (order.subagent_store_id) {
-          // Direct subagent order: refund at admin base price (stored as order.base_price)
-          targetSubagentId = order.subagent_store_id;
-          refundAmount = Number(order.base_price || 0);
-        }
-
-        if (!targetSubagentId) {
-          toast({ title: "Refund Error", description: "Order has no subagent linked — cannot refund.", variant: "destructive" });
-          errorCount++;
-          continue;
-        }
-        if (refundAmount <= 0) {
-          toast({ title: "Refund Error", description: "Could not determine refund amount for this order. The base price may be missing.", variant: "destructive" });
-          errorCount++;
-          continue;
-        }
-
-        // Check agent's own wallet balance before deducting
-        const { data: freshAgentStore } = await (supabase as any)
-          .rpc("get_agent_stores_private", { p_ids: [store.id] })
-          .maybeSingle();
-
-        const agentBalance = Number(freshAgentStore?.wallet_balance || 0);
-        if (agentBalance < refundAmount) {
-          toast({
-            title: "Insufficient Wallet Balance",
-            description: `Your wallet balance (GHC ${agentBalance.toFixed(2)}) is not enough to refund GHC ${refundAmount.toFixed(2)}. Please top up your wallet first.`,
-            variant: "destructive",
-          });
-          // Stop the whole loop — no point continuing if wallet is empty
-          setRefundingSubagentOrders(new Set());
-          return;
-        }
-
-        // The server moves the money in one step and refuses anyone who is not in the agent's downline.
-        let moved;
-        try {
-          moved = await transferToChild({
-            fromType: "agent",
-            fromId: freshAgentStore!.id,
-            toType: "subagent",
-            toId: targetSubagentId,
-            amount: refundAmount,
-            reference: `agent-refund:${orderId}`,
-            note: "Agent refund of subagent order",
-          });
-        } catch {
-          errorCount++;
-          continue;
-        }
-
-        setStore(prev => prev ? { ...prev, wallet_balance: moved.balanceAfter } : prev);
-        // Mark as agent-refunded to prevent double-refund
-        await supabase
-          .from("orders")
-          .update({ agent_refunded_subagent: true })
-          .eq("id", orderId);
-        successCount++;
-        setSubagentOrdersState((prev) =>
-          prev.map((o) =>
-            o.id === orderId
-              ? { ...o, wallet_refunded: true }
-              : o
-          )
-        );
-      } catch (error) {
-        errorCount++;
-      }
-    }
-
-    setRefundingSubagentOrders(new Set());
-    setSelectedSubagentOrderIds(new Set());
-
-    toast({
-      title: "Refund Complete",
-      description: `${successCount} refunded, ${errorCount} failed`,
-      variant: errorCount > 0 ? "destructive" : "default"
-    });
-  };
 
   // ─── GUARDS ──────────────���───────────────────────────────────��───────�����──────
   if (authLoading || loading) return (
@@ -3045,255 +2846,57 @@ return (
 
           {/* ============================= REFUNDS ============================= */}
           <TabsContent value="refunds" className="space-y-6 mt-0">
-            <StoreRefundInfoBox />
             <Card className="border-blue-500/30 bg-blue-500/5">
-              <CardContent className="p-4 space-y-3">
-                <p className="text-sm font-semibold text-blue-400">How Refunds Work</p>
-                <div className="text-xs text-blue-300/80 space-y-1.5">
-                  <p>When an order is refunded by the admin, the money is credited back to your agent wallet. Here is what you should do next depending on the order source:</p>
-                  <p><strong className="text-blue-300">Storefront (Direct) Orders:</strong> Use <strong>Refund via Paystack</strong> to return the store-side amount to the customer&apos;s original payment method. Your wallet must have enough balance first. Refunds usually take 20 minutes to 72 hours. Paystack sends the money to the account or number used for the purchase and notifies the customer.</p>
-                  <p><strong className="text-blue-300">Subagent / Sub-Subagent Orders:</strong> Select the affected orders using the checkboxes and click <strong>Refund Selected</strong>. This deducts the base price from your wallet and credits it directly to the subagent wallet so they can retry.</p>
-                  <p><strong className="text-blue-300">One Refund Per Order:</strong> Each order can only be refunded once. If an order has already been refunded, the checkbox will not be selectable and the system will block a second refund automatically.</p>
-                </div>
+              <CardContent className="p-4">
+                <p className="text-sm font-semibold text-blue-400">Refunds are handled by the admin.</p>
+                <p className="text-xs text-blue-300/80 mt-1">If a customer needs a refund, contact support. Orders the admin has refunded are listed below for your records.</p>
               </CardContent>
             </Card>
-
-            <Card className="border-amber-500/30 bg-amber-500/5">
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div className="flex-1">
-                    <p className="text-sm text-muted-foreground">Admin-Refunded Orders Available</p>
-                    {(() => {
-                      const isRef = (o: any) => o.fulfillment_status === "refunded" || o.status === "refunded" || (o.order_status || "").toLowerCase() === "refunded";
-                      const allRef = [...subagentOrders.filter(isRef), ...orders.filter(o => !o.subagent_store_id && isRef(o))];
-                      const total = allRef.reduce((sum, o) => sum + (Number(o.agent_price || o.amount) || 0), 0);
-                      return (
-                        <>
-                          <p className="font-display text-3xl font-bold text-amber-400 mt-2">{allRef.length}</p>
-                          <p className="text-xs text-muted-foreground mt-1">Total base price value: GHC {total.toFixed(2)}</p>
-                        </>
-                      );
-                    })()}
-                  </div>
-                  <Wallet className="h-8 w-8 text-amber-400 opacity-50" />
-                </div>
-              </CardContent>
-            </Card>
-
-              {/* Refund Filter Buttons - Only show refunded orders */}
-            <div>
-              <p className="text-sm font-semibold text-muted-foreground mb-3">Filter Orders:</p>
-              <div className="flex flex-wrap gap-2">
-                {(["all", "refunded"] as const).map((filter) => (
-                  <button
-                    key={filter}
-                    onClick={() => setRefundFilterAgent(filter as any)}
-                    className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${
-                      refundFilterAgent === filter
-                        ? "bg-amber-500 text-white"
-                        : "bg-muted text-muted-foreground hover:bg-muted/80"
-                    }`}
-                  >
-                    {filter === "all" ? "All Refundable" : "Refunded by Admin"}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Subagent Orders Table with Multi-Select - Only show refunded orders */}
             {(() => {
-              // Show all agent orders (direct + subagent) that have been refunded by admin.
-              // Also check order_status for case-insensitive match in case DB stores "Refunded".
               const isRefunded = (o: any) =>
                 o.fulfillment_status === "refunded" ||
                 o.status === "refunded" ||
                 (o.order_status || "").toLowerCase() === "refunded";
-              const allRefundedOrders = [
+              const refundedOrders = [
                 ...subagentOrders.filter(isRefunded),
                 ...orders.filter(o => !o.subagent_store_id && isRefunded(o)),
               ];
-              let filteredOrders = allRefundedOrders;
-
+              if (refundedOrders.length === 0) {
+                return (
+                  <Card>
+                    <CardContent className="p-12 text-center">
+                      <p className="text-muted-foreground">No refunded orders</p>
+                    </CardContent>
+                  </Card>
+                );
+              }
               return (
-                <>
-                  {selectedSubagentOrderIds.size > 0 && (
-                    <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-center justify-between">
-                      <p className="text-sm font-medium text-amber-400">{selectedSubagentOrderIds.size} order{selectedSubagentOrderIds.size !== 1 ? "s" : ""} selected</p>
-                      <button
-                        onClick={() => processSubagentRefunds()}
-                        disabled={refundingSubagentOrders.size > 0}
-                        className="px-4 py-2 rounded bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-medium transition-all"
-                      >
-                        {refundingSubagentOrders.size > 0 ? "Processing..." : "Refund Selected"}
-                      </button>
-                    </div>
-                  )}
-
-                  {filteredOrders.length === 0 ? (
-                    <Card>
-                      <CardContent className="p-12 text-center">
-                        <p className="text-muted-foreground">No subagent orders found</p>
-                      </CardContent>
-                    </Card>
-                  ) : (
-                    <Card>
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead style={{ width: "40px" }}>
-                              <input
-                                type="checkbox"
-                                checked={
-                                  selectedSubagentOrderIds.size > 0 &&
-                                  selectedSubagentOrderIds.size === filteredOrders.filter(o => (!!o.subagent_store_id || !!(o as any).sub_subagent_store_id) && !o.agent_refunded_subagent).length &&
-                                  filteredOrders.filter(o => (!!o.subagent_store_id || !!(o as any).sub_subagent_store_id) && !o.agent_refunded_subagent).length > 0
-                                }
-                                onChange={(e) => {
-                                  if (e.target.checked) {
-                                    setSelectedSubagentOrderIds(new Set(filteredOrders.filter(o => (!!o.subagent_store_id || !!(o as any).sub_subagent_store_id) && !o.agent_refunded_subagent).map(o => o.id)));
-                                  } else {
-                                    setSelectedSubagentOrderIds(new Set());
-                                  }
-                                }}
-                                className="rounded border-border"
-                                title="Select all unrefunded subagent/sub-subagent orders"
-                              />
-                            </TableHead>
-                            <TableHead>Date</TableHead>
-                            <TableHead>Phone</TableHead>
-                            <TableHead>Network</TableHead>
-                            <TableHead>Size</TableHead>
-                            <TableHead>Base Price</TableHead>
-                            <TableHead>Subagent</TableHead>
-                            <TableHead>Sub-Subagent</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead>Refund</TableHead>
-                            <TableHead>Details</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {filteredOrders.map((order) => {
-                            const isSubagentOrder = !!order.subagent_store_id;
-                            const isSubSubagentOrder = !!(order as any).sub_subagent_store_id;
-                            const alreadyAgentRefunded = order.agent_refunded_subagent === true;
-                            // Only selectable if it's a subagent/sub-subagent order and hasn't been refunded yet
-                            const isSelectable = (isSubagentOrder || isSubSubagentOrder) && !alreadyAgentRefunded;
-                            // Base price: use stored base_price first, then agent_price, then package lookup
-                            const pkg = packages.find(p => p.id === order.package_id);
-                            const basePrice = Number(order.base_price || order.agent_price || pkg?.agent_price || 0);
-                            // Subagent name from joined relation, fallback to subagents list
-                            const subagentStoreName = (order as any).subagent_stores?.store_name
-                              || subagents.find(s => s.id === order.subagent_store_id)?.store_name
-                              || null;
-                            const subSubagentStoreName = (order as any).sub_subagent_stores?.store_name || null;
-                            return (
-                            <TableRow
-                              key={order.id}
-                              className={
-                                selectedSubagentOrderIds.has(order.id)
-                                  ? "bg-amber-500/10"
-                                  : alreadyAgentRefunded
-                                    ? "opacity-50"
-                                    : ""
-                              }
-                            >
-                              <TableCell style={{ width: "40px" }} className="text-center">
-                                {alreadyAgentRefunded ? (
-                                  <span
-                                    title="Already refunded to subagent — cannot refund again"
-                                    className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-green-500/20 text-green-400 text-xs font-bold"
-                                  >
-                                    ✓
-                                  </span>
-                                ) : isSelectable ? (
-                                  <input
-                                    type="checkbox"
-                                    checked={selectedSubagentOrderIds.has(order.id)}
-                                    onChange={(e) => {
-                                      if (e.target.checked) {
-                                        setSelectedSubagentOrderIds(new Set([...selectedSubagentOrderIds, order.id]));
-                                      } else {
-                                        const newSet = new Set(selectedSubagentOrderIds);
-                                        newSet.delete(order.id);
-                                        setSelectedSubagentOrderIds(newSet);
-                                      }
-                                    }}
-                                    className="rounded border-border"
-                                  />
-                                ) : (
-                                  <span
-                                    title="Direct orders cannot be refunded here"
-                                    className="text-muted-foreground/40 text-xs"
-                                  >
-                                    ���
-                                  </span>
-                                )}
-                              </TableCell>
-                              <TableCell className="text-sm text-muted-foreground whitespace-nowrap">{order.created_at ? new Date(order.created_at).toLocaleDateString() : "—"}</TableCell>
-                              <TableCell className="font-medium text-xs">{order.customer_number}</TableCell>
-                              <TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</TableCell>
-                              <TableCell className="text-sm">{(order as any).size_gb_text || `${order.size_gb}GB`}</TableCell>
-                              <TableCell className="font-semibold text-amber-400 text-sm">
-                                {basePrice > 0 ? `GHC ${basePrice.toFixed(2)}` : <span className="text-muted-foreground text-xs">—</span>}
-                              </TableCell>
-                              <TableCell className="text-xs">
-                                {isSubagentOrder && subagentStoreName ? (
-                                  <span className="text-purple-400">{subagentStoreName}</span>
-                                ) : isSubagentOrder ? (
-                                  <span className="text-purple-400/60 italic text-xs">Unknown</span>
-                                ) : (
-                                  <span className="text-muted-foreground">—</span>
-                                )}
-                              </TableCell>
-                              <TableCell className="text-xs">
-                                {isSubSubagentOrder && subSubagentStoreName ? (
-                                  <span className="text-cyan-400">{subSubagentStoreName}</span>
-                                ) : isSubSubagentOrder ? (
-                                  <span className="text-cyan-400/60 italic text-xs">Unknown</span>
-                                ) : (
-                                  <span className="text-muted-foreground">—</span>
-                                )}
-                              </TableCell>
-                              <TableCell>
-                                {alreadyAgentRefunded ? (
-                                  <Badge className="bg-green-500/20 text-green-400 border-green-500/30 text-xs whitespace-nowrap">Refunded to Subagent</Badge>
-                                ) : (
-                                  <Badge className="bg-amber-500/20 text-amber-400 border-amber-500/30 text-xs">Pending Refund</Badge>
-                                )}
-                              </TableCell>
-                              <TableCell>
-                                {refundsByOrderId[order.id] ? (
-                                  <RefundStatusCell refund={refundsByOrderId[order.id]} />
-                                ) : !isSubagentOrder && !isSubSubagentOrder && ["waiting", "number verifying", "number_verifying"].includes(String(order.status ?? order.fulfillment_status ?? order.order_status ?? "").toLowerCase()) && !(order as any).paystack_refund_id && !(order as any).refund_id ? (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="border-cyan-600 bg-cyan-50 font-semibold text-cyan-900 hover:bg-cyan-100"
-                                    disabled={refundingDirectOrderId === order.id || initiatedDirectRefundIds.has(order.id)}
-                                    onClick={() => processDirectStorefrontRefund(order)}
-                                  >
-                                    {refundingDirectOrderId === order.id ? "Processing..." : initiatedDirectRefundIds.has(order.id) ? "Refund initiated" : "Cancel & refund"}
-                                  </Button>
-                                ) : !isSubagentOrder && !isSubSubagentOrder ? (
-                                  <Badge className="bg-green-500/20 text-green-700 border-green-500/30 text-xs whitespace-nowrap">Refund submitted</Badge>
-                                ) : (
-                                  <span className="text-muted-foreground text-xs">Store-owner flow</span>
-                                )}
-                              </TableCell>
-                              <TableCell>
-                                <StoreRefundOrderDetails order={order} ownStoreOrder={!isSubagentOrder && !isSubSubagentOrder} />
-                              </TableCell>
-                            </TableRow>
-                            );
-                          })}
-                        </TableBody>
-                      </Table>
-                    </Card>
-                  )}
-                </>
+                <Card>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Phone</TableHead>
+                        <TableHead>Network</TableHead>
+                        <TableHead>Size</TableHead>
+                        <TableHead>Status</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {refundedOrders.map((order) => (
+                        <TableRow key={order.id}>
+                          <TableCell className="text-sm text-muted-foreground whitespace-nowrap">{order.created_at ? new Date(order.created_at).toLocaleDateString() : "—"}</TableCell>
+                          <TableCell className="font-medium text-xs">{order.customer_number}</TableCell>
+                          <TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</TableCell>
+                          <TableCell className="text-sm">{(order as any).size_gb_text || `${order.size_gb}GB`}</TableCell>
+                          <TableCell><Badge className="bg-green-500/20 text-green-400 border-green-500/30 text-xs">Refunded</Badge></TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Card>
               );
             })()}
-            <StoreSocialBoostRefunds storeId={store?.id} />
           </TabsContent>
 
           {/* ============================= STORE PRICES ============================= */}
