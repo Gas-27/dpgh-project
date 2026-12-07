@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import AdminPricingManager from "@/components/AdminPricingManager";
 import SmsProviderCard from "@/components/SmsProviderCard";
-import { Check, Clock, Copy, Loader2, Plus, RefreshCw, Search, Trash2, Video, X } from "lucide-react";
+import { Check, Clock, Copy, Info, Loader2, Plus, RefreshCw, Search, Trash2, Video, X } from "lucide-react";
 
 type BlockedSender = { id: string; sender_id: string; reason: string | null; created_at: string };
 
@@ -214,6 +214,10 @@ export default function SmsAdmin() {
           </div>
         </CardHeader>
         <CardContent>
+          <div role="note" className="mb-3 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <p>Your sender ID cannot be only a person&apos;s name (for example KWAME or AMA SERWAA). The networks (MTN and others) reject personal names because they can be used to scam people. Use your business, shop or brand name instead, for example KWAME DATA or AMA STORES. Maximum 10 characters: letters, numbers and spaces only.</p>
+          </div>
           <div className="flex flex-col gap-2 sm:flex-row">
             <Input
               value={newSender}

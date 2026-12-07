@@ -17,7 +17,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Check, ChevronDown, Clock, KeyRound, Loader2, Send, Sparkles, TriangleAlert, Upload, UserPlus, Video, Wallet } from "lucide-react";
+import { Check, ChevronDown, Clock, Info, KeyRound, Loader2, Send, Sparkles, TriangleAlert, Upload, UserPlus, Video, Wallet } from "lucide-react";
 import { SMS_BLOCKED_NOTE, SMS_SINGLE_PAGE, countSmsCharacters, countSmsPages, sanitizeSmsText, type SmsQuote } from "@/lib/smsText";
 import { Switch } from "@/components/ui/switch";
 import OrderContactPicker from "@/components/OrderContactPicker";
@@ -941,6 +941,10 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
                 placeholder="e.g. MY STORE"
               />
               <p className="text-xs text-muted-foreground">Letters, numbers, and spaces allowed (max 10 characters)</p>
+              <div role="note" className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+                <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <p>Your sender ID cannot be only a person&apos;s name (for example KWAME or AMA SERWAA). The networks (MTN and others) reject personal names because they can be used to scam people. Use your business, shop or brand name instead, for example KWAME DATA or AMA STORES. Maximum 10 characters: letters, numbers and spaces only.</p>
+              </div>
             </div>
 
             <div className="rounded-lg border bg-muted/40 p-3">
@@ -957,6 +961,10 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
                     <span className={rule.ok ? "text-muted-foreground" : "text-foreground"}>{rule.label}</span>
                   </li>
                 ))}
+                <li className="flex items-start gap-2 text-xs">
+                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
+                  <span>Must not be only a person&apos;s name (use a business or brand name)</span>
+                </li>
               </ul>
             </div>
 

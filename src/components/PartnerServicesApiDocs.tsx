@@ -439,7 +439,7 @@ function BulkSmsDocs() {
 
         <Section id="pd-sender" title="2. Submit a sender ID for approval">
           <p>
-            A sender ID is the name recipients see (<Mono>sender_id</Mono> must be 3-10 characters: letters, numbers or spaces, not only digits). Submit it from your site, then wait for approval. It shows up in the JUSTBUY admin SMS section where it is reviewed. You can only send with approved sender IDs.
+            A sender ID is the name recipients see (<Mono>sender_id</Mono> must be 3-10 characters: letters, numbers or spaces, not only digits). It must not be only a person&apos;s name (networks reject personal names to prevent scams); use a business or brand name. Submit it from your site, then wait for approval. It shows up in the JUSTBUY admin SMS section where it is reviewed. You can only send with approved sender IDs.
           </p>
           <Code>{`POST ${SMS_ENDPOINT}\n{\n  "action": "submit_sender",\n  "sender_id": "MYSHOP",\n  "phone_number": "0241234567"   // optional contact number\n}`}</Code>
           <Code>{`201 { "success": true, "sender": { "id": "...", "sender_id": "MYSHOP", "status": "pending" } }\n409 { "success": false, "error": "This sender ID already exists and must be unique" }`}</Code>
