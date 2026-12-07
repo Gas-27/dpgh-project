@@ -15,7 +15,7 @@ interface AFARegistration {
   id: string;
   customer_name: string;
   customer_phone: string;
-  ghana_card: string;
+  customer_id: string;
   date_of_birth: string;
   region: string;
   crop: string;
@@ -82,7 +82,7 @@ export default function SubSubagentAFABundleRegistrations({
       const query = () =>
         supabase
           .from('afa_registrations')
-          .select('id, customer_name, customer_phone, date_of_birth, ghana_card, region, crop, town, occupation, amount_paid, payment_status, registration_status, created_at')
+          .select('id, customer_name, customer_phone, customer_id, date_of_birth, region, crop, town, occupation, amount_paid, registration_status, created_at')
           .eq('subsubagent_store_id', subsubagentStoreId)
           .order('created_at', { ascending: false })
           .limit(1000);
@@ -110,7 +110,7 @@ export default function SubSubagentAFABundleRegistrations({
     return (
       (reg.customer_name?.toLowerCase().includes(q) || false) ||
       (reg.customer_phone?.includes(searchTerm) || false) ||
-      (reg.ghana_card?.includes(searchTerm) || false) ||
+      (reg.customer_id?.includes(searchTerm) || false) ||
       (reg.region?.toLowerCase().includes(q) || false)
     );
   });
@@ -123,7 +123,7 @@ export default function SubSubagentAFABundleRegistrations({
     const headers = ['Date', 'Customer Name', 'Phone', 'Ghana Card', 'DOB', 'Town', 'Occupation', 'Region', 'Crop', 'Amount Paid', 'Status'];
     const rows = filteredRegistrations.map((reg) => [
       new Date(reg.created_at).toLocaleString(),
-      reg.customer_name, reg.customer_phone, reg.ghana_card,
+      reg.customer_name, reg.customer_phone, reg.customer_id,
       reg.date_of_birth, reg.town, reg.occupation, reg.region, reg.crop,
       `GHC${reg.amount_paid.toFixed(2)}`, reg.registration_status,
     ]);
@@ -269,7 +269,7 @@ export default function SubSubagentAFABundleRegistrations({
                 {[
                   ['Customer Name', selectedRegistration.customer_name],
                   ['Phone', selectedRegistration.customer_phone],
-                  ['Ghana Card', selectedRegistration.ghana_card],
+                  ['Ghana Card', selectedRegistration.customer_id],
                   ['Date of Birth', selectedRegistration.date_of_birth],
                   ['Region', selectedRegistration.region],
                   ['Town', selectedRegistration.town],

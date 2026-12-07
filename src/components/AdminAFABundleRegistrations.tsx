@@ -38,9 +38,9 @@ interface AFARegistration {
   afa_package_id: string;
   afa_ref_id?: string;
   dispatch_error?: string | null;
-  payment_status?: string | null;
+  source?: string | null;
   agent_profit?: number;
-  payment_reference?: string;
+  paystack_reference?: string | null;
   agent_store_id?: string;
   subagent_store_id?: string;
   store_name?: string;
@@ -319,7 +319,7 @@ export default function AdminAFABundleRegistrations() {
                     <TableCell>
                       {getStatusBadge(reg.registration_status)}
                       {reg.dispatch_error && <p className="mt-1 max-w-[220px] text-xs text-destructive break-words">{reg.dispatch_error}</p>}
-                      {!reg.afa_ref_id && ['pending', 'processing'].includes(reg.registration_status) && (reg.payment_status ? reg.payment_status === 'paid' : !!reg.payment_reference) && (
+                      {!reg.afa_ref_id && ((reg.registration_status === 'pending' && reg.source === 'wallet') || (reg.registration_status === 'processing' && !reg.source && !!reg.paystack_reference)) && (
                         <Button size="sm" variant="outline" className="mt-1 gap-1" disabled={dispatching === reg.id} onClick={() => handleSendToProvider(reg.id)}>
                           {dispatching === reg.id && <Loader2 className="h-4 w-4 animate-spin" />}
                           Send to provider
