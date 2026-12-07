@@ -268,6 +268,13 @@ const CustomDomainResolver = () => {
   return <RouteLoader />;
 };
 
+const ExternalRedirect = ({ baseUrl }: { baseUrl: string }) => {
+  useEffect(() => {
+    window.location.replace(`${baseUrl}${window.location.pathname}${window.location.search}${window.location.hash}`);
+  }, [baseUrl]);
+  return <RouteLoader />;
+};
+
 const App = () => {
   const hostname = window.location.hostname.toLowerCase();
 
@@ -377,6 +384,10 @@ return (
                       </AuthGuard>
                     }
                   />
+                  {/* Account paths that live on the main site must never fall through to the storefront catch-all. */}
+                  {["/pending-approval", "/agent-onboarding", "/user-dashboard", "/only-admin/log.in", "/sub-admin-login", "/sub-admin", "/signup", "/become-agent"].map((path) => (
+                    <Route key={`main-site-${path}`} path={path} element={<ExternalRedirect baseUrl="https://dataplug.store" />} />
+                  ))}
                   {/* Product pages must be declared before storefront catch-all routes. */}
                   <Route path="/marketplace/product/:productId/:slug" element={<ProductDetail />} />
                   <Route path="/marketplace/product/:productId" element={<ProductDetail />} />

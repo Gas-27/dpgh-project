@@ -1225,6 +1225,7 @@ const Packages = () => {
     const n = searchParams.get("network");
     return n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special" ? n : "mtn";
   });
+  const [telecelPackageTab, setTelecelPackageTab] = useState<"cheap" | "special">("cheap");
   const [loading, setLoading] = useState(true);
   const [paymentPkg, setPaymentPkg] = useState<DataPackage | null>(null);
   const [selectedService, setSelectedService] = useState<Service | null>(null);

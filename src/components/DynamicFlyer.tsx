@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Download, Share2, SlidersHorizontal, Copy, QrCode, ExternalLink } from "lucide-react";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { USSD_CODES } from "@/lib/ussdCodes";
 
 export type FlyerPackage = { size_gb: number; price: number };
 export type FlyerPackages = { mtn: FlyerPackage[]; telecel: FlyerPackage[]; airteltigo: FlyerPackage[] };
@@ -58,7 +59,6 @@ function drawStoreName(ctx: CanvasRenderingContext2D, value: string, region: Reg
 }
 
 // The template artwork has the old USSD code baked in, so it is covered and redrawn with the current code.
-const USSD_CODE = "*365*778#";
 const USSD_COVER: Region = { x: 266, y: 574, width: 228, height: 36 };
 
 function drawUssdCode(ctx: CanvasRenderingContext2D) {
@@ -68,11 +68,13 @@ function drawUssdCode(ctx: CanvasRenderingContext2D) {
   if (!SHOW_USSD) { ctx.restore(); return; }
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = "900 italic 40px Montserrat, Arial, sans-serif";
   ctx.shadowColor = "#ffe600";
   ctx.shadowBlur = 8;
   ctx.fillStyle = "#ffe600";
-  ctx.fillText(USSD_CODE, USSD_COVER.x + USSD_COVER.width / 2, USSD_COVER.y + USSD_COVER.height / 2 + 1);
+  const centerX = USSD_COVER.x + USSD_COVER.width / 2;
+  ctx.font = "900 italic 25px Montserrat, Arial, sans-serif";
+    ctx.font = "900 italic 17px Montserrat, Arial, sans-serif";
+  ctx.fillText(USSD_CODES.secondary, centerX, USSD_COVER.y + 28);
   ctx.restore();
 }
 
@@ -98,7 +100,7 @@ function drawRows(ctx: CanvasRenderingContext2D, list: FlyerPackage[], region: R
 export function DynamicFlyer({ storeName, bannerText = "DATA PLUG", accessCode, storeUrl, contactNumber = "", packages }: { storeName: string; bannerText?: string; accessCode: string; storeUrl: string; contactNumber?: string; packages: FlyerPackages }) {
   const shareMessage = `Get the BEST data deals from ${storeName || "our store"}! 🔥
 MTN • AirtelTigo • Telecel ⚡ Instant Delivery • 24/7 Support
-${SHOW_USSD ? `📲 USSD: *365*778# 🔑 Access Code: ${accessCode || "—"}\n` : ""}🛒 Shop: ${storeUrl || "—"}
+${SHOW_USSD ? `📲 USSD: ${USSD_CODES.secondary} 🔑 Access Code: ${accessCode || "—"}\n` : ""}🛒 Shop: ${storeUrl || "—"}
 🔥 More services available: 📶 Data Bundles • Airtime ⚡ ECG Prepaid • AFA Registration 📺 DSTV • GOtv • StarTimes 💧 Water Bill Payments 📱 Social Media Boosting 🎬 Netflix • Canva • Spotify • ChatGPT & more 🎮 Game Hub • Bulk SMS • Marketplace
 💰 Buy • Sell • Earn — All in One Place!
 📞 Contact: ${contactNumber || "—"}`;

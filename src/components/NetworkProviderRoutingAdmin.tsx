@@ -50,6 +50,12 @@ const providersByFlow: Record<Flow, typeof providerCatalog> = {
   fulfillment: providerCatalog,
 };
 
+const maptechProvider = { key: "maptech", label: "Maptech" };
+const maptechNetworks = ["telecel", "airteltigo"];
+const maptechHint = "Maptech sizes: Telecel 10, 15, 20, 25, 30, 40, 50, 100GB · AirtelTigo 1–10GB. Other sizes automatically go through the default provider.";
+const providersFor = (networkKey: string, flow: Flow) =>
+  maptechNetworks.includes(networkKey) ? [...providersByFlow[flow], maptechProvider] : providersByFlow[flow];
+
 export default function NetworkProviderRoutingAdmin() {
   const { toast } = useToast();
   const [routes, setRoutes] = useState<RouteRow[]>([]);
@@ -165,7 +171,7 @@ export default function NetworkProviderRoutingAdmin() {
               <tbody>
                 {networks.map((network) => <tr key={network.key} className="border-t">
                   <td className="p-3 font-medium">{network.label}</td>
-                  {(["purchase", "fulfillment"] as Flow[]).map((flow) => { const row = routeFor(network.key, flow); const key = `${network.key}-${flow}`; return <td className="p-3" key={flow}><div className="flex min-w-52 items-center gap-2"><Select value={row.provider_key} onValueChange={(value) => void updateRoute(row, { provider_key: value })} disabled={saving === key}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{providersByFlow[flow].map((provider) => <SelectItem key={provider.key} value={provider.key}>{provider.label}</SelectItem>)}</SelectContent></Select><Switch checked={row.enabled} onCheckedChange={(checked) => void updateRoute(row, { enabled: checked })} disabled={saving === key} aria-label={`${network.label} ${flow} enabled`} />{saving === key && <Loader2 className="size-4 animate-spin text-muted-foreground" />}</div></td>; })}
+                  {(["purchase", "fulfillment"] as Flow[]).map((flow) => { const row = routeFor(network.key, flow); const key = `${network.key}-${flow}`; return <td className="p-3" key={flow}><div className="flex min-w-52 items-center gap-2"><Select value={row.provider_key} onValueChange={(value) => void updateRoute(row, { provider_key: value })} disabled={saving === key}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{providersFor(network.key, flow).map((provider) => <SelectItem key={provider.key} value={provider.key}>{provider.label}</SelectItem>)}</SelectContent></Select><Switch checked={row.enabled} onCheckedChange={(checked) => void updateRoute(row, { enabled: checked })} disabled={saving === key} aria-label={`${network.label} ${flow} enabled`} />{saving === key && <Loader2 className="size-4 animate-spin text-muted-foreground" />}</div>{maptechNetworks.includes(network.key) && row.provider_key === "maptech" && <p className="mt-2 max-w-64 text-xs text-muted-foreground">{maptechHint}</p>}</td>; })}
                 </tr>)}
               </tbody>
             </table>
@@ -205,7 +211,7 @@ export default function NetworkProviderRoutingAdmin() {
                   <td className="p-3 font-medium">{networks.find((n) => n.key === row.network_key)?.label ?? row.network_key}</td>
                   <td className="p-3 capitalize">{row.flow}</td>
                   <td className="p-3">{row.size_gb}</td>
-                  <td className="p-3">{providerCatalog.find((p) => p.key === row.provider_key)?.label ?? row.provider_key}</td>
+                  <td className="p-3">{[...providerCatalog, maptechProvider].find((p) => p.key === row.provider_key)?.label ?? row.provider_key}</td>
                   <td className="p-3"><Switch checked={row.enabled} onCheckedChange={(checked) => void toggleSizeRoute(row, checked)} disabled={sizeSaving === row.id} aria-label={`${row.network_key} ${row.flow} ${row.size_gb}GB enabled`} /></td>
                   <td className="p-3"><Button variant="ghost" size="sm" onClick={() => void deleteSizeRoute(row)} disabled={sizeSaving === row.id}><Trash2 className="size-4" /></Button></td>
                 </tr>)}

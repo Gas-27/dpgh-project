@@ -121,6 +121,7 @@ import NetworkIndicator from "@/components/NetworkIndicator";
 import { detectNetwork, phoneMatchesNetwork, isValidPhoneLength } from "@/lib/phoneUtils";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { USSD_CODES } from "@/lib/ussdCodes";
 
 // Helper function to get current order stage from all status columns.
 function getOrderStatusLabel(status: string): string {
@@ -419,6 +420,7 @@ const AgentDashboard = () => {
   const [subagentProfitForAgent, setSubagentProfitForAgent] = useState(0);
   const [loading, setLoading] = useState(true);
   const [networkFilter, setNetworkFilter] = useState("mtn");
+ const [telecelPackageType, setTelecelPackageType] = useState<"cheap" | "special">("cheap");
   const [savingPrices, setSavingPrices] = useState(false);
   const [editingStore, setEditingStore] = useState(false);
   const [orderSearch, setOrderSearch] = useState("");
@@ -657,6 +659,40 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
   const [afaTabActive, setAfaTabActive] = useState("register");
   useEffect(() => { if (activeTab !== "afa") setAfaTabActive("register"); }, [activeTab]);
   const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa">("cheap-data");
+  const apiDocsRef = useRef<HTMLDivElement>(null);
+  const [downloadingDocs, setDownloadingDocs] = useState(false);
+  const apiDocTabs: { id: typeof apiDocTab; label: string }[] = [
+    { id: "cheap-data", label: "Cheap Data" }, { id: "social-boost", label: "Social Boost" },
+    { id: "data-airtime", label: "Data & Airtime" }, { id: "utilities", label: "Utilities" },
+    { id: "bulk-sms", label: "Bulk SMS" }, { id: "afa", label: "AFA API" },
+  ];
+  const downloadApiDocs = async (scope: "current" | "all") => {
+    if (downloadingDocs) return;
+    setDownloadingDocs(true);
+    const original = apiDocTab;
+    try {
+      const targets = scope === "all" ? apiDocTabs : apiDocTabs.filter((tab) => tab.id === original);
+      const sections: string[] = [];
+      for (const tab of targets) {
+        if (scope === "all") {
+          setApiDocTab(tab.id);
+          await new Promise((resolve) => setTimeout(resolve, 700));
+        }
+        sections.push(`${"=".repeat(60)}\n${tab.label.toUpperCase()} API DOCUMENTATION\n${"=".repeat(60)}\n\n${apiDocsRef.current?.innerText?.trim() ?? ""}`);
+      }
+      const url = URL.createObjectURL(new Blob([sections.join("\n\n\n")], { type: "text/plain;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = scope === "all" ? "justbuy-api-docs-all.txt" : `justbuy-api-docs-${original}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      setApiDocTab(original);
+      setDownloadingDocs(false);
+    }
+  };
 
   // API Orders state
   const [apiOrders, setApiOrders] = useState<any[]>([]);
@@ -833,10 +869,8 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     setLoadingSubSubagents(true);
     try {
       // Get all subagent IDs for this agent
-      const { data: subagentRows } = await supabase
-        .from("subagent_stores")
-        .select("id, store_name")
-        .eq("agent_store_id", agentStoreId);
+      const { data: subagentRows } = await (supabase as any)
+        .rpc("get_subagent_stores_private", { p_agent_store_id: agentStoreId });
 
       if (!subagentRows || subagentRows.length === 0) {
         setSubSubagents([]);
@@ -845,12 +879,8 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
       }
 
       const subagentIds = subagentRows.map((s: any) => s.id);
-
-      // Get all sub-subagents for those subagents
-      const { data: ssaRows } = await supabase
-        .from("sub_subagent_stores")
-        .select("id, user_id, store_name, whatsapp_number, support_number, whatsapp_group, approved, subagent_store_id, agent_store_id, topup_reference, created_at, updated_at")
-        .in("subagent_store_id", subagentIds);
+      const { data: ssaRows } = await (supabase as any)
+        .rpc("get_sub_subagent_stores_private", { p_agent_store_id: agentStoreId });
 
       const ssaWithPrivate = await withStorePrivateDetails("sub_subagent", ssaRows as any[] | null);
 
@@ -1008,7 +1038,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
         // Fetch personal purchases made from the Packages/UserDashboard page (customer_id = auth user, no agent_store_id)
         supabase.from("orders").select("*").eq("customer_id", effectiveUserId).is("agent_store_id", null).order("created_at", { ascending: false }).range(0, 999),
         supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", sd.id).order("created_at", { ascending: false }),
-        supabase.from("subagent_stores").select(SUBAGENT_PUBLIC_COLUMNS).eq("agent_store_id", sd.id).order("created_at", { ascending: false }),
+        (supabase as any).rpc("get_subagent_stores_private", { p_agent_store_id: sd.id }).order("created_at", { ascending: false }),
         supabase.from("agent_custom_base_prices").select("package_id, custom_base_price").eq("agent_store_id", sd.id),
         supabase.from("subagent_package_prices").select("package_id, base_price").eq("agent_store_id", sd.id),
         supabase.from("agent_special_mtn_mashup_pricing").select("tier_1_price, tier_2_price, tier_3_price, tier_4_price").eq("agent_id", effectiveUserId).maybeSingle(),
@@ -1152,7 +1182,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
 
       const slug = sd.store_name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
       const url = DOMAINS.getAgentStoreUrl(sd.store_name);
-      const ussdText = SHOW_USSD && sd.topup_reference ? `\n\n📲 USSD: *365*778#\n🔑 Access Code: ${sd.topup_reference}` : "";
+      const ussdText = SHOW_USSD && sd.topup_reference ? `\n\n📲 USSD: ${USSD_CODES.secondary}\n🔑 Access Code: ${sd.topup_reference}` : "";
       setShareText(
         `�������� Get the BEST data deals from *${sd.store_name}*!\n\n` +
         `�������� MTN • AirtelTigo • Telecel\n` +
@@ -1581,11 +1611,11 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     const newEdited: Record<string, number> = { ...editedPrices };
     const currentNetworkPackages = packages.filter(p => {
                 // COMMENTED OUT: mashup packages deactivated
-                if (false && networkFilter === "mtn_mashup") {
+                if (networkFilter === "mtn_mashup") {
                   return p.network === "mtn_mashup" || p.network === "mashup";
       }
       const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
     });
     let appliedCount = 0;
@@ -2033,8 +2063,8 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
     cover(695, 350, 275, 75, "#06101f"); drawText("AIRTELTIGO", 832, 388, 27, "#ef4444");
     cover(285, 885, 510, 130, "#06101f");
     if (SHOW_USSD) {
-      drawText(`*365*778#`, 540, 925, 48, "#ffd21a");
-      drawText(`Access Code: ${store?.topup_reference || ""}`, 540, 980, 27, "#fff");
+      drawText(USSD_CODES.secondary, 540, 953, 30, "#ffd21a");
+      drawText(`Access Code: ${store?.topup_reference || ""}`, 540, 992, 27, "#fff");
     }
     cover(115, 1515, 850, 68, "#06101f");
     drawText(storeUrl, 540, 1548, 27, "#fff");
@@ -2415,7 +2445,7 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
       return p.network === "airteltigo" || p.network === "atbigtime";
     }
     const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
   });
   const storeSlug = store ? store.store_name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") : "";
@@ -2761,9 +2791,9 @@ return (
                   <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                     <div className="text-center md:text-left">
                       <p className="text-sm text-muted-foreground mb-1">Your customers can buy data via USSD</p>
-                      <div className="flex items-center justify-center md:justify-start gap-3">
+                      <div className="flex flex-wrap items-start justify-center md:justify-start gap-3">
                         <div className="p-3 bg-primary/20 rounded-lg">
-                          <p className="text-2xl font-bold font-mono text-primary">*365*778#</p>
+                          <p className="text-2xl font-bold font-mono text-primary">{USSD_CODES.secondary}</p>
                         </div>
                         <div className="text-left">
                           <p className="text-xs text-muted-foreground">Access Code</p>
@@ -2771,16 +2801,18 @@ return (
                         </div>
                       </div>
                     </div>
-                    <Button 
-                      variant="outline" 
-                      size="sm"
-                      onClick={() => {
-                        navigator.clipboard.writeText("*365*778#");
-                        toast({ title: "Copied!", description: "USSD code copied to clipboard" });
-                      }}
-                    >
-                      <Copy className="h-4 w-4 mr-2" /> Copy USSD Code
-                    </Button>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <Button 
+                        variant="outline" 
+                        size="sm"
+                        onClick={() => {
+                          navigator.clipboard.writeText(USSD_CODES.secondary);
+                          toast({ title: "Copied!", description: `${USSD_CODES.secondary} copied to clipboard` });
+                        }}
+                      >
+                        <Copy className="h-4 w-4 mr-2" /> Copy {USSD_CODES.secondary}
+                      </Button>
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -2976,14 +3008,14 @@ return (
   <ScheduleDataPurchase ownerType="agent" ownerId={store?.id} variant="bar" />
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
               {packages.filter(p => {
-                if (false && networkFilter === "mtn_mashup") {
+                if (networkFilter === "mtn_mashup") {
                   return p.network === "mtn_mashup" || p.network === "mashup";
                 }
       if (networkFilter === "airteltigo") {
         return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
       }
       const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
               }).map((pkg) => {
                 const price = Number(pkg.agent_price || pkg.price);
@@ -3362,7 +3394,7 @@ return (
                       </div>
                       <div>
                         <div style={{ fontSize: 11, color: flyerColors.buttonBg, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1 }}>USSD CODE</div>
-                        <div style={{ fontSize: 28, fontWeight: 900, color: "#fff", marginTop: 2, fontFamily: "monospace" }}>*365*778#</div>
+                        <div style={{ fontSize: 16, fontWeight: 800, color: "#fff", marginTop: 2, fontFamily: "monospace" }}>{USSD_CODES.secondary}</div>
                         <div style={{ fontSize: 11, color: "#666", marginTop: 2 }}>Dial to purchase instantly.</div>
                       </div>
                     </div>
@@ -4136,6 +4168,12 @@ handleMobileNumberChange(digits);
 <Button type="button" variant={apiDocTab === "bulk-sms" ? "secondary" : "ghost"} className={apiDocTab === "bulk-sms" ? "bg-background" : ""} onClick={() => setApiDocTab("bulk-sms")}>Bulk SMS</Button>
   <Button type="button" variant={apiDocTab === "afa" ? "secondary" : "ghost"} className={apiDocTab === "afa" ? "bg-background" : ""} onClick={() => setApiDocTab("afa")}>AFA API</Button>
   </div>
+  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3">
+    <span className="text-sm text-muted-foreground">Download documentation:</span>
+    <Button type="button" size="sm" variant="outline" disabled={downloadingDocs} onClick={() => void downloadApiDocs("current")}><Download className="mr-2 h-4 w-4" />{apiDocTabs.find((tab) => tab.id === apiDocTab)?.label} only</Button>
+    <Button type="button" size="sm" disabled={downloadingDocs} onClick={() => void downloadApiDocs("all")}>{downloadingDocs ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}{downloadingDocs ? "Preparing..." : "All documentation"}</Button>
+  </div>
+  <div ref={apiDocsRef} className="space-y-6">
   {apiDocTab === "afa" && <AfaApiDocs />}
 {apiDocTab === "data-airtime" && <PartnerServicesApiDocs variant="data-airtime" />}
   {apiDocTab === "utilities" && <PartnerServicesApiDocs variant="utilities" />}
@@ -4255,6 +4293,7 @@ handleMobileNumberChange(digits);
               </Card>
             </div>
             </>}
+  </div>
 </ApiKnowledgeGate>
           </TabsContent>
 
@@ -4370,7 +4409,7 @@ handleMobileNumberChange(digits);
           {/* ============================= API KEY ============================= */}
           <TabsContent value="api-key" className="mt-0 space-y-4">
 <ApiKnowledgeGate confirmed={apiAccessConfirmed} onConfirm={() => setApiAccessConfirmed(true)} onBack={() => setActiveTab("overview")}>
-  <div className="grid grid-cols-3 gap-2 rounded-xl bg-muted p-1">
+  <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-1">
     <Button type="button" variant="secondary" className="bg-background" onClick={() => setActiveTab("api-key")}>API Key</Button>
     
     <Button type="button" variant="ghost" onClick={() => setActiveTab("api-docs")}>API Docs</Button>
@@ -4523,7 +4562,7 @@ handleMobileNumberChange(digits);
                         return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
                       }
                       const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
                     }).map((pkg) => {
                       const apiPrice = Number(pkg.api_price || pkg.agent_price || pkg.price);
@@ -4543,7 +4582,7 @@ handleMobileNumberChange(digits);
                       return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
                     }
                     const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
                   }).length === 0 && (
                     <div className="col-span-full text-center py-8 text-muted-foreground">
@@ -5176,7 +5215,7 @@ handleMobileNumberChange(digits);
           {/* ============================= SETTINGS ============================= */}
           <TabsContent value="settings" className="mt-0 space-y-6">
   <DomainDashboardPanel walletBalance={Number(store?.wallet_balance ?? 0)} walletLabel="Wallet" agentStoreId={store?.id ?? null} storeKind="agent" />
-            <Card className="border-border"><CardHeader className="flex flex-row items-center justify-between"><CardTitle className="font-display">Store Information</CardTitle>{!editingStore && <Button variant="outline" size="sm" onClick={() => setEditingStore(true)}><Edit2 className="h-4 w-4 mr-1" />Edit</Button>}</CardHeader><CardContent className="space-y-4">{editingStore ? (<><div className="grid grid-cols-1 md:grid-cols-2 gap-4"><div className="space-y-2"><Label>Store Name</Label><Input value={storeForm.store_name} onChange={e => setStoreForm({ ...storeForm, store_name: e.target.value })} /></div><div className="space-y-2"><Label>WhatsApp Number</Label><Input value={storeForm.whatsapp_number} onChange={e => setStoreForm({ ...storeForm, whatsapp_number: e.target.value })} /></div><div className="space-y-2"><Label>Support Number <span className="text-xs text-primary font-normal">(shown on flyer footer)</span></Label><Input value={storeForm.support_number} onChange={e => setStoreForm({ ...storeForm, support_number: e.target.value })} /></div><div className="space-y-2 md:col-span-2"><div className="flex items-center justify-between gap-4 flex-wrap"><Label>WhatsApp Group / Channel Link</Label><div className="flex items-center gap-2"><Label htmlFor="show-group-icon" className="text-sm text-muted-foreground cursor-pointer">Show join icon on storefront</Label><Switch id="show-group-icon" checked={storeForm.show_whatsapp_group_icon} onCheckedChange={c => setStoreForm({ ...storeForm, show_whatsapp_group_icon: c })} /></div></div><Input value={storeForm.whatsapp_group} onChange={e => setStoreForm({ ...storeForm, whatsapp_group: e.target.value })} placeholder="Paste the WhatsApp link here" /><p className="text-xs text-muted-foreground">{storeForm.show_whatsapp_group_icon ? "The WhatsApp join icon will appear on your storefront." : "The join icon will be hidden."}</p></div><div className="space-y-2 md:col-span-2"><div className="flex items-center justify-between gap-4 flex-wrap"><Label>USSD Access Code</Label><div className="flex items-center gap-2"><Label htmlFor="show-ussd" className="text-sm text-muted-foreground cursor-pointer">Show USSD on storefront</Label><Switch id="show-ussd" checked={storeForm.show_ussd_on_storefront} onCheckedChange={c => setStoreForm({ ...storeForm, show_ussd_on_storefront: c })} /></div></div><p className="text-xs text-muted-foreground">{storeForm.show_ussd_on_storefront ? "The USSD code (*365*778#) and your access code will be displayed on your storefront." : "USSD information will be hidden from your storefront."}</p></div><div className="space-y-2"><Label>MoMo Name</Label><Input value={storeForm.momo_name} onChange={e => setStoreForm({ ...storeForm, momo_name: e.target.value })} /></div><div className="space-y-2"><Label>MoMo Number</Label><Input value={storeForm.momo_number} onChange={e => setStoreForm({ ...storeForm, momo_number: e.target.value })} /></div><div className="space-y-2"><Label>MoMo Network</Label><Input value={storeForm.momo_network} onChange={e => setStoreForm({ ...storeForm, momo_network: e.target.value })} placeholder="mtn / airteltigo / telecel" /></div></div><div className="flex gap-2 pt-2"><Button variant="hero" size="sm" onClick={saveStoreInfo} disabled={savingStore}><Save className="h-4 w-4 mr-1" />{savingStore ? "Saving..." : "Save Changes"}</Button><Button variant="outline" size="sm" onClick={() => setEditingStore(false)}>Cancel</Button></div></>) : (<div className="grid grid-cols-2 gap-4 text-sm"><div><p className="text-muted-foreground">Store Name</p><p className="font-semibold">{store?.store_name}</p></div><div><p className="text-muted-foreground">WhatsApp</p><p className="font-semibold">{store?.whatsapp_number}</p></div><div><p className="text-muted-foreground">Support Number</p><p className="font-semibold">{store?.support_number}</p></div><div><p className="text-muted-foreground">WhatsApp Group</p><p className="font-semibold">{store?.whatsapp_group || "Not set"}</p></div><div><p className="text-muted-foreground">Show Group Icon</p><p className="font-semibold">{store?.show_whatsapp_group_icon !== false ? "Yes (default)" : "No"}</p></div><div><p className="text-muted-foreground">MoMo Name</p><p className="font-semibold">{store?.momo_name}</p></div><div><p className="text-muted-foreground">MoMo Number</p><p className="font-semibold">{store?.momo_number}</p></div><div><p className="text-muted-foreground">MoMo Network</p><p className="font-semibold">{store?.momo_network?.toUpperCase()}</p></div><div className="col-span-2"><p className="text-muted-foreground">Topup Reference</p><p className="font-display text-xl font-bold text-primary">{store?.topup_reference}</p></div></div>)}</CardContent></Card>
+            <Card className="border-border"><CardHeader className="flex flex-row items-center justify-between"><CardTitle className="font-display">Store Information</CardTitle>{!editingStore && <Button variant="outline" size="sm" onClick={() => setEditingStore(true)}><Edit2 className="h-4 w-4 mr-1" />Edit</Button>}</CardHeader><CardContent className="space-y-4">{editingStore ? (<><div className="grid grid-cols-1 md:grid-cols-2 gap-4"><div className="space-y-2"><Label>Store Name</Label><Input value={storeForm.store_name} onChange={e => setStoreForm({ ...storeForm, store_name: e.target.value })} /></div><div className="space-y-2"><Label>WhatsApp Number</Label><Input value={storeForm.whatsapp_number} onChange={e => setStoreForm({ ...storeForm, whatsapp_number: e.target.value })} /></div><div className="space-y-2"><Label>Support Number <span className="text-xs text-primary font-normal">(shown on flyer footer)</span></Label><Input value={storeForm.support_number} onChange={e => setStoreForm({ ...storeForm, support_number: e.target.value })} /></div><div className="space-y-2 md:col-span-2"><div className="flex items-center justify-between gap-4 flex-wrap"><Label>WhatsApp Group / Channel Link</Label><div className="flex items-center gap-2"><Label htmlFor="show-group-icon" className="text-sm text-muted-foreground cursor-pointer">Show join icon on storefront</Label><Switch id="show-group-icon" checked={storeForm.show_whatsapp_group_icon} onCheckedChange={c => setStoreForm({ ...storeForm, show_whatsapp_group_icon: c })} /></div></div><Input value={storeForm.whatsapp_group} onChange={e => setStoreForm({ ...storeForm, whatsapp_group: e.target.value })} placeholder="Paste the WhatsApp link here" /><p className="text-xs text-muted-foreground">{storeForm.show_whatsapp_group_icon ? "The WhatsApp join icon will appear on your storefront." : "The join icon will be hidden."}</p></div><div className="space-y-2 md:col-span-2"><div className="flex items-center justify-between gap-4 flex-wrap"><Label>USSD Access Code</Label><div className="flex items-center gap-2"><Label htmlFor="show-ussd" className="text-sm text-muted-foreground cursor-pointer">Show USSD on storefront</Label><Switch id="show-ussd" checked={storeForm.show_ussd_on_storefront} onCheckedChange={c => setStoreForm({ ...storeForm, show_ussd_on_storefront: c })} /></div></div><p className="text-xs text-muted-foreground">{storeForm.show_ussd_on_storefront ? `The USSD codes (${USSD_CODES.secondary}) and your access code will be displayed on your storefront.` : "USSD information will be hidden from your storefront."}</p></div><div className="space-y-2"><Label>MoMo Name</Label><Input value={storeForm.momo_name} onChange={e => setStoreForm({ ...storeForm, momo_name: e.target.value })} /></div><div className="space-y-2"><Label>MoMo Number</Label><Input value={storeForm.momo_number} onChange={e => setStoreForm({ ...storeForm, momo_number: e.target.value })} /></div><div className="space-y-2"><Label>MoMo Network</Label><Input value={storeForm.momo_network} onChange={e => setStoreForm({ ...storeForm, momo_network: e.target.value })} placeholder="mtn / airteltigo / telecel" /></div></div><div className="flex gap-2 pt-2"><Button variant="hero" size="sm" onClick={saveStoreInfo} disabled={savingStore}><Save className="h-4 w-4 mr-1" />{savingStore ? "Saving..." : "Save Changes"}</Button><Button variant="outline" size="sm" onClick={() => setEditingStore(false)}>Cancel</Button></div></>) : (<div className="grid grid-cols-2 gap-4 text-sm"><div><p className="text-muted-foreground">Store Name</p><p className="font-semibold">{store?.store_name}</p></div><div><p className="text-muted-foreground">WhatsApp</p><p className="font-semibold">{store?.whatsapp_number}</p></div><div><p className="text-muted-foreground">Support Number</p><p className="font-semibold">{store?.support_number}</p></div><div><p className="text-muted-foreground">WhatsApp Group</p><p className="font-semibold">{store?.whatsapp_group || "Not set"}</p></div><div><p className="text-muted-foreground">Show Group Icon</p><p className="font-semibold">{store?.show_whatsapp_group_icon !== false ? "Yes (default)" : "No"}</p></div><div><p className="text-muted-foreground">MoMo Name</p><p className="font-semibold">{store?.momo_name}</p></div><div><p className="text-muted-foreground">MoMo Number</p><p className="font-semibold">{store?.momo_number}</p></div><div><p className="text-muted-foreground">MoMo Network</p><p className="font-semibold">{store?.momo_network?.toUpperCase()}</p></div><div className="col-span-2"><p className="text-muted-foreground">Topup Reference</p><p className="font-display text-xl font-bold text-primary">{store?.topup_reference}</p></div></div>)}</CardContent></Card>
           </TabsContent>
         </Tabs>
       </div>
@@ -5192,7 +5231,7 @@ handleMobileNumberChange(digits);
                 <div className="flex justify-between text-sm"><span className="text-muted-foreground">Package</span><span className="font-semibold">{isSpecialNetwork(buyPkg?.network) ? `${getPackageDisplayName(buyPkg)} ${getNetworkLabel(buyPkg?.network)}` : `${buyPkg?.size_gb}GB ${buyPkg?.network.toUpperCase()}`}</span></div>
                 <div className="flex justify-between text-sm"><span className="text-muted-foreground">Phone</span><span className="font-semibold">{buyPhone}</span></div>{buySimName && <div className="flex justify-between gap-4 text-sm"><span className="text-muted-foreground">SIM registered to</span><span className="text-right font-semibold">{buySimName}</span></div>}
               </>
-            <div className="border-t border-border my-1" /><div className="flex justify-between text-base font-bold"><span>Agent Price</span><span className="text-primary">GHC {Number(buyPkg?.agent_price ?? 0).toFixed(2)}</span></div></div>{hasPendingWithdrawal && (<div className="bg-orange-500/10 border border-orange-500/30 rounded-lg p-3 text-xs text-orange-400">��������� You have a pending withdrawal of GHC {pendingWithdrawalAmount.toFixed(2)}. Wallet balance after buying must not drop below this amount.</div>)}<div className="rounded-lg border border-red-500/50 bg-red-500/10 p-3 text-xs text-red-400 leading-relaxed"><span className="font-semibold block mb-1">Important Notice</span>Make sure the recipient number has no outstanding airtime, MoMo, or bundle debt. Network providers will not deliver data to numbers with unpaid balances — this is a network rule we cannot override.</div><div className="space-y-2"><Label>Payment Method</Label><div className="grid grid-cols-1 gap-2"><div className="flex gap-2 items-stretch">
+            <div className="border-t border-border my-1" /><div className="flex justify-between text-base font-bold"><span>Agent Price</span><span className="text-primary">GHC {Number(buyPkg?.agent_price ?? 0).toFixed(2)}</span></div></div>{hasPendingWithdrawal && (<div className="bg-orange-500/10 border border-orange-500/30 rounded-lg p-3 text-xs text-orange-400">⚠������ You have a pending withdrawal of GHC {pendingWithdrawalAmount.toFixed(2)}. Wallet balance after buying must not drop below this amount.</div>)}<div className="rounded-lg border border-red-500/50 bg-red-500/10 p-3 text-xs text-red-400 leading-relaxed"><span className="font-semibold block mb-1">Important Notice</span>Make sure the recipient number has no outstanding airtime, MoMo, or bundle debt. Network providers will not deliver data to numbers with unpaid balances — this is a network rule we cannot override.</div><div className="space-y-2"><Label>Payment Method</Label><div className="grid grid-cols-1 gap-2"><div className="flex gap-2 items-stretch">
                     <button type="button" onClick={() => setBuyPaymentMethod("wallet")} aria-pressed={buyPaymentMethod === "wallet"} className={`flex-1 flex items-center justify-between rounded-lg border p-3 text-left transition-colors ${buyPaymentMethod === "wallet" ? "border-primary bg-primary/5" : "border-border hover:border-primary/50"}`}><span className="flex items-center gap-2"><span className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${buyPaymentMethod === "wallet" ? "border-primary" : "border-muted-foreground"}`}>{buyPaymentMethod === "wallet" && <span className="h-2 w-2 rounded-full bg-primary" />}</span><Wallet className="h-4 w-4" />Wallet (GHC {store?.wallet_balance?.toFixed(2) ?? "0.00"})</span><span className="text-xs text-green-400 font-medium">No fee added</span></button>
                     <button
                       type="button"

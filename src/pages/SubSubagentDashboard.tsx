@@ -21,7 +21,7 @@ import { StoreRefundInfoBox } from "@/components/StoreRefundInfoBox";
 import { StoreRefundOrderDetails } from "@/components/StoreRefundOrderDetails";
 import { StoreSocialBoostRefunds } from "@/components/StoreSocialBoostRefunds";
 import { useStorefrontRefunds } from "@/hooks/useStorefrontRefunds";
-import { Navigate, Link, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -80,6 +80,7 @@ import ScheduleDataPurchase from "@/components/ScheduleDataPurchase";
 import NotificationPopup from "@/components/NotificationPopup";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { USSD_CODES } from "@/lib/ussdCodes";
 import { withStorePrivateDetail, fetchWalletBalance } from "@/lib/storePrivateDetails";
 
 // Helper function to get current order stage
@@ -265,7 +266,7 @@ const SubSubagentDashboard = () => {
   const [editedPrices, setEditedPrices] = useState<Record<string, number | string>>({});
   const [markupPercent, setMarkupPercent] = useState("");
   const [networkFilter, setNetworkFilter] = useState("mtn");
-
+ const [telecelPackageType, setTelecelPackageType] = useState<"cheap" | "special">("cheap");
   const [savingPrices, setSavingPrices] = useState(false);
   // Wallet top-up (Paystack) state
   const [paystackTopupAmount, setPaystackTopupAmount] = useState("");
@@ -549,11 +550,9 @@ const SubSubagentDashboard = () => {
       // If we have a resolved store id, load directly by id
       if (resolvedStoreId) {
         console.log("[v0] SubagentDashboard - Loading by storeId:", resolvedStoreId);
-        const { data: storeData, error: storeErr } = await supabase
-          .from("sub_subagent_stores")
-          .select("id, store_name, whatsapp_number, support_number, approved, created_at, whatsapp_group, updated_at, subagent_store_id, agent_store_id, topup_reference, custom_domain, custom_domain_status")
-          .eq("id", resolvedStoreId)
-          .single();
+        const { data: storeRowsById, error: storeErr } = await (supabase as any)
+          .rpc("get_sub_subagent_stores_private", { p_ids: [resolvedStoreId] });
+        const storeData = storeRowsById?.[0];
 
         if (storeErr || !storeData) {
           console.error("[v0] Error fetching subagent store by ID:", storeErr);
@@ -635,7 +634,7 @@ const SubSubagentDashboard = () => {
         (parentSubagentCostResult.data || []).forEach((p: any) => {
           const pkg = (packagesResult.data || []).find((item: any) => item.id === p.package_id);
           const normalizedNetwork = String(pkg?.network || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
-          if (p.base_price !== null && p.base_price !== undefined) {
+          if (normalizedNetwork !== "telecel_special" && p.base_price !== null && p.base_price !== undefined) {
             basePriceMap[p.package_id] = Number(p.base_price);
             agentToSubMap[p.package_id] = Number(p.base_price);
           }
@@ -645,7 +644,7 @@ const SubSubagentDashboard = () => {
         (parentTemplatePricesResult.data || []).forEach((p: any) => {
           const pkg = (packagesResult.data || []).find((item: any) => item.id === p.package_id);
           const normalizedNetwork = String(pkg?.network || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
-          if (p.base_price !== null && p.base_price !== undefined) {
+          if (normalizedNetwork !== "telecel_special" && p.base_price !== null && p.base_price !== undefined) {
             basePriceMap[p.package_id] = Number(p.base_price);
           }
         });
@@ -676,10 +675,8 @@ const SubSubagentDashboard = () => {
         // Fetch subsubagent store first (needed for other queries)
         // Filter by user_id to ensure each subsubagent only sees their own store
         console.log("[v0] Querying sub_subagent_stores with user_id:", effectiveUserId);
-        const { data: storeData, error: storeErr } = await supabase
-          .from("sub_subagent_stores")
-          .select("id, store_name, whatsapp_number, support_number, approved, created_at, whatsapp_group, updated_at, subagent_store_id, agent_store_id, topup_reference, custom_domain, custom_domain_status")
-          .eq("user_id", effectiveUserId)
+        const { data: storeData, error: storeErr } = await (supabase as any)
+          .rpc("get_sub_subagent_stores_private", { p_user_ids: [effectiveUserId] })
           .order("created_at", { ascending: false });
 
         console.log("[v0] Store query result - error:", storeErr, "count:", storeData?.length);
@@ -756,7 +753,7 @@ const SubSubagentDashboard = () => {
         (parentSubagentCostResult.data || []).forEach((p: any) => {
           const pkg = (packagesResult.data || []).find((item: any) => item.id === p.package_id);
           const normalizedNetwork = String(pkg?.network || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
-          if (p.base_price !== null && p.base_price !== undefined) {
+          if (normalizedNetwork !== "telecel_special" && p.base_price !== null && p.base_price !== undefined) {
             basePriceMap[p.package_id] = Number(p.base_price);
             agentToSubMap[p.package_id] = Number(p.base_price);
           }
@@ -765,7 +762,7 @@ const SubSubagentDashboard = () => {
         (parentTemplatePricesResult.data || []).forEach((p: any) => {
           const pkg = (packagesResult.data || []).find((item: any) => item.id === p.package_id);
           const normalizedNetwork = String(pkg?.network || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
-          if (p.base_price !== null && p.base_price !== undefined) {
+          if (normalizedNetwork !== "telecel_special" && p.base_price !== null && p.base_price !== undefined) {
             basePriceMap[p.package_id] = Number(p.base_price);
           }
         });
@@ -1213,14 +1210,14 @@ const handleSaveStore = async () => {
 
   const filteredPackages = packages.filter(p => {
     // COMMENTED OUT: mashup packages deactivated
-    if (false && networkFilter === "mtn_mashup") {
+    if (networkFilter === "mtn_mashup") {
       return p.network === "mtn_mashup" || p.network === "mashup";
     }
     if (networkFilter === "airteltigo") {
       return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
     }
     const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
   });
 
@@ -1255,7 +1252,7 @@ const handleSaveStore = async () => {
     }
 
     const markup = parseFloat(markupPercent) / 100;
-    const networkName = networkFilter === "mtn" ? "MTN" : networkFilter === "mtn_express" ? "MTN Express" : networkFilter === "airteltigo" ? "AirtelTigo" : "Telecel";
+    const networkName = networkFilter === "mtn" ? "MTN" : networkFilter === "mtn_express" ? "MTN Express" : networkFilter === "airteltigo" ? "AirtelTigo" : networkFilter === "telecel" && telecelPackageType === "special" ? "Telecel Special" : "Telecel";
     
     filteredPackages.forEach(pkg => {
       const basePrice = basePrices[pkg.id] || pkg.price || 0;
@@ -1502,7 +1499,7 @@ const handleSaveStore = async () => {
     // COMMENTED OUT: mashup packages deactivated
     // For mashup packages, get datahubnet ID from the hardcoded mapping
     // This is because mashup uses a separate backend (datahubnet)
-    if (false && (buyingPkg.network === "mashup" || buyingPkg.network === "mtn_mashup") && buyingPkg.size_gb_text) {
+    if ((buyingPkg.network === "mashup" || buyingPkg.network === "mtn_mashup") && buyingPkg.size_gb_text) {
       // Datahubnet mapping for mashup packages
       const mashupMapping: Record<string, number> = {
           "1.7GB": 14,
@@ -1776,14 +1773,26 @@ const handleSaveStore = async () => {
     );
   }
 
-  // Redirect if not admin and no valid store
-  if (!isAdmin && !subagentStore) {
-    return <Navigate to="/" replace />;
-  }
-
-  // Redirect if not admin and store not approved
-  if (!isAdmin && !subagentStore?.approved) {
-    return <Navigate to="/pending-approval" replace />;
+  if (!isAdmin && (!subagentStore || !subagentStore.approved)) {
+    const missing = !subagentStore;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background px-4">
+        <Card className="border-border w-full max-w-md">
+          <CardContent className="pt-6 text-center space-y-4">
+            <p className="text-foreground font-semibold">
+              {missing ? (loadError || "We could not find your store.") : "Your store is awaiting approval."}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {missing
+                ? "Please refresh, or contact your agent if this keeps happening."
+                : "You will get access to your dashboard as soon as it is approved."}
+            </p>
+            <Button variant="hero" onClick={() => window.location.reload()}>Refresh</Button>
+            <Button variant="outline" onClick={signOut}>Sign Out</Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
   }
 
 return (
@@ -2040,21 +2049,22 @@ return (
                     <div className="text-center space-y-3">
                       <p className="text-xs text-muted-foreground">Your customers can buy data via USSD</p>
                       <div className="p-4 bg-primary/10 rounded-lg border border-primary/30">
-                        <p className="text-2xl font-bold font-mono text-primary">*365*778#</p>
+                        <p className="text-2xl font-bold font-mono text-primary mt-1">{USSD_CODES.secondary}</p>
                         <p className="text-sm text-muted-foreground mt-2">Access Code:</p>
                         <p className="text-3xl font-bold font-mono text-foreground">{subagentStore.topup_reference}</p>
                       </div>
-                      <Button 
-                        variant="outline" 
-                        size="sm"
-                        className="w-full"
-                        onClick={() => {
-                          navigator.clipboard.writeText("*365*778#");
-                          toast({ title: "Copied!", description: "USSD code copied to clipboard" });
-                        }}
-                      >
-                        <Copy className="h-4 w-4 mr-2" /> Copy USSD Code
-                      </Button>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <Button 
+                          variant="outline" 
+                          size="sm"
+                          onClick={() => {
+                            navigator.clipboard.writeText(USSD_CODES.secondary);
+                            toast({ title: "Copied!", description: `${USSD_CODES.secondary} copied to clipboard` });
+                          }}
+                        >
+                          <Copy className="h-4 w-4 mr-2" /> Copy {USSD_CODES.secondary}
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -2187,7 +2197,7 @@ return (
               </CardContent>
             </Card>
             <DeliveryProgressCard selectedNetwork={networkFilter} />
-  <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} />
+  <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} packages={packages} />
   <ScheduleDataPurchase ownerType="subsubagent" ownerId={subagentStore?.id} variant="bar" />
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
               {filteredPackages.map(pkg => {
@@ -3144,7 +3154,7 @@ handleMobileNumberChange(digits);
                         </div>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {storeForm.show_ussd_on_storefront !== false ? "The USSD code (*365*778#) and your access code will be displayed on your storefront." : "USSD information will be hidden from your storefront."}
+                        {storeForm.show_ussd_on_storefront !== false ? `The USSD codes (${USSD_CODES.secondary}) and your access code will be displayed on your storefront.` : "USSD information will be hidden from your storefront."}
                       </p>
                     </div>
                     <div className="border-t border-border pt-4 mt-4">

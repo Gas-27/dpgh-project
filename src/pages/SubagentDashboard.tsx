@@ -85,6 +85,7 @@ import ScheduleDataPurchase from "@/components/ScheduleDataPurchase";
 import NotificationPopup from "@/components/NotificationPopup";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { USSD_CODES } from "@/lib/ussdCodes";
 import { withStorePrivateDetail, withStorePrivateDetails, fetchWalletBalance, SUB_SUBAGENT_PUBLIC_COLUMNS } from "@/lib/storePrivateDetails";
 
 // Helper function to get current order stage
@@ -262,7 +263,7 @@ const SubagentDashboard = () => {
   const [editedPrices, setEditedPrices] = useState<Record<string, number | string>>({});
   const [markupPercent, setMarkupPercent] = useState("");
   const [networkFilter, setNetworkFilter] = useState("mtn");
-
+ const [telecelPackageType, setTelecelPackageType] = useState<"cheap" | "special">("cheap");
   const [savingPrices, setSavingPrices] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [openManualSection, setOpenManualSection] = useState<number | null>(null);
@@ -458,9 +459,9 @@ const SubagentDashboard = () => {
 
   useWalletSync(async () => {
     if (!subagentStore?.id) return;
-    const fetchedBalance = await fetchWalletBalance("subagent", subagentStore.id);
-    const balance = Number(fetchedBalance);
-    if (fetchedBalance !== null && Number.isFinite(balance)) {
+    const { data: rows } = await (supabase as any).rpc("get_subagent_stores_private", { p_ids: [subagentStore.id] });
+    const balance = Number(rows?.[0]?.wallet_balance);
+    if (Number.isFinite(balance)) {
       setSubagentStore((prev) => (prev && Number(prev.wallet_balance) !== balance ? { ...prev, wallet_balance: balance } : prev));
     }
   }, !!subagentStore?.id);
@@ -547,11 +548,9 @@ const SubagentDashboard = () => {
       // If admin is impersonating and passed storeId, use that directly
       if (storeId) {
         console.log("[v0] SubagentDashboard - Admin impersonation with storeId:", storeId);
-        const { data: storeData, error: storeErr } = await supabase
-          .from("subagent_stores")
-  .select("id, user_id, store_name, whatsapp_number, support_number, approved, agent_store_id, created_at, theme_config, store_headline, whatsapp_group, topup_reference, allow_sub_subagent_registration, custom_domain, custom_domain_status")
-  .eq("id", storeId)
-          .single();
+        const { data: storeRows, error: storeErr } = await (supabase as any)
+          .rpc("get_subagent_stores_private", { p_ids: [storeId] });
+        const storeData = storeRows?.[0];
 
         if (storeErr || !storeData) {
           console.error("[v0] Error fetching subagent store by ID:", storeErr);
@@ -600,7 +599,7 @@ const SubagentDashboard = () => {
           supabase.from("subagent_package_prices").select("package_id, sell_price").eq("subagent_store_id", store.id).order("created_at", { ascending: false }),
           supabase.from("subagent_wallet_topups").select("id, amount, paystack_reference, created_at").eq("subagent_store_id", store.id).order("created_at", { ascending: false }).limit(50),
           supabase.from("agent_stores").select("whatsapp_number, support_number, store_name").eq("id", store.agent_store_id).single(),
-          supabase.from("sub_subagent_stores").select(SUB_SUBAGENT_PUBLIC_COLUMNS).eq("subagent_store_id", store.id).order("created_at", { ascending: false }),
+          (supabase as any).rpc("get_sub_subagent_stores_private", { p_subagent_store_id: store.id }).order("created_at", { ascending: false }),
   store.user_id
     ? supabase.from("transfer_recipients").select("*").eq("user_id", store.user_id).eq("status", "active").order("created_at", { ascending: false })
     : Promise.resolve({ data: [] as any[], error: null }),
@@ -729,10 +728,8 @@ const SubagentDashboard = () => {
         // Fetch subagent store first (needed for other queries)
         // Filter by user_id to ensure each subagent only sees their own store
         console.log("[v0] Querying subagent_stores with user_id:", effectiveUserId);
-        const { data: storeData, error: storeErr } = await supabase
-          .from("subagent_stores")
-  .select("id, user_id, store_name, whatsapp_number, support_number, approved, agent_store_id, created_at, theme_config, store_headline, whatsapp_group, topup_reference, allow_sub_subagent_registration, custom_domain, custom_domain_status")
-  .eq("user_id", effectiveUserId);
+        const { data: storeData, error: storeErr } = await (supabase as any)
+          .rpc("get_subagent_stores_private", { p_user_ids: [effectiveUserId] });
 
         console.log("[v0] Store query result - error:", storeErr, "count:", storeData?.length);
         if (storeErr) {
@@ -785,7 +782,7 @@ const SubagentDashboard = () => {
           supabase.from("subagent_package_prices").select("package_id, sell_price").eq("subagent_store_id", store.id).order("created_at", { ascending: false }),
           supabase.from("subagent_wallet_topups").select("id, amount, paystack_reference, created_at").eq("subagent_store_id", store.id).order("created_at", { ascending: false }).limit(50),
           supabase.from("agent_stores").select("whatsapp_number, support_number, store_name").eq("id", store.agent_store_id).single(),
-          supabase.from("sub_subagent_stores").select(SUB_SUBAGENT_PUBLIC_COLUMNS).eq("subagent_store_id", store.id).order("created_at", { ascending: false }),
+          (supabase as any).rpc("get_sub_subagent_stores_private", { p_subagent_store_id: store.id }).order("created_at", { ascending: false }),
           supabase.from("transfer_recipients").select("*").eq("user_id", effectiveUserId).eq("status", "active").order("created_at", { ascending: false })
         ]);
 
@@ -1650,7 +1647,7 @@ const handleSaveStore = async () => {
       return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
     }
     const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
   });
 
@@ -2068,7 +2065,7 @@ const handleSaveStore = async () => {
     // COMMENTED OUT: mashup packages deactivated
     // For mashup packages, get datahubnet ID from the hardcoded mapping
     // This is because mashup uses a separate backend (datahubnet)
-    if (false && (buyingPkg.network === "mashup" || buyingPkg.network === "mtn_mashup") && buyingPkg.size_gb_text) {
+    if ((buyingPkg.network === "mashup" || buyingPkg.network === "mtn_mashup") && buyingPkg.size_gb_text) {
       // Datahubnet mapping for mashup packages
       const mashupMapping: Record<string, number> = {
           "1.7GB": 14,
@@ -2672,21 +2669,22 @@ return (
                     <div className="text-center space-y-3">
                       <p className="text-xs text-muted-foreground">Your customers can buy data via USSD</p>
                       <div className="p-4 bg-primary/10 rounded-lg border border-primary/30">
-                        <p className="text-2xl font-bold font-mono text-primary">*365*778#</p>
+                        <p className="text-2xl font-bold font-mono text-primary mt-1">{USSD_CODES.secondary}</p>
                         <p className="text-sm text-muted-foreground mt-2">Access Code:</p>
                         <p className="text-3xl font-bold font-mono text-foreground">{subagentStore.topup_reference}</p>
                       </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="w-full"
-                        onClick={() => {
-                          navigator.clipboard.writeText("*365*778#");
-                          toast({ title: "Copied!", description: "USSD code copied to clipboard" });
-                        }}
-                      >
-                        <Copy className="h-4 w-4 mr-2" /> Copy USSD Code
-                      </Button>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            navigator.clipboard.writeText(USSD_CODES.secondary);
+                            toast({ title: "Copied!", description: `${USSD_CODES.secondary} copied to clipboard` });
+                          }}
+                        >
+                          <Copy className="h-4 w-4 mr-2" /> Copy {USSD_CODES.secondary}
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -2852,7 +2850,7 @@ const fallbackBaseCost = Number(order.agent_base_price ?? order.base_cost ?? (or
               </CardContent>
             </Card>
             <DeliveryProgressCard selectedNetwork={networkFilter} />
-  <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} />
+  <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} packages={packages} />
   <ScheduleDataPurchase ownerType="subagent" ownerId={subagentStore?.id} variant="bar" />
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
               {filteredPackages.map(pkg => {
@@ -4624,7 +4622,7 @@ handleMobileNumberChange(digits);
                         </div>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {storeForm.show_ussd_on_storefront !== false ? "The USSD code (*365*778#) and your access code will be displayed on your storefront." : "USSD information will be hidden from your storefront."}
+                        {storeForm.show_ussd_on_storefront !== false ? `The USSD codes (${USSD_CODES.secondary}) and your access code will be displayed on your storefront.` : "USSD information will be hidden from your storefront."}
                       </p>
                     </div>
                     <div className="border-t border-border pt-4 mt-4">

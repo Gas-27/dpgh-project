@@ -151,6 +151,7 @@ interface Notification {
 const formatNetworkName = (network: string) => {
   if (network === "mtn") return "MTN";
   if (network === "mtn_express") return "MTN Express";
+  if (network === "mtn_mashup") return "MTN Special Mashup";
   if (network === "airteltigo") return "AirtelTigo";
   if (network === "telecel") return "Telecel";
   if (isSpecialNetwork(network)) return getNetworkLabel(network);
@@ -489,7 +490,7 @@ export function SubSubagentStorefront() {
   const [packages, setPackages] = useState<DataPackage[]>([]);
   const [subagentPrices, setSubagentPrices] = useState<Record<string, number>>({});
   const [networkFilter, setNetworkFilter] = useState("mtn");
-   const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [paymentPkg, setPaymentPkg] = useState<DataPackage | null>(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
@@ -690,7 +691,8 @@ export function SubSubagentStorefront() {
       ]);
       
       const baseCostMap: Record<string, number> = {};
-           (pkgs.data || []).forEach((p: any) => { baseCostMap[p.id] = Number(p.agent_price ?? p.price); });
+      // Telecel Special always starts from Admin's data_packages.agent_price.
+      (pkgs.data || []).forEach((p: any) => { baseCostMap[p.id] = Number(p.agent_price ?? p.price); });
       // Other networks may use the parent subagent and template base prices.
       (agentCost.data || []).forEach((p: any) => {
         const pkg = (pkgs.data || []).find((item: any) => item.id === p.package_id);
@@ -851,7 +853,7 @@ const searchOrders = useCallback(async (input?: string) => {
       // COMMENTED OUT: mashup packages deactivated
       // For mtn_mashup and mashup orders, fetch size_gb_text and data_package_id from data_packages
       // This enriches the order with package details
-      if (false && (order.network === "mtn_mashup" || order.network === "mashup") && order.package_id) {
+      if ((order.network === "mtn_mashup" || order.network === "mashup") && order.package_id) {
         const { data: pkg } = supabase.from("data_packages").select("size_gb_text, bundle_id").eq("id", order.package_id).maybeSingle();
         return { ...order, size_gb_text: pkg?.size_gb_text, bundle_id: pkg?.bundle_id };
       }
@@ -1165,9 +1167,9 @@ const searchOrders = useCallback(async (input?: string) => {
                 const isInactive = pkg.active === false;
                 const isOffline = pkg.is_online === false;
       // COMMENTED OUT: mashup packages deactivated
-      const isMTNMashup = false; // pkg.network === "mtn_mashup" || pkg.network === "mashup";
+      const isMTNMashup = pkg.network === "mtn_mashup" || pkg.network === "mashup";
       // Show Express badge only on specific mtn_mashup packages (matching flyer image)
-      const showExpress = false; // pkg.network === "mtn_mashup" && ["125mins + 0.36GB", "360mins + 0.87GB", "700mins + 1.6GB", "1.7GB", "3.4GB", "6.8GB", "8.5GB", "10.2GB", "20GB"].includes(pkg.size_gb_text || "");
+      const showExpress = pkg.network === "mtn_mashup" && ["125mins + 0.36GB", "360mins + 0.87GB", "700mins + 1.6GB", "1.7GB", "3.4GB", "6.8GB", "8.5GB", "10.2GB", "20GB"].includes(pkg.size_gb_text || "");
                 return (
                   <Card 
                     key={pkg.id} 

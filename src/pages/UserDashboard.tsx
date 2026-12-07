@@ -86,6 +86,7 @@ import NotificationPopup from "@/components/NotificationPopup";
 import PrivateShareMySubscriptions from "@/components/PrivateShareMySubscriptions";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { USSD_CODES, ussdTelHref } from "@/lib/ussdCodes";
 import { getNetworkLabel, getPackageDisplayName, getOrderPackageName, isSpecialNetwork, packageMatchesNetwork } from "@/lib/networkConfig";
 
 interface DataPackage {
@@ -194,6 +195,7 @@ const UserDashboard = () => {
   const [showApiConsent, setShowApiConsent] = useState(false);
   const [showDeleteApiKey, setShowDeleteApiKey] = useState(false);
   const [networkFilter, setNetworkFilter] = useState("mtn");
+  const [telecelPackageType, setTelecelPackageType] = useState<"cheap" | "special">("cheap");
   const [buyDialogOpen, setBuyDialogOpen] = useState(false);
   const [buyPkg, setBuyPkg] = useState<DataPackage | null>(null);
   const [buyPhone, setBuyPhone] = useState("");
@@ -239,6 +241,7 @@ const UserDashboard = () => {
 
   // API Orders state
   const [apiOrders, setApiOrders] = useState<any[]>([]);
+  const [apiOrdersLoadedFor, setApiOrdersLoadedFor] = useState<string | null>(null);
   const { isReported } = useReportedOrders([...orders, ...apiOrders]);
   const [loadingApiOrders, setLoadingApiOrders] = useState(false);
   const [apiOrdersSearch, setApiOrdersSearch] = useState("");
@@ -317,32 +320,22 @@ const UserDashboard = () => {
   const [registrationFee, setRegistrationFee] = useState<number>(0);
   const [registrationFeeLoading, setRegistrationFeeLoading] = useState(false);
   const [showAgentLoginPopup, setShowAgentLoginPopup] = useState(false);
-  const lastSignInAt = (user as { last_sign_in_at?: string } | null)?.last_sign_in_at ?? "";
+  const agentPopupShownFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!user?.id || isImpersonating) return;
-    const storageKey = `jb_agent_login_popup_${user.id}_${lastSignInAt}`;
-    try {
-      if (sessionStorage.getItem(storageKey)) return;
-    } catch {
-      // Storage can be blocked; the popup then shows once per page load.
-    }
+    if (!user?.id || isImpersonating || apiOrdersLoadedFor !== user.id || apiOrders.length > 0 || agentPopupShownFor.current === user.id) return;
     let cancelled = false;
     supabase
       .from("agent_stores")
       .select("id")
       .eq("user_id", user.id)
       .limit(1)
-      .then(({ data }) => {
-        if (cancelled || (data && data.length > 0)) return;
-        try {
-          sessionStorage.setItem(storageKey, "1");
-        } catch {
-          // Ignore blocked storage.
-        }
+      .then(({ data, error }) => {
+        if (cancelled || error || (data && data.length > 0)) return;
+        agentPopupShownFor.current = user.id;
         setShowAgentLoginPopup(true);
       });
     return () => { cancelled = true; };
-  }, [user?.id, lastSignInAt, isImpersonating]);
+  }, [user?.id, isImpersonating, apiOrdersLoadedFor, apiOrders.length]);
 
   // Menu navigation
   const [activeMenu, setActiveMenu] = useState(() => {
@@ -695,11 +688,12 @@ const UserDashboard = () => {
   setLoadingApiOrders(true);
     try {
   // API orders can be owned by either the auth identity or the api_users row.
-  const { data: apiIdentity } = await supabase
+  const { data: apiIdentity, error: identityError } = await supabase
   .from("api_users")
   .select("id, identity_id")
   .eq("identity_id", targetUserId)
   .maybeSingle();
+  if (identityError) throw identityError;
   const ownerFilter = apiIdentity?.id && apiIdentity.id !== targetUserId
     ? `user_id.eq.${targetUserId},user_id.eq.${apiIdentity.id}`
     : `user_id.eq.${targetUserId}`;
@@ -719,6 +713,7 @@ const UserDashboard = () => {
 
   const loadedApiOrders = orders ?? [];
   setApiOrders(loadedApiOrders);
+  setApiOrdersLoadedFor(targetUserId);
   setOrders((currentOrders) => {
     const merged = [...currentOrders, ...loadedApiOrders];
     return Array.from(new Map(merged.map((order) => [order.id, order])).values()).sort(
@@ -1109,7 +1104,7 @@ const UserDashboard = () => {
         {activeMenu === "api-info" ? (
           <ApiKnowledgeGate confirmed={apiAccessConfirmed} onConfirm={() => setApiAccessConfirmed(true)} onBack={() => setActiveMenu("overview")}>
             <Tabs defaultValue="api-key" className="w-full">
-              <TabsList className="grid w-full grid-cols-3">
+              <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="api-key">API Key</TabsTrigger>
                 <TabsTrigger value="api-docs">API Docs</TabsTrigger>
               </TabsList>
@@ -1465,26 +1460,25 @@ case "api-key":
             <div className="text-center md:text-left">
               <p className="text-sm text-muted-foreground mb-1">Buy with USSD when you do not have data to come online</p>
   <p className="text-xs text-muted-foreground max-w-2xl">Orders made through USSD are guest orders and will not appear in this dashboard. Track them through USSD or the Track Order Status section on the main site.</p>
-              <div className="flex items-center justify-center md:justify-start gap-3">
+              <div className="flex flex-wrap items-start justify-center md:justify-start gap-3">
                 <div className="p-3 bg-primary/20 rounded-lg">
-                  <p className="text-2xl font-bold font-mono text-primary">*365*778#</p>
-                </div>
-                <div className="text-left">
-                  <p className="text-xs text-muted-foreground">Access Code</p>
-                  <p className="text-3xl font-bold font-mono text-foreground">1</p>
+                  <p className="text-2xl font-bold font-mono text-primary">{USSD_CODES.secondary}</p>
+                  <p className="text-sm font-semibold text-foreground">Access code: 1</p>
                 </div>
               </div>
             </div>
-            <Button 
-              variant="default"
-              size="sm"
-              onClick={() => {
-                window.location.href = "tel:*365*778%23";
-              }}
-              className="bg-green-600 hover:bg-green-700"
-            >
-              <Phone className="h-4 w-4 mr-2" /> Call
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button 
+                variant="default"
+                size="sm"
+                onClick={() => {
+                  window.location.href = ussdTelHref("secondary");
+                }}
+                className="bg-green-600 hover:bg-green-700"
+              >
+                <Phone className="h-4 w-4 mr-2" /> Call {USSD_CODES.secondary}
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
