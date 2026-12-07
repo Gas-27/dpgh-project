@@ -157,8 +157,8 @@ export default function SmsAdmin() {
 
   const addGlobal = async () => {
     const value = newSender.trim().toUpperCase();
-    if (!/^[A-Z0-9 ]{3,11}$/.test(value)) {
-      toast({ title: "Invalid sender ID", description: "Use 3-11 letters, numbers, or spaces.", variant: "destructive" });
+    if (!/^[A-Z0-9 ]{3,10}$/.test(value)) {
+      toast({ title: "Invalid sender ID", description: "Use 3-10 letters, numbers, or spaces.", variant: "destructive" });
       return;
     }
     setAdding(true);
@@ -217,9 +217,9 @@ export default function SmsAdmin() {
           <div className="flex flex-col gap-2 sm:flex-row">
             <Input
               value={newSender}
-              maxLength={11}
+              maxLength={10}
               onChange={(e) => setNewSender(e.target.value.toUpperCase())}
-              placeholder="e.g. MY STORE (max 11 chars)"
+              placeholder="e.g. MY STORE (max 10 chars)"
             />
             <Button onClick={() => void addGlobal()} disabled={adding} className="shrink-0">
               {adding ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}

@@ -636,6 +636,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
 
   const approved = senders.filter((item) => item.status === "approved" && item.sender_id.toLowerCase().includes(senderSearch.toLowerCase())).sort((a, b) => Number(Boolean(b.is_global)) - Number(Boolean(a.is_global)));
   const pending = senders.filter((item) => item.status === "pending");
+  const rejected = senders.filter((item) => item.status === "rejected");
 
   return (
     <div className="storefront-light-form space-y-6">
@@ -751,6 +752,19 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
                         <Clock className="h-3 w-3" />
                         Pending
                       </span>
+                    </div>
+                  ))}
+                  {rejected.map((sender) => (
+                    <div
+                      key={sender.id}
+                      aria-disabled="true"
+                      className="w-full cursor-not-allowed rounded-md px-3 py-2 text-left text-sm text-muted-foreground"
+                    >
+                      <span className="flex items-center justify-between">
+                        {sender.sender_id}
+                        <Badge variant="outline" className="border-red-500/30 bg-red-500/15 text-[10px] text-red-600">Rejected</Badge>
+                      </span>
+                      <p className="mt-1 text-xs text-red-600">This sender ID was not approved. Please request a different one.</p>
                     </div>
                   ))}
                 </div>
