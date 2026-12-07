@@ -105,6 +105,7 @@ import DeliveryProgressCard from "@/components/DeliveryProgressCard";
 import NetworkTabs from "@/components/NetworkTabs";
 import { getOrderProfit } from "@/lib/orderProfit";
 import { getNetworkLabel, getPackageDisplayName, isSpecialNetwork, isMashupNetwork, filterVisiblePackages, MASHUP_MTN_ONLY_MESSAGE, getMashupDefaultStorePrice, getMashupMaxStorePrice, isLockedPricingNetwork, getLockedMaxProfit } from "@/lib/networkConfig";
+import { useMtnBmiEnabled, isMtnBmiNetwork } from "@/lib/mtnBmi";
 import { isMtnNumber } from "@/lib/phoneUtils";
 import ScheduleDataPurchase from "@/components/ScheduleDataPurchase";
 import ComplaintsManager from "@/components/ComplaintsManager";
@@ -389,6 +390,7 @@ Before bringing a report from a customer to the admin, make sure to ask them the
 
 // ==================== MAIN COMPONENT ====================
 const AgentDashboard = () => {
+  const bmiEnabled = useMtnBmiEnabled();
   const { user, isAdmin, loading: authLoading, signOut } = useAuth();
   const { toast } = useToast();
 
@@ -3305,9 +3307,10 @@ return (
                   { key: "airteltigo", label: "AirtelTigo" },
                   { key: "telecel", label: "Telecel" },
                   { key: "mtn_special", label: "MTN Special" },
+{ key: "mtn_bmi", label: "MTN BMI" },
                   { key: "telecel_special", label: "Telecel Special" },
                   { key: "mashup", label: "MTN MashUp" },
-                ].filter(({ key }) => !isSpecialNetwork(key) || packages.some(p => p.network === key)).map(({ key, label }) => (
+                ].filter(({ key }) => (bmiEnabled || !isMtnBmiNetwork(key)) && (!isSpecialNetwork(key) || packages.some(p => p.network === key))).map(({ key, label }) => (
                   <Button 
                     key={key} 
                     variant={networkFilter === key ? "hero" : "outline"} 
@@ -4537,10 +4540,11 @@ handleMobileNumberChange(digits);
                     { key: "airteltigo", label: "AirtelTigo" },
                     { key: "telecel", label: "Telecel" },
                     { key: "mtn_special", label: "MTN Special" },
+{ key: "mtn_bmi", label: "MTN BMI" },
                     { key: "telecel_special", label: "Telecel Special" },
                     { key: "mashup", label: "MTN MashUp" },
                     { key: "afa", label: "AFA Registration" },
-                  ].filter(({ key }) => !isSpecialNetwork(key) || packages.some(p => p.network === key)).map(({ key, label }) => (
+                  ].filter(({ key }) => (bmiEnabled || !isMtnBmiNetwork(key)) && (!isSpecialNetwork(key) || packages.some(p => p.network === key))).map(({ key, label }) => (
                     <Button 
                       key={key} 
                       variant={networkFilter === key ? "hero" : "outline"} 

@@ -1,3 +1,4 @@
+import MtnBmiSwitchCard from "@/components/MtnBmiSwitchCard";
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { startVisiblePolling } from "@/lib/visiblePolling";
@@ -3187,11 +3188,13 @@ const AdminDashboard = () => {
                 <p className="font-semibold text-foreground">How package pricing works</p>
                 <p className="mt-1">User Price is used on the main site. Agent Price is used through an agent storefront. API Price is used for API purchases. Payment collects the money; the provider selected for the order fulfills the data after payment.</p>
               </div>
+              {networkFilter === "mtn_bmi" && <MtnBmiSwitchCard />}
               <div className="flex items-center justify-between flex-wrap gap-3">
                 <div className="flex gap-2">
                   {[
                     { key: "mtn", label: "MTN" },
                     { key: "mtn_special", label: "MTN Special" },
+                    { key: "mtn_bmi", label: "MTN BMI" },
                     { key: "mtn_express", label: "MTN Express" },
                     { key: "airteltigo", label: "AirtelTigo" },
                     { key: "telecel", label: "Telecel" },
@@ -5624,6 +5627,7 @@ const AdminDashboard = () => {
                 {[
                   { key: "mtn", label: "MTN" },
                   { key: "mtn_special", label: "MTN Special" },
+                    { key: "mtn_bmi", label: "MTN BMI" },
                   { key: "mtn_express", label: "MTN Express" },
                     { key: "airteltigo", label: "AirtelTigo" },
                     { key: "telecel", label: "Telecel" },

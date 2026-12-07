@@ -35,6 +35,7 @@ import PackageStatusIndicator, { PackageStatus } from "@/components/PackageStatu
 import DeliveryProgressCard from "@/components/DeliveryProgressCard";
 import ActiveTabMaintenance from "@/components/ActiveTabMaintenance";
 import NetworkTabs from "@/components/NetworkTabs";
+import { useMtnBmiEnabled, filterMtnBmi } from "@/lib/mtnBmi";
 import TrackOrderDropdown from "@/components/TrackOrderDropdown";
 import { SpinToWinCard } from "@/components/SpinToWinCard";
 import SmsComposer from "@/components/SmsComposer";
@@ -58,7 +59,7 @@ import { useOrderStatusRefresh } from "@/hooks/useOrderStatusRefresh";
 import { filterVisiblePackages, getNetworkFamily, getNetworkLabel, getPackageDisplayName, isSpecialNetwork, packageMatchesNetwork } from "@/lib/networkConfig";
 
 // ──────────────────────────────────────────────────────────── Types ─────
-type Network = "mtn" | "mtn_express" | "airteltigo" | "telecel" | "mtn_special" | "telecel_special" | "mashup" | "mtn_express_special";
+type Network = "mtn" | "mtn_express" | "airteltigo" | "telecel" | "mtn_special" | "mtn_bmi" | "telecel_special" | "mashup" | "mtn_express_special";
 
 interface DataPackage {
   id: string;
@@ -115,6 +116,7 @@ const networkConfig: Record<Network, { label: string; color: string }> = {
   airteltigo: { label: "AirtelTigo", color: "text-blue-400" },
   telecel: { label: "Telecel", color: "text-red-400" },
   mtn_special: { label: "MTN Special", color: "text-yellow-400" },
+  mtn_bmi: { label: "MTN BMI", color: "text-yellow-400" },
   telecel_special: { label: "Telecel Special", color: "text-red-400" },
   mashup: { label: "MTN MashUp", color: "text-orange-400" },
   mtn_express_special: { label: "MTN Special", color: "text-yellow-400" },
@@ -1218,11 +1220,12 @@ const Packages = () => {
 
   const [packages, setPackages] = useState<DataPackage[]>([]);
   const [catalogNames, setCatalogNames] = useState<Record<string, string>>({});
+  const bmiEnabled = useMtnBmiEnabled();
   const [showApiPrice, setShowApiPrice] = useState(true);
   const [showAgentPrice, setShowAgentPrice] = useState(true);
   const [selectedNetwork, setSelectedNetwork] = useState<Network>(() => {
     const n = searchParams.get("network");
-    return n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special" ? n : "mtn";
+    return n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "mtn_bmi" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special" ? n : "mtn";
   });
   const [telecelPackageTab, setTelecelPackageTab] = useState<"cheap" | "special">("cheap");
   const [loading, setLoading] = useState(true);
@@ -1433,10 +1436,14 @@ const Packages = () => {
   // Fetch Special MTN Mashup pricing
   useEffect(() => {
     const n = searchParams.get("network");
-    if (n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special") setSelectedNetwork(n as Network);
+    if (n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "mtn_bmi" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special") setSelectedNetwork(n as Network);
   }, [searchParams]);
 
-  const filtered = useMemo(() => packages.filter((pkg) => packageMatchesNetwork(pkg.network, selectedNetwork)), [packages, selectedNetwork]);
+  useEffect(() => {
+    if (!bmiEnabled && selectedNetwork === "mtn_bmi") setSelectedNetwork("mtn");
+  }, [bmiEnabled, selectedNetwork]);
+
+  const filtered = useMemo(() => filterMtnBmi(packages, bmiEnabled).filter((pkg) => packageMatchesNetwork(pkg.network, selectedNetwork)), [packages, selectedNetwork, bmiEnabled]);
 
 const searchOrders = async (input?: string) => {
   const searchTerm = input ?? searchQuery;
