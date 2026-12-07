@@ -17,7 +17,8 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Check, ChevronDown, Clock, KeyRound, Loader2, Send, Sparkles, Upload, UserPlus, Video, Wallet } from "lucide-react";
+import { Check, ChevronDown, Clock, Info, KeyRound, Loader2, Send, Sparkles, TriangleAlert, Upload, UserPlus, Video, Wallet } from "lucide-react";
+import { SMS_BLOCKED_NOTE, SMS_SINGLE_PAGE, countSmsCharacters, countSmsPages, sanitizeSmsText, type SmsQuote } from "@/lib/smsText";
 import { Switch } from "@/components/ui/switch";
 import OrderContactPicker from "@/components/OrderContactPicker";
 import SmsNumberGenerator from "@/components/SmsNumberGenerator";
@@ -38,24 +39,25 @@ type Sender = {
   phone_number?: string | null;
 };
 
-type SmsCallResult = { data: Record<string, any> | null; message: string; status: number | null; authFailure: boolean };
+type SmsCallResult = { data: Record<string, any> | null; message: string; status: number | null; authFailure: boolean; blocked: string[] };
 const callSmsService = async (body: Record<string, unknown>, accessToken: string): Promise<SmsCallResult> => {
   const { data, error } = await supabase.functions.invoke("txtconnect-sms", { body, headers: { Authorization: `Bearer ${accessToken}` } });
-  if (!error && !data?.error) return { data, message: "", status: 200, authFailure: false };
+  if (!error && !data?.error) return { data, message: "", status: 200, authFailure: false, blocked: [] };
   let context = "";
   try { context = error?.context ? await error.context.clone().text() : ""; } catch { /* response body may not be readable */ }
   let parsed: any = null;
   try { parsed = context ? JSON.parse(context) : null; } catch { /* keep raw context */ }
   const raw = String(data?.error || parsed?.error || context || error?.message || "Please try again.");
   const authFailure = raw === "Authentication required";
+  const blockedRaw = data?.blocked_characters ?? parsed?.blocked_characters;
+  const blocked: string[] = Array.isArray(blockedRaw) ? blockedRaw.map(String) : [];
   // Provider names, URLs and network internals must never be shown to customers.
-  const message = /txtconnect|https?:\/\/|\bapi\.|dns|name resolution|error sending request|fetch failed|failed to send a request|connect|timed? ?out|network|socket|econn|enotfound|edge function/i.test(raw)
+  const message = blocked.length === 0 && /txtconnect|https?:\/\/|\bapi\.|dns|name resolution|error sending request|fetch failed|failed to send a request|connect|timed? ?out|network|socket|econn|enotfound|edge function/i.test(raw)
     ? "SMS service is temporarily busy. Please try again in a moment."
     : raw;
-  return { data: null, message, status: Number(error?.context?.status) || null, authFailure };
+  return { data: null, message, status: Number(error?.context?.status) || null, authFailure, blocked };
 };
 
-const PAGE_SIZE = 160;
 const MAX_BATCH_PAUSE_SECONDS = 9;
 
 /**
@@ -124,7 +126,7 @@ const preprocessScreenshot = async (file: File): Promise<HTMLCanvasElement> => {
 const senderIdRules = (value: string, existing: string[]) => {
   const trimmed = value.trim();
   return [
-    { label: "Maximum 11 characters including spaces", ok: trimmed.length > 0 && trimmed.length <= 11 },
+    { label: "Maximum 10 characters including spaces", ok: trimmed.length > 0 && trimmed.length <= 10 },
     { label: "No special characters (!@#$%^&*)", ok: trimmed.length > 0 && /^[A-Za-z0-9 ]+$/.test(trimmed) },
     { label: "Letters and numbers are allowed", ok: /[A-Za-z0-9]/.test(trimmed) },
     { label: "Cannot be only numbers", ok: trimmed.length > 0 && !/^\d+$/.test(trimmed.replace(/\s+/g, "")) },
@@ -186,25 +188,66 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
   const [generationType, setGenerationType] = useState("promotion");
   const [aiBrief, setAiBrief] = useState("");
   const [generating, setGenerating] = useState(false);
+  const [blockedNote, setBlockedNote] = useState(false);
+  const [quote, setQuote] = useState<SmsQuote | null>(null);
+  const messageRef = useRef<HTMLTextAreaElement>(null);
 
   const existingSenderIds = useMemo(() => senders.map((row) => row.sender_id.replace(/\s+/g, " ").toUpperCase()), [senders]);
   const senderChecks = useMemo(() => senderIdRules(custom, existingSenderIds), [custom, existingSenderIds]);
   const senderChecksPassed = senderChecks.every((rule) => rule.ok);
   const numbers = useMemo(() => extractNumbers(recipients), [recipients]);
-  const messageUnits = useMemo(() => Array.from(message).reduce((total, character) => total + (character.codePointAt(0)! > 0xffff ? 2 : 1), 0), [message]);
-  const pages = useMemo(() => Math.max(1, Math.ceil(messageUnits / PAGE_SIZE)), [messageUnits]);
-  const charsOnPage = messageUnits % PAGE_SIZE === 0 && messageUnits > 0 ? PAGE_SIZE : messageUnits % PAGE_SIZE;
-  const remaining = PAGE_SIZE - charsOnPage;
-  const bundlePrice = publicMode ? getPublicPackPrice(bundleCount) : 0;
-  const totalCost = Math.round((contactPrice * numbers.length + pagePrice * pages + bundlePrice) * 100) / 100;
   const ussdMessage = SHOW_USSD && ussdAccessCode ? `USSD: *365*778#\nAccess Code: ${ussdAccessCode}` : "";
+  const outgoingMessage = useMemo(() => {
+    const cleanMessage = message.trim().replace(/https?:\/\/\S+/gi, "").replace(/\s{2,}/g, " ").trim();
+    const withUssdDetails = ownerType !== "customer" && ussdMessage && !cleanMessage.includes(ussdMessage)
+      ? `${cleanMessage}${cleanMessage ? "\n\n" : ""}${ussdMessage}`.trim()
+      : cleanMessage;
+    return includeStoreLink && storeLink ? `${withUssdDetails} ${storeLink}`.trim() : withUssdDetails;
+  }, [message, ownerType, ussdMessage, includeStoreLink, storeLink]);
+  const messageUnits = useMemo(() => countSmsCharacters(outgoingMessage), [outgoingMessage]);
+  const pages = useMemo(() => countSmsPages(messageUnits), [messageUnits]);
+  const overOnePage = messageUnits > SMS_SINGLE_PAGE;
+  const bundlePrice = publicMode ? getPublicPackPrice(bundleCount) : 0;
+  const localSmsCost = contactPrice * numbers.length + pagePrice * pages;
+  const smsCost = quote && numbers.length > 0 ? Number(quote.charge) : localSmsCost;
+  const totalCost = Math.round((smsCost + bundlePrice) * 100) / 100;
+  const sendBlocked = quote ? !quote.allowed : false;
   const addUssdToMessage = () => {
     if (!ussdMessage) {
       toast({ title: "Access code unavailable", description: "Your store access code could not be loaded.", variant: "destructive" });
       return;
     }
-    setMessage((current) => current.includes(ussdMessage) ? current : `${current.trim()}${current.trim() ? "\\n\\n" : ""}${ussdMessage}`);
+    setMessage((current) => current.includes(ussdMessage) ? current : `${current.trim()}${current.trim() ? "\n\n" : ""}${ussdMessage}`);
   };
+
+  const handleMessageChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const raw = event.target.value;
+    const caret = event.target.selectionStart ?? raw.length;
+    const { text, removed } = sanitizeSmsText(raw);
+    setBlockedNote(removed.length > 0);
+    setMessage(text);
+    if (text !== raw) {
+      const nextCaret = sanitizeSmsText(raw.slice(0, caret)).text.length;
+      requestAnimationFrame(() => messageRef.current?.setSelectionRange(nextCaret, nextCaret));
+    }
+  };
+
+  useEffect(() => {
+    if (!outgoingMessage) { setQuote(null); return; }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const body: Record<string, unknown> = { action: "quote", message: outgoingMessage, recipient_count: Math.max(numbers.length, 1), owner_type: ownerType };
+      if (publicMode) body.sales_channel = providedStoreUrl ? "storefront" : "packages";
+      const { data, error } = await supabase.functions.invoke("txtconnect-sms", { body });
+      let result: any = data;
+      if (!result && error?.context) {
+        try { result = await error.context.clone().json(); } catch { result = null; }
+      }
+      if (cancelled) return;
+      setQuote(result && typeof result.allowed === "boolean" ? (result as SmsQuote) : null);
+    }, 400);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [outgoingMessage, numbers.length, ownerType, publicMode, providedStoreUrl]);
 
   const loadSenders = async () => {
     const { data: auth } = await supabase.auth.getUser();
@@ -417,26 +460,58 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
     setGenerating(true);
     try {
       const brief = aiBrief.trim() || generationType;
-      const aiResponse = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: `Write one polished SMS for ${generationType}. User brief: ${brief}. Keep it under 160 characters. Return only the SMS text, without quotes or explanation.${publicMode || !storeLink ? " Do not include a link." : ` Include this link exactly once: ${storeLink}`}`,
-          conversation: [],
-        }),
-      });
-      const aiData = await aiResponse.json().catch(() => ({}));
-      if (!aiResponse.ok || !aiData.reply) throw new Error(aiData.error || "The main AI service could not generate a message");
-      const generatedText = aiData.reply;
-      const generated = String(generatedText || "").trim()
-    .replace(/\[store\s*name\]|\[your\s*store\s*name\]|\[store\s*link\]/gi, "")
-    .replace(/https?:\/\/\S+/gi, "")
-    .replace(/\s{2,}/g, " ")
-    .trim();
-  const generatedWithLink = includeStoreLink && storeLink
-    ? `${generated} ${storeLink}`.trim()
-    : generated;
-  setMessage(generatedWithLink.slice(0, 640));
+      const linkToKeep = includeStoreLink && storeLink ? storeLink : "";
+      const fitToOnePage = (raw: string) => {
+        const clean = sanitizeSmsText(raw).text.trim();
+        if (countSmsCharacters(clean) <= SMS_SINGLE_PAGE) return clean;
+        const cutAtSpace = (text: string, budget: number) => {
+          let units = 0;
+          let end = 0;
+          for (const ch of text) {
+            units += countSmsCharacters(ch);
+            if (units > budget) break;
+            end += ch.length;
+          }
+          const slice = text.slice(0, end);
+          if (end >= text.length) return slice.trim();
+          const lastSpace = slice.lastIndexOf(" ");
+          return (lastSpace > 0 ? slice.slice(0, lastSpace) : slice).trim();
+        };
+        if (linkToKeep && clean.includes(linkToKeep)) {
+          const body = clean.split(linkToKeep).join(" ").replace(/\s{2,}/g, " ").trim();
+          const budget = SMS_SINGLE_PAGE - countSmsCharacters(linkToKeep) - 1;
+          return budget > 0 ? `${cutAtSpace(body, budget)} ${linkToKeep}`.trim() : cutAtSpace(clean, SMS_SINGLE_PAGE);
+        }
+        return cutAtSpace(clean, SMS_SINGLE_PAGE);
+      };
+
+      let finalText = "";
+      const body: Record<string, unknown> = { action: "generate", brief, type: generationType };
+      if (linkToKeep) body.store_link = linkToKeep;
+      const { data: genData, error: genError } = await supabase.functions.invoke("txtconnect-sms", { body });
+      if (!genError && genData && typeof genData.message === "string" && genData.message.trim()) {
+        finalText = fitToOnePage(genData.message);
+      } else {
+        const aiResponse = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: `Write one polished SMS for ${generationType}. User brief: ${brief}. Keep it under 160 characters, plain text only, no emojis or special characters. Return only the SMS text, without quotes or explanation.${publicMode || !storeLink ? " Do not include a link." : ` Include this link exactly once: ${storeLink}`}`,
+            conversation: [],
+          }),
+        });
+        const aiData = await aiResponse.json().catch(() => ({}));
+        if (!aiResponse.ok || !aiData.reply) throw new Error(aiData.error || "The main AI service could not generate a message");
+        const generated = String(aiData.reply || "").trim()
+          .replace(/\[store\s*name\]|\[your\s*store\s*name\]|\[store\s*link\]/gi, "")
+          .replace(/https?:\/\/\S+/gi, "")
+          .replace(/\s{2,}/g, " ")
+          .trim();
+        finalText = fitToOnePage(linkToKeep ? `${generated} ${linkToKeep}`.trim() : generated);
+      }
+      const generatedWithLink = finalText;
+  setBlockedNote(false);
+  setMessage(generatedWithLink);
   toast({ title: "Message generated", description: includeStoreLink && storeLink ? "Your store link was added after the message." : "Review the message before sending." });
     } catch (error) {
       toast({ title: "Could not generate message", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
@@ -472,16 +547,6 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
       return;
     }
     setLoading(true);
-    const cleanMessage = message.trim()
-      .replace(/https?:\/\/\S+/gi, "")
-      .replace(/\s{2,}/g, " ")
-      .trim();
-  const withUssdDetails = ownerType !== "customer" && ussdMessage && !cleanMessage.includes(ussdMessage)
-    ? `${cleanMessage}${cleanMessage ? "\n\n" : ""}${ussdMessage}`.trim()
-    : cleanMessage;
-  const outgoingMessage = includeStoreLink && storeLink
-    ? `${withUssdDetails} ${storeLink}`.trim()
-    : withUssdDetails;
     if (publicMode) {
       const email = `sms-${numbers[0]}@dataplug.store`;
       const { data: payment, error: paymentError } = await supabase.functions.invoke("initialize-payment", { body: { phone: numbers[0], amount: totalCost, callback_url: `${window.location.origin}${window.location.pathname}?payment=verifying&sms_payment=success`, metadata: { type: "sms_campaign", recipients: numbers, sender_id: senderId, message: outgoingMessage, generate_count: bundleCount, generate_network: bundleNetwork, owner_type: "customer", owner_id: null, sales_channel: providedStoreUrl ? "storefront" : "packages" } } });
@@ -508,7 +573,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
     const started = await call({ action: "start", owner_type: ownerType, owner_id: ownerId, recipients: numbers, sender_id: senderId, message: outgoingMessage });
     if (!started.data) {
       setLoading(false);
-      toast({ title: started.authFailure ? "Sign-in session expired" : "SMS was not sent", description: started.authFailure ? "Please sign out and sign in again before sending SMS." : started.message, variant: "destructive" });
+      toast({ title: started.authFailure ? "Sign-in session expired" : "SMS was not sent", description: started.authFailure ? "Please sign out and sign in again before sending SMS." : `${started.message}${started.blocked.length ? ` (${started.blocked.join(" ")})` : ""}`, variant: "destructive" });
       return;
     }
     const campaignId = String(started.data.id);
@@ -571,6 +636,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
 
   const approved = senders.filter((item) => item.status === "approved" && item.sender_id.toLowerCase().includes(senderSearch.toLowerCase())).sort((a, b) => Number(Boolean(b.is_global)) - Number(Boolean(a.is_global)));
   const pending = senders.filter((item) => item.status === "pending");
+  const rejected = senders.filter((item) => item.status === "rejected");
 
   return (
     <div className="storefront-light-form space-y-6">
@@ -622,7 +688,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
       <Input id="sender-phone-lookup" value={lookupPhone} onChange={(event) => setLookupPhone(event.target.value)} placeholder="0241234567 or +233241234567" inputMode="tel" />
       <Button type="button" variant="secondary" onClick={lookupSenderIds} disabled={lookupLoading}>{lookupLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Search"}</Button>
     </div>
-    {lookupResults.length > 0 && <div className="space-y-2 pt-1">{lookupResults.map((sender) => <div key={sender.id} className="flex items-center justify-between rounded-md border bg-background px-3 py-2 text-sm"><div><span className="font-semibold">{sender.sender_id}</span><p className="text-xs text-muted-foreground">Started {sender.created_at ? new Date(sender.created_at).toLocaleDateString() : "—"}</p></div><div className="flex items-center gap-2"><Badge variant={sender.status === "approved" ? "default" : "outline"}>{sender.status}</Badge>{sender.status === "approved" && <Button type="button" size="sm" onClick={() => { setSenderId(sender.sender_id); setSenderOpen(false); }}>Use</Button>}</div></div>)}</div>}
+    {lookupResults.length > 0 && <div className="space-y-2 pt-1">{lookupResults.map((sender) => <div key={sender.id} className="flex items-center justify-between rounded-md border bg-background px-3 py-2 text-sm"><div><span className="font-semibold">{sender.sender_id}</span><p className="text-xs text-muted-foreground">Started {sender.created_at ? new Date(sender.created_at).toLocaleDateString() : "—"}</p></div><div className="flex items-center gap-2"><Badge variant={sender.status === "approved" ? "default" : "outline"}>{sender.status === "approved" ? "Registered" : "Pending"}</Badge>{sender.status === "approved" && <Button type="button" size="sm" onClick={() => { setSenderId(sender.sender_id); setSenderOpen(false); }}>Use</Button>}</div></div>)}</div>}
   </div>}
   <Label>Sender ID</Label>
             <div className="relative">
@@ -671,6 +737,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
                       <span className="flex items-center gap-2">
                         {sender.sender_id}
                         {sender.is_global && <Badge variant="secondary" className="text-[10px]">Official</Badge>}
+                        <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/15 text-[10px] text-emerald-600">Registered</Badge>
                       </span>
                       {senderId === sender.sender_id && <Check className="h-4 w-4 text-primary" />}
                     </button>
@@ -683,8 +750,21 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
                       {sender.sender_id}
                       <span className="flex items-center gap-1 text-xs text-amber-600">
                         <Clock className="h-3 w-3" />
-                        Pending approval
+                        Pending
                       </span>
+                    </div>
+                  ))}
+                  {rejected.map((sender) => (
+                    <div
+                      key={sender.id}
+                      aria-disabled="true"
+                      className="w-full cursor-not-allowed rounded-md px-3 py-2 text-left text-sm text-muted-foreground"
+                    >
+                      <span className="flex items-center justify-between">
+                        {sender.sender_id}
+                        <Badge variant="outline" className="border-red-500/30 bg-red-500/15 text-[10px] text-red-600">Rejected</Badge>
+                      </span>
+                      <p className="mt-1 text-xs text-red-600">This sender ID was not approved. Please request a different one.</p>
                     </div>
                   ))}
                 </div>
@@ -780,37 +860,34 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
               <Textarea id="ai-brief" value={aiBrief} onChange={(event) => setAiBrief(event.target.value)} placeholder="e.g. Flash sale on MTN 5GB bundle at GHS 20, ends Friday" rows={2} />
             </div>
             <Textarea
+              ref={messageRef}
               value={message}
-              onChange={(event) => setMessage(event.target.value)}
+              onChange={handleMessageChange}
               placeholder="Type your message here..."
               rows={5}
+              maxLength={1600}
             />
+            <p className="text-xs text-muted-foreground">AI messages are kept to 1 page (160 characters)</p>
+            {blockedNote && <p className="text-xs font-medium text-destructive" role="alert">{SMS_BLOCKED_NOTE}</p>}
             {includeStoreLink && storeLink && (
               <p className="text-xs text-muted-foreground">Store link will be added immediately after your message: <span className="font-medium text-primary">{storeLink}</span></p>
             )}
-            <div className="grid grid-cols-2 gap-3 rounded-lg border p-3 text-center sm:grid-cols-4">
-              <div>
-                <p className="text-lg font-semibold text-foreground">{messageUnits}</p>
-                <p className="text-xs text-muted-foreground">Characters</p>
-              </div>
-              <div>
-                <p className="text-lg font-semibold text-foreground">{pages}</p>
-                <p className="text-xs text-muted-foreground">SMS Page{pages > 1 ? "s" : ""}</p>
-              </div>
-              <div>
-                <p className="text-lg font-semibold text-foreground">{remaining}</p>
-                <p className="text-xs text-muted-foreground">Left on page</p>
-              </div>
-              <div>
-                <p className="text-lg font-semibold text-primary">GHS {totalCost.toFixed(2)}</p>
-                <p className="text-xs text-muted-foreground">Total cost</p>
-              </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className={overOnePage ? "font-medium text-amber-600" : "text-muted-foreground"}>{messageUnits} / {SMS_SINGLE_PAGE} characters · {pages} page{pages === 1 ? "" : "s"}</span>
+              <span className="font-semibold text-primary">Cost: GHS {totalCost.toFixed(2)}</span>
             </div>
+            {quote?.warning && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700" role="status">
+                <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                <div><p>{quote.warning}</p><p className="font-semibold">Extra cost: GHS {Number(quote.extra_cost).toFixed(2)}</p></div>
+              </div>
+            )}
+            {quote && !quote.allowed && quote.error && <p className="text-sm font-medium text-destructive" role="alert">{quote.error}{quote.blocked_characters?.length ? ` (${quote.blocked_characters.join(" ")})` : ""}</p>}
             <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs leading-5 text-muted-foreground">
               <p className="font-semibold text-foreground">How SMS pricing works</p>
-              <p>We charge GHS {contactPrice.toFixed(2)} for each contact, plus GHS {pagePrice.toFixed(2)} for each SMS page. One page contains up to {PAGE_SIZE} character units.</p>
+              <p>We charge GHS {contactPrice.toFixed(2)} for each contact, plus GHS {pagePrice.toFixed(2)} for each SMS page. One page holds 160 characters; after that each page holds 153. Longer messages cost more. Plain text only.</p>
               {bundlePrice > 0 && <p className="font-medium text-foreground">Includes {bundleCount} generated numbers: GHS {bundlePrice.toFixed(2)}</p>}
-              <p>Example: 5 contacts and 1 page = GHS {(contactPrice * 5 + pagePrice).toFixed(2)}. Emoji characters count as 2 units and may create an additional page.</p>
+              <p>Example: 5 contacts and 1 page = GHS {(contactPrice * 5 + pagePrice).toFixed(2)}.</p>
             </div>
           </div>
 
@@ -836,7 +913,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
             </div>
           )}
 
-          <Button type="button" className="w-full" size="lg" onClick={(event) => { event.preventDefault(); void send(); }} disabled={loading}>
+          <Button type="button" className="w-full" size="lg" onClick={(event) => { event.preventDefault(); void send(); }} disabled={loading || sendBlocked}>
             {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
             {loading && progress ? `Sending ${progress.processed} of ${progress.total}...` : `Send Now (${numbers.length} recipient${numbers.length === 1 ? "" : "s"})`}
           </Button>
@@ -854,16 +931,20 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <Label htmlFor="sender-name">Sender ID Name *</Label>
-                <span className="text-xs text-muted-foreground">{custom.length}/11</span>
+                <span className="text-xs text-muted-foreground">{custom.length}/10</span>
               </div>
               <Input
                 id="sender-name"
                 value={custom}
-                maxLength={11}
-                onChange={(event) => setCustom(event.target.value.toUpperCase())}
+                maxLength={10}
+                onChange={(event) => setCustom(event.target.value.replace(/[^A-Za-z0-9 ]/g, "").toUpperCase().slice(0, 10))}
                 placeholder="e.g. MY STORE"
               />
-              <p className="text-xs text-muted-foreground">Letters, numbers, and spaces allowed (max 11 characters)</p>
+              <p className="text-xs text-muted-foreground">Letters, numbers, and spaces allowed (max 10 characters)</p>
+              <div role="note" className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+                <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <p>Your sender ID cannot be only a person&apos;s name (for example KWAME or AMA SERWAA). The networks (MTN and others) reject personal names because they can be used to scam people. Use your business, shop or brand name instead, for example KWAME DATA or AMA STORES. Maximum 10 characters: letters, numbers and spaces only.</p>
+              </div>
             </div>
 
             <div className="rounded-lg border bg-muted/40 p-3">
@@ -880,6 +961,10 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
                     <span className={rule.ok ? "text-muted-foreground" : "text-foreground"}>{rule.label}</span>
                   </li>
                 ))}
+                <li className="flex items-start gap-2 text-xs">
+                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
+                  <span>Must not be only a person&apos;s name (use a business or brand name)</span>
+                </li>
               </ul>
             </div>
 

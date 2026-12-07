@@ -80,6 +80,7 @@ import ScheduleDataPurchase from "@/components/ScheduleDataPurchase";
 import NotificationPopup from "@/components/NotificationPopup";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { isUssdOrder } from "@/lib/orderSource";
 import { withStorePrivateDetail, fetchWalletBalance } from "@/lib/storePrivateDetails";
 
 // Helper function to get current order stage
@@ -120,6 +121,8 @@ interface SubagentStore {
 }
 
 interface Order {
+  source?: string | null;
+  paystack_reference?: string | null;
   id: string;
   customer_number: string;
   network: string;
@@ -2099,6 +2102,7 @@ return (
                             <TableHead>Base Cost</TableHead>
                             <TableHead>Profit</TableHead>
                             <TableHead>Payment Method</TableHead>
+                            <TableHead>Source</TableHead>
                             <TableHead>Order Status</TableHead>
                             <TableHead>Payment Status</TableHead>
                           </TableRow>
@@ -2134,6 +2138,7 @@ return (
                                   GHC{Number(profit).toFixed(2)}
                                 </TableCell>
                                 <TableCell className="capitalize text-sm">{order.payment_method === "wallet" ? "Wallet" : order.payment_method === "paystack" ? "Paystack" : order.payment_method || "Paystack"}</TableCell>
+                                <TableCell><Badge variant="outline" className="text-xs">{isUssdOrder(order) ? "USSD" : "Direct"}</Badge></TableCell>
                                 <TableCell>
                                   <OrderStatusBadge status={normalizeOrderStatus(order)} network={order.network} />
                                 </TableCell>

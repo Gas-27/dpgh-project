@@ -18,6 +18,7 @@ import { verifyHubtelMsisdn } from "@/services/hubtelService";
 import { useAuth } from "@/hooks/useAuth";
 import { OrderStatusBadge } from "@/components/OrderStatusBadge";
 import { SourceInfoDialog, type SourceInfo } from "@/components/SourceInfoDialog";
+import { isUssdOrder } from "@/lib/orderSource";
 import PackageStatusIndicator from "@/components/PackageStatusIndicator";
 import { RefundStatusCell } from "@/components/RefundStatusCell";
 import { StoreRefundInfoBox } from "@/components/StoreRefundInfoBox";
@@ -124,6 +125,8 @@ interface SubagentStore {
 }
 
 interface Order {
+  source?: string | null;
+  paystack_reference?: string | null;
   id: string;
   customer_number: string;
   network: string;
@@ -2796,8 +2799,9 @@ const fallbackBaseCost = Number(order.agent_base_price ?? order.base_cost ?? (or
                                       <Badge variant="outline" className="text-xs bg-purple-500/10 text-purple-400 border-purple-500/30 hover:bg-purple-500/20 cursor-pointer">{subSubagentName}</Badge>
                                     </button>
                                   ) : (
-                                    <Badge variant="outline" className="text-xs bg-blue-500/10 text-blue-400 border-blue-500/30">Direct</Badge>
+                                    <Badge variant="outline" className="text-xs bg-blue-500/10 text-blue-400 border-blue-500/30">{isUssdOrder(order) ? "USSD" : "Direct"}</Badge>
                                   )}
+                                  {isSubSubagentOrder && isUssdOrder(order) && <Badge variant="outline" className="ml-1 text-xs">USSD</Badge>}
                                 </TableCell>
                                 <TableCell>
                                   <OrderStatusBadge status={normalizeOrderStatus(order)} network={order.network} />
