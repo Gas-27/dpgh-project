@@ -699,7 +699,6 @@ export default function CheapDataOrderApiDocs({ onOpenComplaints }: { onOpenComp
         </CardContent>
       </Card>
 
-<<<<<<< HEAD
       <Card id="cd-rate-limits" className="scroll-mt-32">
         <CardHeader>
           <CardTitle className="text-lg">Rate Limits</CardTitle>
@@ -785,7 +784,6 @@ export default function CheapDataOrderApiDocs({ onOpenComplaints }: { onOpenComp
           </div>
         </CardContent>
       </Card>
-=======
       <p className="text-sm text-muted-foreground">
         Customers can report delivered orders / completed registrations through the{" "}
         {onOpenComplaints ? (
@@ -797,7 +795,6 @@ export default function CheapDataOrderApiDocs({ onOpenComplaints }: { onOpenComp
         )}
         .
       </p>
->>>>>>> origin/api-complaints-docs
     </>
   );
 }

@@ -660,14 +660,13 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
   useEffect(() => { if (!isApiTab) setApiAccessConfirmed(false); }, [isApiTab]);
   const [afaTabActive, setAfaTabActive] = useState("register");
   useEffect(() => { if (activeTab !== "afa") setAfaTabActive("register"); }, [activeTab]);
-<<<<<<< HEAD
-  const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa">("cheap-data");
+  const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa" | "complaints">("cheap-data");
   const apiDocsRef = useRef<HTMLDivElement>(null);
   const [downloadingDocs, setDownloadingDocs] = useState(false);
   const apiDocTabs: { id: typeof apiDocTab; label: string }[] = [
     { id: "cheap-data", label: "Cheap Data" }, { id: "social-boost", label: "Social Boost" },
     { id: "data-airtime", label: "Data & Airtime" }, { id: "utilities", label: "Utilities" },
-    { id: "bulk-sms", label: "Bulk SMS" }, { id: "afa", label: "AFA API" },
+    { id: "bulk-sms", label: "Bulk SMS" }, { id: "afa", label: "AFA API" }, { id: "complaints", label: "Complaints API" },
   ];
   const downloadApiDocs = async (scope: "current" | "all") => {
     if (downloadingDocs) return;
@@ -696,9 +695,6 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
       setDownloadingDocs(false);
     }
   };
-=======
-  const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa" | "complaints">("cheap-data");
->>>>>>> origin/api-complaints-docs
 
   // API Orders state
   const [apiOrders, setApiOrders] = useState<any[]>([]);
@@ -4175,18 +4171,14 @@ handleMobileNumberChange(digits);
   <Button type="button" variant={apiDocTab === "afa" ? "secondary" : "ghost"} className={apiDocTab === "afa" ? "bg-background" : ""} onClick={() => setApiDocTab("afa")}>AFA API</Button>
   <Button type="button" variant={apiDocTab === "complaints" ? "secondary" : "ghost"} className={apiDocTab === "complaints" ? "bg-background" : ""} onClick={() => setApiDocTab("complaints")}>Complaints API</Button>
   </div>
-<<<<<<< HEAD
   <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3">
     <span className="text-sm text-muted-foreground">Download documentation:</span>
     <Button type="button" size="sm" variant="outline" disabled={downloadingDocs} onClick={() => void downloadApiDocs("current")}><Download className="mr-2 h-4 w-4" />{apiDocTabs.find((tab) => tab.id === apiDocTab)?.label} only</Button>
     <Button type="button" size="sm" disabled={downloadingDocs} onClick={() => void downloadApiDocs("all")}>{downloadingDocs ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}{downloadingDocs ? "Preparing..." : "All documentation"}</Button>
   </div>
   <div ref={apiDocsRef} className="space-y-6">
-  {apiDocTab === "afa" && <AfaApiDocs />}
-=======
   {apiDocTab === "afa" && <AfaApiDocs onOpenComplaints={() => setApiDocTab("complaints")} />}
   {apiDocTab === "complaints" && <ComplaintsApiDocs />}
->>>>>>> origin/api-complaints-docs
 {apiDocTab === "data-airtime" && <PartnerServicesApiDocs variant="data-airtime" />}
   {apiDocTab === "utilities" && <PartnerServicesApiDocs variant="utilities" />}
 {apiDocTab === "bulk-sms" && <PartnerServicesApiDocs variant="bulk-sms" />}
