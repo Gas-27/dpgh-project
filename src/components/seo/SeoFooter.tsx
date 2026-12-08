@@ -41,7 +41,7 @@ export default function SeoFooter() {
         </nav>
       </div>
       <p className="mx-auto mt-8 max-w-5xl text-xs text-muted-foreground">
-        JustBuy GH - cheap data, airtime, subscriptions and bill payments in Ghana. Dial *365*778# to buy data without internet.
+        JustBuy GH - cheap data, airtime, subscriptions and bill payments in Ghana. Dial *365*778# or *800*29# to buy data without internet.
       </p>
     </footer>
   );

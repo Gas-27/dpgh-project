@@ -59,7 +59,7 @@ export function GreenDataFlyer({ storeName, storeUrl, supportNumber, packages, a
           <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
             <div style={{ fontSize: 26, fontWeight: 800, fontStyle: "italic", color: GOLD, lineHeight: 1.05 }}>USSD<br />CODE</div>
             <div style={{ textAlign: "center" }}>
-              <div style={{ fontSize: 24, fontWeight: 800, fontFamily: "monospace", lineHeight: 1.1, marginTop: 4 }}>{USSD_CODES.secondary}</div>
+              <div style={{ fontSize: 24, fontWeight: 800, fontFamily: "monospace", lineHeight: 1.1, marginTop: 4 }}>{USSD_CODES.secondary} or {USSD_CODES.tertiary}</div>
             </div>
           </div>
           <div style={{ width: 3, height: 70, background: `${GOLD}99` }} />
@@ -133,7 +133,7 @@ export function GreenDataFlyer({ storeName, storeUrl, supportNumber, packages, a
         <div style={darkPill({ left: 14, top: 1388, width: 1096, height: 124, borderRadius: 62, display: "flex", alignItems: "center", justifyContent: "space-around", padding: "0 30px" })}>
           <div style={{ textAlign: "center", lineHeight: 1.1 }}>
             <div style={{ fontSize: 24, fontWeight: 800, fontStyle: "italic", color: GOLD }}>USSD CODE</div>
-            <div style={{ fontSize: 22, fontWeight: 800, fontFamily: "monospace" }}>{USSD_CODES.secondary}</div>
+            <div style={{ fontSize: 22, fontWeight: 800, fontFamily: "monospace" }}>{USSD_CODES.secondary} or {USSD_CODES.tertiary}</div>
           </div>
           <div style={{ width: 3, height: 84, background: `${GOLD}99` }} />
           <div style={{ textAlign: "center", lineHeight: 1.1 }}>

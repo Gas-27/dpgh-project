@@ -8,7 +8,7 @@
 // Title rule: base title <= 47 chars so "<title> | JustBuy GH" stays <= 60.
 // Never mention any upstream payment/utility provider by name.
 
-const USSD = "*365*778#";
+const USSD = "*365*778# or *800*29#";
 
 export const PAGES = {
   home: {

@@ -1,6 +1,7 @@
 export const USSD_CODES = {
   primary: "*800*00#",
   secondary: "*365*778#",
+  tertiary: "*800*29#",
 } as const;
 
 

@@ -2010,7 +2010,7 @@ return (
                     <div className="text-center space-y-3">
                       <p className="text-xs text-muted-foreground">Your customers can buy data via USSD</p>
                       <div className="p-4 bg-primary/10 rounded-lg border border-primary/30">
-                        <p className="text-2xl font-bold font-mono text-primary mt-1">{USSD_CODES.secondary}</p>
+                        <p className="text-2xl font-bold font-mono text-primary mt-1">{USSD_CODES.secondary} or {USSD_CODES.tertiary}</p>
                         <p className="text-sm text-muted-foreground mt-2">Access Code:</p>
                         <p className="text-3xl font-bold font-mono text-foreground">{subagentStore.topup_reference}</p>
                       </div>
@@ -2019,11 +2019,11 @@ return (
                           variant="outline" 
                           size="sm"
                           onClick={() => {
-                            navigator.clipboard.writeText(USSD_CODES.secondary);
-                            toast({ title: "Copied!", description: `${USSD_CODES.secondary} copied to clipboard` });
+                            navigator.clipboard.writeText(`${USSD_CODES.secondary} or ${USSD_CODES.tertiary}`);
+                            toast({ title: "Copied!", description: `${USSD_CODES.secondary} or ${USSD_CODES.tertiary} copied to clipboard` });
                           }}
                         >
-                          <Copy className="h-4 w-4 mr-2" /> Copy {USSD_CODES.secondary}
+                          <Copy className="h-4 w-4 mr-2" /> Copy {USSD_CODES.secondary} or {USSD_CODES.tertiary}
                         </Button>
                       </div>
                     </div>
@@ -3117,7 +3117,7 @@ handleMobileNumberChange(digits);
                         </div>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {storeForm.show_ussd_on_storefront !== false ? `The USSD codes (${USSD_CODES.secondary}) and your access code will be displayed on your storefront.` : "USSD information will be hidden from your storefront."}
+                        {storeForm.show_ussd_on_storefront !== false ? `The USSD codes (${USSD_CODES.secondary} or ${USSD_CODES.tertiary}) and your access code will be displayed on your storefront.` : "USSD information will be hidden from your storefront."}
                       </p>
                     </div>
                     <div className="border-t border-border pt-4 mt-4">
