@@ -1,3 +1,4 @@
+import { ussdDial, ussdTelHref } from "@/lib/ussdCodes";
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import { useParams } from "react-router-dom";
 import { useProvideGameHubStore } from "@/lib/gameHubStoreContext";
@@ -1142,7 +1143,7 @@ const searchOrders = useCallback(async (input?: string) => {
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Buy data via USSD - No internet needed!</p>
-                  <p className="text-xl font-bold font-mono text-primary"><a href="tel:*365*778%23" className="hover:underline">*365*778#</a> or <a href="tel:*800*29%23" className="hover:underline">*800*29#</a></p>
+                  <p className="text-xl font-bold font-mono text-primary"><a href={ussdTelHref("tertiary", store.topup_reference)} className="hover:underline">{ussdDial("tertiary", store.topup_reference)}</a></p>
                   <p className="text-xs text-muted-foreground">Access Code: <span className="font-mono font-bold text-foreground">{store.topup_reference}</span></p>
                 </div>
               </div>

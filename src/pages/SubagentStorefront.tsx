@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import { useParams } from "react-router-dom";
 import { useProvideGameHubStore } from "@/lib/gameHubStoreContext";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
-import { USSD_CODES, ussdTelHref } from "@/lib/ussdCodes";
+import { ussdDial, ussdTelHref } from "@/lib/ussdCodes";
 import { publicSupabase as supabase } from "@/integrations/supabase/public-client";
 import { cachedQuery } from "@/lib/cachedQuery";
 import { startVisiblePolling } from "@/lib/visiblePolling";
@@ -1375,7 +1375,7 @@ className="h-8 min-w-0 flex-1 whitespace-nowrap border-foreground/40 bg-backgrou
                 <div>
                   <p className="text-xs text-muted-foreground">Buy data via USSD - No internet needed!</p>
                   <p className="text-lg sm:text-xl font-bold font-mono text-primary">
-                    <a href={ussdTelHref("secondary")} className="hover:underline">{USSD_CODES.secondary}</a> or <a href={ussdTelHref("tertiary")} className="hover:underline">{USSD_CODES.tertiary}</a>
+                    <a href={ussdTelHref("tertiary", store.topup_reference)} className="hover:underline">{ussdDial("tertiary", store.topup_reference)}</a>
                   </p>
                   <p className="text-xs text-muted-foreground">Access Code: <span className="font-mono font-bold text-foreground">{store.topup_reference}</span></p>
                 </div>

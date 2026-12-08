@@ -72,7 +72,7 @@ export function GET(request: Request) {
               style: { display: "flex", justifyContent: "space-between", fontSize: 30, color: "#fbbf24" },
               children: [
                 { type: "span", props: { children: "MTN - Telecel - AirtelTigo" } },
-                { type: "span", props: { children: "Dial *365*778# or *800*29#" } },
+                { type: "span", props: { children: "Dial *800*29#" } },
               ],
             },
           },

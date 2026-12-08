@@ -199,7 +199,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
   const senderChecks = useMemo(() => senderIdRules(custom, existingSenderIds), [custom, existingSenderIds]);
   const senderChecksPassed = senderChecks.every((rule) => rule.ok);
   const numbers = useMemo(() => extractNumbers(recipients), [recipients]);
-  const ussdMessage = SHOW_USSD && ussdAccessCode ? `USSD: ${USSD_CODES.secondary} or ${USSD_CODES.tertiary}\nAccess Code: ${ussdAccessCode}` : "";
+  const ussdMessage = SHOW_USSD && ussdAccessCode ? `USSD: ${USSD_CODES.tertiary}\nAccess Code: ${ussdAccessCode}` : "";
   const outgoingMessage = useMemo(() => {
     const cleanMessage = message.trim().replace(/https?:\/\/\S+/gi, "").replace(/\s{2,}/g, " ").trim();
     const withUssdDetails = ownerType !== "customer" && ussdMessage && !cleanMessage.includes(ussdMessage)
@@ -856,7 +856,7 @@ export default function SmsComposer({ ownerType, ownerId, storeUrl: providedStor
             </div>
             <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
               <div className="flex items-center gap-2"><Switch checked={includeStoreLink} onCheckedChange={setIncludeStoreLink} id="include-store-link" /><label htmlFor="include-store-link">Include my store link by default</label></div>
-              {SHOW_USSD && ownerType !== "customer" && <span className="text-xs">Adds {USSD_CODES.secondary} or {USSD_CODES.tertiary} and this store&apos;s access code.</span>}
+              {SHOW_USSD && ownerType !== "customer" && <span className="text-xs">Adds {USSD_CODES.tertiary} and this store&apos;s access code.</span>}
             </div>
             <div className="space-y-1">
               <Label htmlFor="ai-brief" className="text-xs text-muted-foreground">Describe what the AI should write (optional)</Label>

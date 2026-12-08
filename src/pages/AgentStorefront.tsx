@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import { useParams, useNavigate } from "react-router-dom";
 import { useProvideGameHubStore } from "@/lib/gameHubStoreContext";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
-import { USSD_CODES, ussdTelHref } from "@/lib/ussdCodes";
+import { ussdDial, ussdTelHref } from "@/lib/ussdCodes";
 import { publicSupabase as supabase } from "@/integrations/supabase/public-client";
 import { cachedQuery } from "@/lib/cachedQuery";
 import { startVisiblePolling } from "@/lib/visiblePolling";
@@ -1422,7 +1422,7 @@ const searchOrders = useCallback(async (input?: string) => {
                   <div>
                     <p className="text-xs text-muted-foreground">Buy data via USSD - No internet needed!</p>
                     <p className="text-lg sm:text-xl font-bold font-mono" style={{ color: primaryColor }}>
-                      <a href={ussdTelHref("secondary")} className="hover:underline">{USSD_CODES.secondary}</a> or <a href={ussdTelHref("tertiary")} className="hover:underline">{USSD_CODES.tertiary}</a>
+                      <a href={ussdTelHref("tertiary", store.topup_reference)} className="hover:underline">{ussdDial("tertiary", store.topup_reference)}</a>
                     </p>
                     <p className="text-sm font-semibold text-foreground">Access code: <span className="font-mono" style={{ color: primaryColor }}>{store.topup_reference}</span></p>
                     <p className="text-xs text-muted-foreground">Tap a code to dial, then enter the access code when asked</p>

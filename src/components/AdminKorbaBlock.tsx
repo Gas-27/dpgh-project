@@ -107,7 +107,7 @@ export default function AdminKorbaBlock() {
     }
     setPhone("");
     setReason("");
-    toast({ title: "Added to Korba Block", description: "This number will only see EventWaves and MTN Data on *365*778# or *800*29#." });
+    toast({ title: "Added to Korba Block", description: "This number will only see EventWaves and MTN Data on *800*29#." });
     if (showRemoved) setShowRemoved(false);
     else await load();
   }
@@ -135,7 +135,7 @@ export default function AdminKorbaBlock() {
         <div className="flex items-start gap-2 rounded-md bg-muted p-3 text-sm text-muted-foreground">
           <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <p>
-            Numbers here dialling *365*778# or *800*29# only see the EventWaves menu plus MTN Data (normal MTN bundles from Korba). They can still buy that data. Use the main Blocklist to stop a number completely.
+            Numbers here dialling *800*29# only see the EventWaves menu plus MTN Data (normal MTN bundles from Korba). They can still buy that data. Use the main Blocklist to stop a number completely.
           </p>
         </div>
       </div>

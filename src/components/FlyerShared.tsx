@@ -17,9 +17,9 @@ import { USSD_CODES } from "@/lib/ussdCodes";
 
 export type StoreInfo = { storeName: string; storeUrl: string; supportNumber: string; storeId?: string; accessCode?: string };
 
-export const USSD_CODE = `${USSD_CODES.secondary} or ${USSD_CODES.tertiary}`;
+export const USSD_CODE = `${USSD_CODES.tertiary}`;
 
-export const ussdMessageLines = (accessCode?: string) => SHOW_USSD ? [`USSD: ${USSD_CODES.secondary} or ${USSD_CODES.tertiary}`, ...(accessCode ? [`Access Code: ${accessCode}`] : [])] : [];
+export const ussdMessageLines = (accessCode?: string) => SHOW_USSD ? [`USSD: ${USSD_CODES.tertiary}`, ...(accessCode ? [`Access Code: ${accessCode}`] : [])] : [];
 
 export const slug = (value: string) => (value || "store").toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
