@@ -352,9 +352,9 @@ Please investigate and assist. Thank you.`;
           {note && <p className="text-xs text-muted-foreground mt-2 pt-2 border-t border-green-600/20">{note}</p>}
         </div>
       )}
-      {/* Report button shows for every order except refunded ones */}
-      {orderStatus !== "refunded" && !complaintStatus && isReportedOrder && <AlreadyReportedButton full />}
-      {orderStatus !== "refunded" && !complaintStatus && !isReportedOrder && (
+      {/* Report is only allowed for delivered orders */}
+      {orderStatus === "delivered" && !complaintStatus && isReportedOrder && <AlreadyReportedButton full />}
+      {orderStatus === "delivered" && !complaintStatus && !isReportedOrder && (
         <Button 
           variant="outline" 
           size="sm" 

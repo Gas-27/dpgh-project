@@ -306,7 +306,7 @@ statusMessage = "Your number is new on our portal.";
   const whatsappLink = `https://wa.me/${whatsappNumberDigits}?text=${whatsappMessage}`;
 
   // Report button: show only when order status is "delivered"
-  const showReportButton = orderStatus !== "refunded";
+  const showReportButton = orderStatus === "delivered";
 
   const isRefunded = orderStatus === "refunded";
   const stepLabels = ["Order Placed", "Number Verifying", "Processing", isRefunded ? "Refunded" : "Delivered"];
