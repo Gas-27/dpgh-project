@@ -3383,8 +3383,8 @@ return (
       <Footer />
       {/* Agent Upgrade Confirmation Modal */}
       {showUpgradeConfirmation && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto">
+  <div className="pointer-events-auto fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+  <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto">
             <CardHeader>
               <CardTitle className="text-2xl">Ready to Become an Agent?</CardTitle>
             </CardHeader>

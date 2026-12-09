@@ -33,7 +33,7 @@ export default function BecomeAgentLoginPopup({ open, onClose, onBecomeAgent }: 
       role="dialog"
       aria-modal="true"
       aria-labelledby="become-agent-popup-title"
-      className="fixed inset-0 z-[100000] flex h-[100dvh] flex-col bg-gradient-to-b from-[#0b0f1f] via-[#17112b] to-[#241a33] text-white"
+      className="pointer-events-auto fixed inset-0 z-[100000] flex h-[100dvh] flex-col bg-gradient-to-b from-[#0b0f1f] via-[#17112b] to-[#241a33] text-white"
     >
       <div className="flex justify-end px-4 pt-4">
         <button
