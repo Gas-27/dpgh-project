@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Separator } from "@/components/ui/separator";
 import { ComplaintNotesThread } from "@/components/ComplaintNotesThread";
 import { getNetworkLabel, getOrderPackageName, isSpecialNetwork } from "@/lib/networkConfig";
+import { normalizeOrderStatus } from "@/utils/orderStatus";
 import { SUBAGENT_PUBLIC_COLUMNS } from "@/lib/storePrivateDetails";
 
 interface Complaint {
@@ -236,7 +237,12 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
       const isRefundedOrder = (order: any) => [order?.status, order?.order_status, order?.fulfillment_status, order?.payment_status, order?.refund_status]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().replace(/[ _-]/g, "") === "refunded");
-      setComplaints(baseComplaints.filter((complaint) => !isRefundedOrder(orderById.get(complaint.order_id))).map((complaint) => ({
+      // Complaints are valid only for delivered orders; hide any whose order is waiting/processing/queued/pending.
+      const isNotDeliveredOrder = (order: any) => !!order && normalizeOrderStatus(order) !== "delivered";
+      setComplaints(baseComplaints.filter((complaint) => {
+        const order = orderById.get(complaint.order_id);
+        return !isRefundedOrder(order) && !isNotDeliveredOrder(order);
+      }).map((complaint) => ({
         ...complaint,
         orders: orderById.get(complaint.order_id),
         agent_stores: agentById.get(complaint.agent_store_id),
@@ -892,10 +898,7 @@ const KNOWN_PROVIDERS = [
 const providerLabel = (key: string) => KNOWN_PROVIDERS.find((p) => p.key === key)?.label ?? key;
 
 function isDeliveredOrder(order?: Complaint["orders"] | null): boolean {
-  if (!order) return false;
-  return [order.status, order.order_status, order.fulfillment_status]
-    .filter(Boolean)
-    .some((v) => ["delivered", "completed"].includes(String(v).toLowerCase().replace(/[ _-]/g, "")));
+  return !!order && normalizeOrderStatus(order as any) === "delivered";
 }
 
 const normalizeProvider = (v?: string | null) => String(v ?? "").trim().toLowerCase();

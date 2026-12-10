@@ -62,6 +62,10 @@ export function normalizeOrderStatus(order: OrderStatusSource): string {
   return "pending";
 }
 
+export function isOrderDelivered(order?: OrderStatusSource | null): boolean {
+  return !!order && normalizeOrderStatus(order) === "delivered";
+}
+
 export function orderStatusLabel(order: OrderStatusSource): string {
   const status = normalizeOrderStatus(order);
   if (status === "pending" && isSupplierTrackedNetwork(order.network)) return "Processing";
