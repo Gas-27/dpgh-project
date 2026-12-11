@@ -1,3 +1,4 @@
+import { ORDER_PUBLIC_COLUMNS } from "../lib/publicColumns";
 import DashboardTutorial, { AGENT_TUTORIAL } from "@/components/DashboardTutorial";
 import ApiKnowledgeGate from "@/components/ApiKnowledgeGate";
 import FlyerTabs from "@/components/FlyerExtras";
@@ -13,24 +14,19 @@ import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
 import SocialBoostApiCatalog from "@/components/SocialBoostApiCatalog";
 import PartnerServicesApiDocs from "@/components/PartnerServicesApiDocs";
 import AfaApiDocs from "@/components/AfaApiDocs";
+import ComplaintsApiDocs from "@/components/ComplaintsApiDocs";
 import ApiDocNav from "@/components/ApiDocNav";
 import { CHEAP_DATA_NAV, SOCIAL_BOOST_NAV } from "@/lib/apiDocNavItems";
 import { isNumberSubmittedForApproval } from "@/lib/numberApprovalCheck";
   import { VerificationOrdersCard } from "@/components/VerificationOrdersCard";
   import PromoCodesPanel from "@/components/PromoCodesPanel";
-import { refundStorefrontOrder } from "@/services/paystackRefund";
 import { verifyHubtelMsisdn } from "@/services/hubtelService";
 import { useAuth } from "@/hooks/useAuth";
 import { OrderStatusBadge } from "@/components/OrderStatusBadge";
 import { OrderSourceFilter } from "@/components/OrderSourceFilter";
-import { getOrderSource, ORDER_SOURCE_LABELS, type OrderSourceFilterKey } from "@/lib/orderSource";
+import { getOrderSource, isUssdOrder, ORDER_SOURCE_LABELS, type OrderSourceFilterKey } from "@/lib/orderSource";
 import { SourceInfoDialog, type SourceInfo } from "@/components/SourceInfoDialog";
 import PackageStatusIndicator from "@/components/PackageStatusIndicator";
-import { RefundStatusCell } from "@/components/RefundStatusCell";
-import { StoreRefundInfoBox } from "@/components/StoreRefundInfoBox";
-import { StoreRefundOrderDetails } from "@/components/StoreRefundOrderDetails";
-import { StoreSocialBoostRefunds } from "@/components/StoreSocialBoostRefunds";
-import { useStorefrontRefunds } from "@/hooks/useStorefrontRefunds";
 import { Navigate, Link, useNavigate } from "react-router-dom";
 import { DOMAINS } from "@/config/domains";
 import { openGameHubIfAvailable } from "@/lib/tabControls";
@@ -103,6 +99,7 @@ import DeliveryProgressCard from "@/components/DeliveryProgressCard";
 import NetworkTabs from "@/components/NetworkTabs";
 import { getOrderProfit } from "@/lib/orderProfit";
 import { getNetworkLabel, getPackageDisplayName, isSpecialNetwork, isMashupNetwork, filterVisiblePackages, MASHUP_MTN_ONLY_MESSAGE, getMashupDefaultStorePrice, getMashupMaxStorePrice, isLockedPricingNetwork, getLockedMaxProfit } from "@/lib/networkConfig";
+import { useMtnBmiEnabled, isMtnBmiNetwork } from "@/lib/mtnBmi";
 import { isMtnNumber } from "@/lib/phoneUtils";
 import ScheduleDataPurchase from "@/components/ScheduleDataPurchase";
 import ComplaintsManager from "@/components/ComplaintsManager";
@@ -121,6 +118,7 @@ import NetworkIndicator from "@/components/NetworkIndicator";
 import { detectNetwork, phoneMatchesNetwork, isValidPhoneLength } from "@/lib/phoneUtils";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { USSD_CODES } from "@/lib/ussdCodes";
 
 // Helper function to get current order stage from all status columns.
 function getOrderStatusLabel(status: string): string {
@@ -386,6 +384,7 @@ Before bringing a report from a customer to the admin, make sure to ask them the
 
 // ==================== MAIN COMPONENT ====================
 const AgentDashboard = () => {
+  const bmiEnabled = useMtnBmiEnabled();
   const { user, isAdmin, loading: authLoading, signOut } = useAuth();
   const { toast } = useToast();
 
@@ -419,6 +418,7 @@ const AgentDashboard = () => {
   const [subagentProfitForAgent, setSubagentProfitForAgent] = useState(0);
   const [loading, setLoading] = useState(true);
   const [networkFilter, setNetworkFilter] = useState("mtn");
+ const [telecelPackageType, setTelecelPackageType] = useState<"cheap" | "special">("cheap");
   const [savingPrices, setSavingPrices] = useState(false);
   const [editingStore, setEditingStore] = useState(false);
   const [orderSearch, setOrderSearch] = useState("");
@@ -546,13 +546,7 @@ const localNumber = number.replace(/\D/g, "");
   const [agentPrices, setAgentPrices] = useState<Record<string, number>>({});
 
   // Refund state for subagent orders
-  const [selectedSubagentOrderIds, setSelectedSubagentOrderIds] = useState<Set<string>>(new Set());
-  const [refundingSubagentOrders, setRefundingSubagentOrders] = useState<Set<string>>(new Set());
-  const [refundingDirectOrderId, setRefundingDirectOrderId] = useState<string | null>(null);
-  const [initiatedDirectRefundIds, setInitiatedDirectRefundIds] = useState<Set<string>>(new Set());
-  const [refundFilterAgent, setRefundFilterAgent] = useState<"all" | "processing" | "delivered" | "refunded">("all");
   const [subagentBasePrices, setSubagentBasePrices] = useState<Record<string, number>>({});
-  const { refundsByOrderId, setOptimisticRefund, clearRefund } = useStorefrontRefunds(store?.id);
 
   // Withdrawal source selection
   const [withdrawSource, setWithdrawSource] = useState<"wallet" | "subagent_commission">("wallet");
@@ -603,11 +597,12 @@ const localNumber = number.replace(/\D/g, "");
 
     let cancelled = false;
     (async () => {
-      const { data: apiUser } = user?.id
-        ? await supabase.from("api_users").select("id, identity_id").eq("identity_id", user.id).eq("is_agent", true).maybeSingle()
+      const ownerUserId = impersonatedUserId || user?.id;
+      const { data: apiUser } = ownerUserId
+        ? await supabase.from("api_users").select("id, identity_id").eq("identity_id", ownerUserId).eq("is_agent", true).maybeSingle()
         : { data: null };
       setSmsApiUserIds([apiUser?.id, apiUser?.identity_id].filter((value): value is string => Boolean(value)));
-      const apiOwnerIds = [user?.id, apiUser?.id, apiUser?.identity_id].filter(Boolean);
+      const apiOwnerIds = [ownerUserId, apiUser?.id, apiUser?.identity_id].filter(Boolean);
       const apiOwnerFilter = apiOwnerIds.length ? apiOwnerIds.map((id) => `user_id.eq.${id}`).join(",") : `agent_store_id.eq.${store.id}`;
       const [rpcResult, apiResult] = await Promise.all([
         supabase.rpc("get_agent_financial_totals", {
@@ -615,7 +610,7 @@ const localNumber = number.replace(/\D/g, "");
           p_start: start,
           p_end: end,
         }).maybeSingle(),
-        supabase.from("orders").select("id, amount, selling_price, profit, created_at", { count: "estimated" }).eq("source", "api").or(`${apiOwnerFilter},customer_id.eq.${user?.id ?? store.id},agent_store_id.eq.${store.id}`).gte("created_at", start ?? "1970-01-01T00:00:00.000Z").lt("created_at", end ?? "9999-12-31T23:59:59.999Z"),
+        supabase.from("orders").select("id, amount, selling_price, profit, created_at", { count: "estimated" }).eq("source", "api").or(`${apiOwnerFilter},customer_id.eq.${ownerUserId ?? store.id},agent_store_id.eq.${store.id}`).gte("created_at", start ?? "1970-01-01T00:00:00.000Z").lt("created_at", end ?? "9999-12-31T23:59:59.999Z"),
       ]);
       if (cancelled) return;
       if (rpcResult.error) {
@@ -630,7 +625,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     })();
 
     return () => { cancelled = true; };
-  }, [store?.id, user?.id, dateFilter, customStartDate, customEndDate]);
+  }, [store?.id, user?.id, impersonatedUserId, dateFilter, customStartDate, customEndDate]);
   
   // Flyer
   const flyerRef = useRef<HTMLDivElement>(null);
@@ -655,7 +650,41 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
   useEffect(() => { if (!isApiTab) setApiAccessConfirmed(false); }, [isApiTab]);
   const [afaTabActive, setAfaTabActive] = useState("register");
   useEffect(() => { if (activeTab !== "afa") setAfaTabActive("register"); }, [activeTab]);
-  const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa">("cheap-data");
+  const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa" | "complaints">("cheap-data");
+  const apiDocsRef = useRef<HTMLDivElement>(null);
+  const [downloadingDocs, setDownloadingDocs] = useState(false);
+  const apiDocTabs: { id: typeof apiDocTab; label: string }[] = [
+    { id: "cheap-data", label: "Cheap Data" }, { id: "social-boost", label: "Social Boost" },
+    { id: "data-airtime", label: "Data & Airtime" }, { id: "utilities", label: "Utilities" },
+    { id: "bulk-sms", label: "Bulk SMS" }, { id: "afa", label: "AFA API" }, { id: "complaints", label: "Complaints API" },
+  ];
+  const downloadApiDocs = async (scope: "current" | "all") => {
+    if (downloadingDocs) return;
+    setDownloadingDocs(true);
+    const original = apiDocTab;
+    try {
+      const targets = scope === "all" ? apiDocTabs : apiDocTabs.filter((tab) => tab.id === original);
+      const sections: string[] = [];
+      for (const tab of targets) {
+        if (scope === "all") {
+          setApiDocTab(tab.id);
+          await new Promise((resolve) => setTimeout(resolve, 700));
+        }
+        sections.push(`${"=".repeat(60)}\n${tab.label.toUpperCase()} API DOCUMENTATION\n${"=".repeat(60)}\n\n${apiDocsRef.current?.innerText?.trim() ?? ""}`);
+      }
+      const url = URL.createObjectURL(new Blob([sections.join("\n\n\n")], { type: "text/plain;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = scope === "all" ? "justbuy-api-docs-all.txt" : `justbuy-api-docs-${original}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      setApiDocTab(original);
+      setDownloadingDocs(false);
+    }
+  };
 
   // API Orders state
   const [apiOrders, setApiOrders] = useState<any[]>([]);
@@ -742,7 +771,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     if (subagentIds.length > 0) {
       const { data: subOrders } = await supabase
         .from("orders")
-        .select("*, subagent_stores(store_name), sub_subagent_stores(store_name)")
+        .select(`${ORDER_PUBLIC_COLUMNS}, subagent_stores(store_name), sub_subagent_stores(store_name)`)
         .in("subagent_store_id", subagentIds)
         .range(0, 99999);
       subagentOrdersLocal = subOrders || [];
@@ -832,10 +861,8 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     setLoadingSubSubagents(true);
     try {
       // Get all subagent IDs for this agent
-      const { data: subagentRows } = await supabase
-        .from("subagent_stores")
-        .select("id, store_name")
-        .eq("agent_store_id", agentStoreId);
+      const { data: subagentRows } = await (supabase as any)
+        .rpc("get_subagent_stores_private", { p_agent_store_id: agentStoreId });
 
       if (!subagentRows || subagentRows.length === 0) {
         setSubSubagents([]);
@@ -844,12 +871,8 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
       }
 
       const subagentIds = subagentRows.map((s: any) => s.id);
-
-      // Get all sub-subagents for those subagents
-      const { data: ssaRows } = await supabase
-        .from("sub_subagent_stores")
-        .select("id, user_id, store_name, whatsapp_number, support_number, whatsapp_group, approved, subagent_store_id, agent_store_id, topup_reference, created_at, updated_at")
-        .in("subagent_store_id", subagentIds);
+      const { data: ssaRows } = await (supabase as any)
+        .rpc("get_sub_subagent_stores_private", { p_agent_store_id: agentStoreId });
 
       const ssaWithPrivate = await withStorePrivateDetails("sub_subagent", ssaRows as any[] | null);
 
@@ -873,7 +896,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     try {
       const { data } = await supabase
         .from("orders")
-        .select("*")
+        .select(ORDER_PUBLIC_COLUMNS)
         .eq("sub_subagent_store_id", subSubagentStoreId)
         .order("created_at", { ascending: false })
         .limit(200);
@@ -1001,13 +1024,13 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
         supabase.from("data_packages").select("*, view_count").order("size_gb"),
         supabase.from("agent_package_prices").select("package_id, sell_price").eq("agent_store_id", sd.id),
         // Fetch normal agent store orders with subagent info
-        supabase.from("orders").select("*, subagent_stores(store_name), sub_subagent_stores(store_name)").eq("agent_store_id", sd.id).order("created_at", { ascending: false }).range(0, 999),
+        supabase.from("orders").select(`${ORDER_PUBLIC_COLUMNS}, subagent_stores(store_name), sub_subagent_stores(store_name)`).eq("agent_store_id", sd.id).order("created_at", { ascending: false }).range(0, 999),
         // Fetch API orders made by this api_user (orders where source=api and user_id is the api_user's identity)
-        apiUserData ? supabase.from("orders").select("*").eq("source", "api").or(`user_id.eq.${apiUserData.identity_id},user_id.eq.${apiUserData.id},customer_id.eq.${effectiveUserId}`).order("created_at", { ascending: false }).range(0, 999) : Promise.resolve({ data: [], count: 0, error: null }),
+        apiUserData ? supabase.from("orders").select(ORDER_PUBLIC_COLUMNS).eq("source", "api").or(`user_id.eq.${apiUserData.identity_id},user_id.eq.${apiUserData.id},customer_id.eq.${effectiveUserId}`).order("created_at", { ascending: false }).range(0, 999) : Promise.resolve({ data: [], count: 0, error: null }),
         // Fetch personal purchases made from the Packages/UserDashboard page (customer_id = auth user, no agent_store_id)
-        supabase.from("orders").select("*").eq("customer_id", effectiveUserId).is("agent_store_id", null).order("created_at", { ascending: false }).range(0, 999),
+        supabase.from("orders").select(ORDER_PUBLIC_COLUMNS).eq("customer_id", effectiveUserId).is("agent_store_id", null).order("created_at", { ascending: false }).range(0, 999),
         supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", sd.id).order("created_at", { ascending: false }),
-        supabase.from("subagent_stores").select(SUBAGENT_PUBLIC_COLUMNS).eq("agent_store_id", sd.id).order("created_at", { ascending: false }),
+        (supabase as any).rpc("get_subagent_stores_private", { p_agent_store_id: sd.id }).order("created_at", { ascending: false }),
         supabase.from("agent_custom_base_prices").select("package_id, custom_base_price").eq("agent_store_id", sd.id),
         supabase.from("subagent_package_prices").select("package_id, base_price").eq("agent_store_id", sd.id),
         supabase.from("agent_special_mtn_mashup_pricing").select("tier_1_price, tier_2_price, tier_3_price, tier_4_price").eq("agent_id", effectiveUserId).maybeSingle(),
@@ -1151,7 +1174,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
 
       const slug = sd.store_name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
       const url = DOMAINS.getAgentStoreUrl(sd.store_name);
-      const ussdText = SHOW_USSD && sd.topup_reference ? `\n\n📲 USSD: *365*778#\n🔑 Access Code: ${sd.topup_reference}` : "";
+      const ussdText = SHOW_USSD && sd.topup_reference ? `\n\n📲 USSD: ${USSD_CODES.tertiary}\n🔑 Access Code: ${sd.topup_reference}` : "";
       setShareText(
         `�������� Get the BEST data deals from *${sd.store_name}*!\n\n` +
         `�������� MTN • AirtelTigo • Telecel\n` +
@@ -1376,7 +1399,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
       // Step 2: fetch orders where api_user = api_users.id
       const { data, error } = await supabase
         .from("orders")
-        .select("*")
+        .select(ORDER_PUBLIC_COLUMNS)
         .eq("api_user", apiUserRow.id)
         .order("created_at", { ascending: false });
 
@@ -1470,7 +1493,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     const watermark = ordersWatermarkRef.current;
     let query = supabase
       .from("orders")
-      .select("*")
+      .select(ORDER_PUBLIC_COLUMNS)
       .eq("agent_store_id", store.id)
       .order("updated_at", { ascending: false })
       .limit(100);
@@ -1580,11 +1603,11 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     const newEdited: Record<string, number> = { ...editedPrices };
     const currentNetworkPackages = packages.filter(p => {
                 // COMMENTED OUT: mashup packages deactivated
-                if (false && networkFilter === "mtn_mashup") {
+                if (networkFilter === "mtn_mashup") {
                   return p.network === "mtn_mashup" || p.network === "mashup";
       }
       const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
     });
     let appliedCount = 0;
@@ -2032,8 +2055,8 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
     cover(695, 350, 275, 75, "#06101f"); drawText("AIRTELTIGO", 832, 388, 27, "#ef4444");
     cover(285, 885, 510, 130, "#06101f");
     if (SHOW_USSD) {
-      drawText(`*365*778#`, 540, 925, 48, "#ffd21a");
-      drawText(`Access Code: ${store?.topup_reference || ""}`, 540, 980, 27, "#fff");
+      drawText(`${USSD_CODES.tertiary}`, 540, 953, 30, "#ffd21a");
+      drawText(`Access Code: ${store?.topup_reference || ""}`, 540, 992, 27, "#fff");
     }
     cover(115, 1515, 850, 68, "#06101f");
     drawText(storeUrl, 540, 1548, 27, "#fff");
@@ -2209,193 +2232,6 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
     }
   };
   
-  const processDirectStorefrontRefund = async (order: any) => {
-    const paystackReference = String(order.paystack_reference || order.reference || "").trim();
-    const refundAmount = Number(order.amount || order.total_amount || order.agent_price || order.base_price || 0);
-    if (!paystackReference) {
-      toast({ title: "Refund unavailable", description: "This order has no Paystack reference.", variant: "destructive" });
-      return;
-    }
-    if (refundAmount <= 0) {
-      toast({ title: "Refund unavailable", description: "The store-side refund amount could not be determined.", variant: "destructive" });
-      return;
-    }
-    const confirmed = window.confirm("What you need to do: Nothing — no need to re-order or re-pay. Just wait; it delivers once it’s cleared. If you’d rather have a refund, contact support. Note: taking the refund removes this number from the batch we re-submit, so it won’t be delivered later.\n\nContinue with cancel and refund?");
-    if (!confirmed) return;
-    setRefundingDirectOrderId(order.id);
-  setInitiatedDirectRefundIds((current) => new Set(current).add(order.id));
-  setOptimisticRefund(order.id, {
-    status: "pending",
-    amount: refundAmount,
-    paystack_reference: paystackReference,
-    reason: "Direct storefront customer refund",
-    created_at: new Date().toISOString(),
-    processed_at: null,
-  });
-  try {
-      const result = await refundStorefrontOrder({
-        orderId: order.id,
-        actorRole: "agent",
-        storefrontId: store.id,
-        amount: refundAmount,
-        paystackReference,
-        phone: order.customer_number,
-        reason: "Direct storefront customer refund",
-      });
-      toast({ title: "Refund through Paystack submitted", description: result.message });
-  } catch (error: any) {
-  setInitiatedDirectRefundIds((current) => {
-    const next = new Set(current);
-    next.delete(order.id);
-    return next;
-  });
-  clearRefund(order.id);
-  toast({ title: "Refund failed", description: error?.message || "Top up your wallet before trying again.", variant: "destructive" });
-    } finally {
-      setRefundingDirectOrderId(null);
-    }
-  };
-
-  // Process refunds for subagent orders (defined before guards to keep hook order stable)
-  // Handles: direct subagent orders → credit subagent wallet at agent_price
-  //          sub-subagent orders ��� credit subagent wallet at subagent_package_prices.base_price
-  const processSubagentRefunds = async () => {
-    if (selectedSubagentOrderIds.size === 0) {
-      toast({ title: "Error", description: "No orders selected", variant: "destructive" });
-      return;
-    }
-
-    setRefundingSubagentOrders(selectedSubagentOrderIds);
-    let successCount = 0;
-    let errorCount = 0;
-
-    // Helper: resolve the price the subagent was charged (i.e. admin base price stored on order).
-    // For sub-subagent orders we look up subagent_package_prices; fallback is order.base_price.
-    const resolveSubagentBasePrice = async (order: any) => {
-      if (order.package_id && order.subagent_store_id) {
-        const { data } = await supabase
-          .from("subagent_package_prices")
-          .select("base_price")
-          .eq("subagent_store_id", order.subagent_store_id)
-          .eq("package_id", order.package_id)
-          .maybeSingle();
-        if (data?.base_price != null) return Number(data.base_price);
-      }
-      // Fallback: use the admin base price stored on the order itself
-      return Number(order.base_price || 0);
-    };
-
-    for (const orderId of selectedSubagentOrderIds) {
-      try {
-        // Check both subagentOrders and orders for the order
-        let order = subagentOrders.find(o => o.id === orderId);
-        if (!order) {
-          order = orders.find(o => o.id === orderId);
-        }
-        if (!order) continue;
-
-        // Only allow refunding orders that have already been refunded by admin
-        const isRefunded = order.fulfillment_status === "refunded" || order.status === "refunded" || (order.order_status || "").toLowerCase() === "refunded";
-        if (!isRefunded) {
-          errorCount++;
-          continue;
-        }
-
-        // Block double-refund: if agent already refunded this order, skip it
-        if (order.agent_refunded_subagent === true) {
-          toast({ title: "Already Refunded", description: `Order ${orderId.slice(0, 8)} was already refunded to the subagent. Each order can only be refunded once.`, variant: "destructive" });
-          errorCount++;
-          continue;
-        }
-
-        // Determine refund target and amount
-        let targetSubagentId: string | null = null;
-        let refundAmount = 0;
-
-        const isSubSubagentOrder = !!(order as any).sub_subagent_store_id;
-        if (isSubSubagentOrder && order.subagent_store_id) {
-          // Sub-subagent order: refund to the subagent at the subagent-to-sub-subagent base price
-          targetSubagentId = order.subagent_store_id;
-          refundAmount = await resolveSubagentBasePrice(order);
-        } else if (order.subagent_store_id) {
-          // Direct subagent order: refund at admin base price (stored as order.base_price)
-          targetSubagentId = order.subagent_store_id;
-          refundAmount = Number(order.base_price || 0);
-        }
-
-        if (!targetSubagentId) {
-          toast({ title: "Refund Error", description: "Order has no subagent linked — cannot refund.", variant: "destructive" });
-          errorCount++;
-          continue;
-        }
-        if (refundAmount <= 0) {
-          toast({ title: "Refund Error", description: "Could not determine refund amount for this order. The base price may be missing.", variant: "destructive" });
-          errorCount++;
-          continue;
-        }
-
-        // Check agent's own wallet balance before deducting
-        const { data: freshAgentStore } = await (supabase as any)
-          .rpc("get_agent_stores_private", { p_ids: [store.id] })
-          .maybeSingle();
-
-        const agentBalance = Number(freshAgentStore?.wallet_balance || 0);
-        if (agentBalance < refundAmount) {
-          toast({
-            title: "Insufficient Wallet Balance",
-            description: `Your wallet balance (GHC ${agentBalance.toFixed(2)}) is not enough to refund GHC ${refundAmount.toFixed(2)}. Please top up your wallet first.`,
-            variant: "destructive",
-          });
-          // Stop the whole loop — no point continuing if wallet is empty
-          setRefundingSubagentOrders(new Set());
-          return;
-        }
-
-        // The server moves the money in one step and refuses anyone who is not in the agent's downline.
-        let moved;
-        try {
-          moved = await transferToChild({
-            fromType: "agent",
-            fromId: freshAgentStore!.id,
-            toType: "subagent",
-            toId: targetSubagentId,
-            amount: refundAmount,
-            reference: `agent-refund:${orderId}`,
-            note: "Agent refund of subagent order",
-          });
-        } catch {
-          errorCount++;
-          continue;
-        }
-
-        setStore(prev => prev ? { ...prev, wallet_balance: moved.balanceAfter } : prev);
-        // Mark as agent-refunded to prevent double-refund
-        await supabase
-          .from("orders")
-          .update({ agent_refunded_subagent: true })
-          .eq("id", orderId);
-        successCount++;
-        setSubagentOrdersState((prev) =>
-          prev.map((o) =>
-            o.id === orderId
-              ? { ...o, wallet_refunded: true }
-              : o
-          )
-        );
-      } catch (error) {
-        errorCount++;
-      }
-    }
-
-    setRefundingSubagentOrders(new Set());
-    setSelectedSubagentOrderIds(new Set());
-
-    toast({
-      title: "Refund Complete",
-      description: `${successCount} refunded, ${errorCount} failed`,
-      variant: errorCount > 0 ? "destructive" : "default"
-    });
-  };
 
   // ─── GUARDS ──────────────���───────────────────────────────────��───────�����──────
   if (authLoading || loading) return (
@@ -2414,7 +2250,7 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
       return p.network === "airteltigo" || p.network === "atbigtime";
     }
     const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
   });
   const storeSlug = store ? store.store_name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") : "";
@@ -2760,9 +2596,9 @@ return (
                   <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                     <div className="text-center md:text-left">
                       <p className="text-sm text-muted-foreground mb-1">Your customers can buy data via USSD</p>
-                      <div className="flex items-center justify-center md:justify-start gap-3">
+                      <div className="flex flex-wrap items-start justify-center md:justify-start gap-3">
                         <div className="p-3 bg-primary/20 rounded-lg">
-                          <p className="text-2xl font-bold font-mono text-primary">*365*778#</p>
+                          <p className="text-2xl font-bold font-mono text-primary">{USSD_CODES.tertiary}</p>
                         </div>
                         <div className="text-left">
                           <p className="text-xs text-muted-foreground">Access Code</p>
@@ -2770,16 +2606,18 @@ return (
                         </div>
                       </div>
                     </div>
-                    <Button 
-                      variant="outline" 
-                      size="sm"
-                      onClick={() => {
-                        navigator.clipboard.writeText("*365*778#");
-                        toast({ title: "Copied!", description: "USSD code copied to clipboard" });
-                      }}
-                    >
-                      <Copy className="h-4 w-4 mr-2" /> Copy USSD Code
-                    </Button>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <Button 
+                        variant="outline" 
+                        size="sm"
+                        onClick={() => {
+                          navigator.clipboard.writeText(`${USSD_CODES.tertiary}`);
+                          toast({ title: "Copied!", description: `${USSD_CODES.tertiary} copied to clipboard` });
+                        }}
+                      >
+                        <Copy className="h-4 w-4 mr-2" /> Copy {USSD_CODES.tertiary}
+                      </Button>
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -2928,7 +2766,7 @@ return (
                           setSourceDialogOpen(true);
                         };
 
-                        return (<TableRow key={order.id}><TableCell className="text-sm whitespace-nowrap">{order.created_at ? new Date(order.created_at).toLocaleString() : "—"}{isMergedFromUser && <div className="mt-1"><Badge variant="outline" className="text-xs">From user account</Badge></div>}</TableCell><TableCell className="font-mono text-sm">{order.customer_number || "—"}</TableCell><TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{order.network ? (isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network) : "—"}</TableCell><TableCell className="font-display font-bold">{(order as any).size_gb_text || (order.size_gb != null ? order.size_gb + "GB" : "—")}</TableCell><TableCell>GHC {Number(sellPrice).toFixed(2)}</TableCell><TableCell className="text-muted-foreground">GHC {Number(baseCost).toFixed(2)}</TableCell><TableCell className={profit >= 0 ? "text-green-400 font-semibold" : "text-red-400"}>GHC {Number(profit).toFixed(2)}</TableCell><TableCell><Badge variant="outline" className="text-xs">{paymentMethodDisplay}</Badge></TableCell><TableCell>{isSubSubagentOrder ? <button onClick={handleSourceClick} className="cursor-pointer"><Badge variant="outline" className="text-xs bg-cyan-500/10 text-cyan-400 border-cyan-500/30 hover:bg-cyan-500/20 cursor-pointer">{subSubagentName}</Badge></button> : isSubagentOrder ? <button onClick={handleSourceClick} className="cursor-pointer"><Badge variant="outline" className="text-xs bg-purple-500/10 text-purple-400 border-purple-500/30 hover:bg-purple-500/20 cursor-pointer">{subagentName}</Badge></button> : isAPIOrder ? <Badge variant="outline" className="text-xs bg-orange-500/10 text-orange-400 border-orange-500/30">API</Badge> : <Badge variant="outline" className="text-xs bg-blue-500/10 text-blue-400 border-blue-500/30">Direct</Badge>}</TableCell><TableCell><OrderStatusBadge status={normalizeOrderStatus(order)} /></TableCell><TableCell>{(order.status === "refunded" || order.fulfillment_status === "refunded") ? <Badge className="text-xs bg-orange-500/20 text-orange-400 border border-orange-500/30">Refunded</Badge> : <Badge className="text-xs bg-green-600/20 text-green-400 border border-green-600/30">completed</Badge>}</TableCell><TableCell>{normalizeOrderStatus(order) !== "refunded" ? (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>) : <span className="text-muted-foreground">—</span>}</TableCell></TableRow>); })}</TableBody></Table></div>
+                        return (<TableRow key={order.id}><TableCell className="text-sm whitespace-nowrap">{order.created_at ? new Date(order.created_at).toLocaleString() : "—"}{isMergedFromUser && <div className="mt-1"><Badge variant="outline" className="text-xs">From user account</Badge></div>}</TableCell><TableCell className="font-mono text-sm">{order.customer_number || "—"}</TableCell><TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{order.network ? (isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network) : "—"}</TableCell><TableCell className="font-display font-bold">{(order as any).size_gb_text || (order.size_gb != null ? order.size_gb + "GB" : "—")}</TableCell><TableCell>GHC {Number(sellPrice).toFixed(2)}</TableCell><TableCell className="text-muted-foreground">GHC {Number(baseCost).toFixed(2)}</TableCell><TableCell className={profit >= 0 ? "text-green-400 font-semibold" : "text-red-400"}>GHC {Number(profit).toFixed(2)}</TableCell><TableCell><Badge variant="outline" className="text-xs">{paymentMethodDisplay}</Badge></TableCell><TableCell>{isSubSubagentOrder ? <button onClick={handleSourceClick} className="cursor-pointer"><Badge variant="outline" className="text-xs bg-cyan-500/10 text-cyan-400 border-cyan-500/30 hover:bg-cyan-500/20 cursor-pointer">{subSubagentName}</Badge></button> : isSubagentOrder ? <button onClick={handleSourceClick} className="cursor-pointer"><Badge variant="outline" className="text-xs bg-purple-500/10 text-purple-400 border-purple-500/30 hover:bg-purple-500/20 cursor-pointer">{subagentName}</Badge></button> : isAPIOrder ? <Badge variant="outline" className="text-xs bg-orange-500/10 text-orange-400 border-orange-500/30">API</Badge> : <Badge variant="outline" className="text-xs bg-blue-500/10 text-blue-400 border-blue-500/30">{isUssdOrder(order as any) ? "USSD" : "Direct"}</Badge>}{(isSubagentOrder || isSubSubagentOrder) && isUssdOrder(order as any) && <Badge variant="outline" className="ml-1 text-xs">USSD</Badge>}</TableCell><TableCell><OrderStatusBadge status={normalizeOrderStatus(order)} /></TableCell><TableCell>{(order.status === "refunded" || order.fulfillment_status === "refunded") ? <Badge className="text-xs bg-orange-500/20 text-orange-400 border border-orange-500/30">Refunded</Badge> : <Badge className="text-xs bg-green-600/20 text-green-400 border border-green-600/30">completed</Badge>}</TableCell><TableCell>{normalizeOrderStatus(order) === "delivered" ? (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>) : <span className="text-muted-foreground">—</span>}</TableCell></TableRow>); })}</TableBody></Table></div>
                     {apiReportOrder && (<ReportComplaintDialog open={Boolean(apiReportOrder)} onOpenChange={(open) => { if (!open) setApiReportOrder(null); }} order={{ id: apiReportOrder.id, customer_number: apiReportOrder.customer_number, network: apiReportOrder.network, size_gb: Number(apiReportOrder.size_gb || 0), amount: Number(apiReportOrder.selling_price || apiReportOrder.amount || 0), created_at: apiReportOrder.created_at, fulfillment_status: apiReportOrder.fulfillment_status || "delivered", status: apiReportOrder.status || "delivered" }} complaintType="api_order" agentStoreId={store?.id} />)}
                     {/* Pagination */}
                     {filteredOrders.length > ordersPerPage && (() => {
@@ -2975,14 +2813,14 @@ return (
   <ScheduleDataPurchase ownerType="agent" ownerId={store?.id} variant="bar" />
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
               {packages.filter(p => {
-                if (false && networkFilter === "mtn_mashup") {
+                if (networkFilter === "mtn_mashup") {
                   return p.network === "mtn_mashup" || p.network === "mashup";
                 }
       if (networkFilter === "airteltigo") {
         return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
       }
       const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
               }).map((pkg) => {
                 const price = Number(pkg.agent_price || pkg.price);
@@ -3008,255 +2846,57 @@ return (
 
           {/* ============================= REFUNDS ============================= */}
           <TabsContent value="refunds" className="space-y-6 mt-0">
-            <StoreRefundInfoBox />
             <Card className="border-blue-500/30 bg-blue-500/5">
-              <CardContent className="p-4 space-y-3">
-                <p className="text-sm font-semibold text-blue-400">How Refunds Work</p>
-                <div className="text-xs text-blue-300/80 space-y-1.5">
-                  <p>When an order is refunded by the admin, the money is credited back to your agent wallet. Here is what you should do next depending on the order source:</p>
-                  <p><strong className="text-blue-300">Storefront (Direct) Orders:</strong> Use <strong>Refund via Paystack</strong> to return the store-side amount to the customer&apos;s original payment method. Your wallet must have enough balance first. Refunds usually take 20 minutes to 72 hours. Paystack sends the money to the account or number used for the purchase and notifies the customer.</p>
-                  <p><strong className="text-blue-300">Subagent / Sub-Subagent Orders:</strong> Select the affected orders using the checkboxes and click <strong>Refund Selected</strong>. This deducts the base price from your wallet and credits it directly to the subagent wallet so they can retry.</p>
-                  <p><strong className="text-blue-300">One Refund Per Order:</strong> Each order can only be refunded once. If an order has already been refunded, the checkbox will not be selectable and the system will block a second refund automatically.</p>
-                </div>
+              <CardContent className="p-4">
+                <p className="text-sm font-semibold text-blue-400">Refunds are handled by the admin.</p>
+                <p className="text-xs text-blue-300/80 mt-1">If a customer needs a refund, contact support. Orders the admin has refunded are listed below for your records.</p>
               </CardContent>
             </Card>
-
-            <Card className="border-amber-500/30 bg-amber-500/5">
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div className="flex-1">
-                    <p className="text-sm text-muted-foreground">Admin-Refunded Orders Available</p>
-                    {(() => {
-                      const isRef = (o: any) => o.fulfillment_status === "refunded" || o.status === "refunded" || (o.order_status || "").toLowerCase() === "refunded";
-                      const allRef = [...subagentOrders.filter(isRef), ...orders.filter(o => !o.subagent_store_id && isRef(o))];
-                      const total = allRef.reduce((sum, o) => sum + (Number(o.agent_price || o.amount) || 0), 0);
-                      return (
-                        <>
-                          <p className="font-display text-3xl font-bold text-amber-400 mt-2">{allRef.length}</p>
-                          <p className="text-xs text-muted-foreground mt-1">Total base price value: GHC {total.toFixed(2)}</p>
-                        </>
-                      );
-                    })()}
-                  </div>
-                  <Wallet className="h-8 w-8 text-amber-400 opacity-50" />
-                </div>
-              </CardContent>
-            </Card>
-
-              {/* Refund Filter Buttons - Only show refunded orders */}
-            <div>
-              <p className="text-sm font-semibold text-muted-foreground mb-3">Filter Orders:</p>
-              <div className="flex flex-wrap gap-2">
-                {(["all", "refunded"] as const).map((filter) => (
-                  <button
-                    key={filter}
-                    onClick={() => setRefundFilterAgent(filter as any)}
-                    className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${
-                      refundFilterAgent === filter
-                        ? "bg-amber-500 text-white"
-                        : "bg-muted text-muted-foreground hover:bg-muted/80"
-                    }`}
-                  >
-                    {filter === "all" ? "All Refundable" : "Refunded by Admin"}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Subagent Orders Table with Multi-Select - Only show refunded orders */}
             {(() => {
-              // Show all agent orders (direct + subagent) that have been refunded by admin.
-              // Also check order_status for case-insensitive match in case DB stores "Refunded".
               const isRefunded = (o: any) =>
                 o.fulfillment_status === "refunded" ||
                 o.status === "refunded" ||
                 (o.order_status || "").toLowerCase() === "refunded";
-              const allRefundedOrders = [
+              const refundedOrders = [
                 ...subagentOrders.filter(isRefunded),
                 ...orders.filter(o => !o.subagent_store_id && isRefunded(o)),
               ];
-              let filteredOrders = allRefundedOrders;
-
+              if (refundedOrders.length === 0) {
+                return (
+                  <Card>
+                    <CardContent className="p-12 text-center">
+                      <p className="text-muted-foreground">No refunded orders</p>
+                    </CardContent>
+                  </Card>
+                );
+              }
               return (
-                <>
-                  {selectedSubagentOrderIds.size > 0 && (
-                    <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-center justify-between">
-                      <p className="text-sm font-medium text-amber-400">{selectedSubagentOrderIds.size} order{selectedSubagentOrderIds.size !== 1 ? "s" : ""} selected</p>
-                      <button
-                        onClick={() => processSubagentRefunds()}
-                        disabled={refundingSubagentOrders.size > 0}
-                        className="px-4 py-2 rounded bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-medium transition-all"
-                      >
-                        {refundingSubagentOrders.size > 0 ? "Processing..." : "Refund Selected"}
-                      </button>
-                    </div>
-                  )}
-
-                  {filteredOrders.length === 0 ? (
-                    <Card>
-                      <CardContent className="p-12 text-center">
-                        <p className="text-muted-foreground">No subagent orders found</p>
-                      </CardContent>
-                    </Card>
-                  ) : (
-                    <Card>
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead style={{ width: "40px" }}>
-                              <input
-                                type="checkbox"
-                                checked={
-                                  selectedSubagentOrderIds.size > 0 &&
-                                  selectedSubagentOrderIds.size === filteredOrders.filter(o => (!!o.subagent_store_id || !!(o as any).sub_subagent_store_id) && !o.agent_refunded_subagent).length &&
-                                  filteredOrders.filter(o => (!!o.subagent_store_id || !!(o as any).sub_subagent_store_id) && !o.agent_refunded_subagent).length > 0
-                                }
-                                onChange={(e) => {
-                                  if (e.target.checked) {
-                                    setSelectedSubagentOrderIds(new Set(filteredOrders.filter(o => (!!o.subagent_store_id || !!(o as any).sub_subagent_store_id) && !o.agent_refunded_subagent).map(o => o.id)));
-                                  } else {
-                                    setSelectedSubagentOrderIds(new Set());
-                                  }
-                                }}
-                                className="rounded border-border"
-                                title="Select all unrefunded subagent/sub-subagent orders"
-                              />
-                            </TableHead>
-                            <TableHead>Date</TableHead>
-                            <TableHead>Phone</TableHead>
-                            <TableHead>Network</TableHead>
-                            <TableHead>Size</TableHead>
-                            <TableHead>Base Price</TableHead>
-                            <TableHead>Subagent</TableHead>
-                            <TableHead>Sub-Subagent</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead>Refund</TableHead>
-                            <TableHead>Details</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {filteredOrders.map((order) => {
-                            const isSubagentOrder = !!order.subagent_store_id;
-                            const isSubSubagentOrder = !!(order as any).sub_subagent_store_id;
-                            const alreadyAgentRefunded = order.agent_refunded_subagent === true;
-                            // Only selectable if it's a subagent/sub-subagent order and hasn't been refunded yet
-                            const isSelectable = (isSubagentOrder || isSubSubagentOrder) && !alreadyAgentRefunded;
-                            // Base price: use stored base_price first, then agent_price, then package lookup
-                            const pkg = packages.find(p => p.id === order.package_id);
-                            const basePrice = Number(order.base_price || order.agent_price || pkg?.agent_price || 0);
-                            // Subagent name from joined relation, fallback to subagents list
-                            const subagentStoreName = (order as any).subagent_stores?.store_name
-                              || subagents.find(s => s.id === order.subagent_store_id)?.store_name
-                              || null;
-                            const subSubagentStoreName = (order as any).sub_subagent_stores?.store_name || null;
-                            return (
-                            <TableRow
-                              key={order.id}
-                              className={
-                                selectedSubagentOrderIds.has(order.id)
-                                  ? "bg-amber-500/10"
-                                  : alreadyAgentRefunded
-                                    ? "opacity-50"
-                                    : ""
-                              }
-                            >
-                              <TableCell style={{ width: "40px" }} className="text-center">
-                                {alreadyAgentRefunded ? (
-                                  <span
-                                    title="Already refunded to subagent — cannot refund again"
-                                    className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-green-500/20 text-green-400 text-xs font-bold"
-                                  >
-                                    ✓
-                                  </span>
-                                ) : isSelectable ? (
-                                  <input
-                                    type="checkbox"
-                                    checked={selectedSubagentOrderIds.has(order.id)}
-                                    onChange={(e) => {
-                                      if (e.target.checked) {
-                                        setSelectedSubagentOrderIds(new Set([...selectedSubagentOrderIds, order.id]));
-                                      } else {
-                                        const newSet = new Set(selectedSubagentOrderIds);
-                                        newSet.delete(order.id);
-                                        setSelectedSubagentOrderIds(newSet);
-                                      }
-                                    }}
-                                    className="rounded border-border"
-                                  />
-                                ) : (
-                                  <span
-                                    title="Direct orders cannot be refunded here"
-                                    className="text-muted-foreground/40 text-xs"
-                                  >
-                                    ���
-                                  </span>
-                                )}
-                              </TableCell>
-                              <TableCell className="text-sm text-muted-foreground whitespace-nowrap">{order.created_at ? new Date(order.created_at).toLocaleDateString() : "—"}</TableCell>
-                              <TableCell className="font-medium text-xs">{order.customer_number}</TableCell>
-                              <TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</TableCell>
-                              <TableCell className="text-sm">{(order as any).size_gb_text || `${order.size_gb}GB`}</TableCell>
-                              <TableCell className="font-semibold text-amber-400 text-sm">
-                                {basePrice > 0 ? `GHC ${basePrice.toFixed(2)}` : <span className="text-muted-foreground text-xs">—</span>}
-                              </TableCell>
-                              <TableCell className="text-xs">
-                                {isSubagentOrder && subagentStoreName ? (
-                                  <span className="text-purple-400">{subagentStoreName}</span>
-                                ) : isSubagentOrder ? (
-                                  <span className="text-purple-400/60 italic text-xs">Unknown</span>
-                                ) : (
-                                  <span className="text-muted-foreground">—</span>
-                                )}
-                              </TableCell>
-                              <TableCell className="text-xs">
-                                {isSubSubagentOrder && subSubagentStoreName ? (
-                                  <span className="text-cyan-400">{subSubagentStoreName}</span>
-                                ) : isSubSubagentOrder ? (
-                                  <span className="text-cyan-400/60 italic text-xs">Unknown</span>
-                                ) : (
-                                  <span className="text-muted-foreground">—</span>
-                                )}
-                              </TableCell>
-                              <TableCell>
-                                {alreadyAgentRefunded ? (
-                                  <Badge className="bg-green-500/20 text-green-400 border-green-500/30 text-xs whitespace-nowrap">Refunded to Subagent</Badge>
-                                ) : (
-                                  <Badge className="bg-amber-500/20 text-amber-400 border-amber-500/30 text-xs">Pending Refund</Badge>
-                                )}
-                              </TableCell>
-                              <TableCell>
-                                {refundsByOrderId[order.id] ? (
-                                  <RefundStatusCell refund={refundsByOrderId[order.id]} />
-                                ) : !isSubagentOrder && !isSubSubagentOrder && ["waiting", "number verifying", "number_verifying"].includes(String(order.status ?? order.fulfillment_status ?? order.order_status ?? "").toLowerCase()) && !(order as any).paystack_refund_id && !(order as any).refund_id ? (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="border-cyan-600 bg-cyan-50 font-semibold text-cyan-900 hover:bg-cyan-100"
-                                    disabled={refundingDirectOrderId === order.id || initiatedDirectRefundIds.has(order.id)}
-                                    onClick={() => processDirectStorefrontRefund(order)}
-                                  >
-                                    {refundingDirectOrderId === order.id ? "Processing..." : initiatedDirectRefundIds.has(order.id) ? "Refund initiated" : "Cancel & refund"}
-                                  </Button>
-                                ) : !isSubagentOrder && !isSubSubagentOrder ? (
-                                  <Badge className="bg-green-500/20 text-green-700 border-green-500/30 text-xs whitespace-nowrap">Refund submitted</Badge>
-                                ) : (
-                                  <span className="text-muted-foreground text-xs">Store-owner flow</span>
-                                )}
-                              </TableCell>
-                              <TableCell>
-                                <StoreRefundOrderDetails order={order} ownStoreOrder={!isSubagentOrder && !isSubSubagentOrder} />
-                              </TableCell>
-                            </TableRow>
-                            );
-                          })}
-                        </TableBody>
-                      </Table>
-                    </Card>
-                  )}
-                </>
+                <Card>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Phone</TableHead>
+                        <TableHead>Network</TableHead>
+                        <TableHead>Size</TableHead>
+                        <TableHead>Status</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {refundedOrders.map((order) => (
+                        <TableRow key={order.id}>
+                          <TableCell className="text-sm text-muted-foreground whitespace-nowrap">{order.created_at ? new Date(order.created_at).toLocaleDateString() : "—"}</TableCell>
+                          <TableCell className="font-medium text-xs">{order.customer_number}</TableCell>
+                          <TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</TableCell>
+                          <TableCell className="text-sm">{(order as any).size_gb_text || `${order.size_gb}GB`}</TableCell>
+                          <TableCell><Badge className="bg-green-500/20 text-green-400 border-green-500/30 text-xs">Refunded</Badge></TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Card>
               );
             })()}
-            <StoreSocialBoostRefunds storeId={store?.id} />
           </TabsContent>
 
           {/* ============================= STORE PRICES ============================= */}
@@ -3270,9 +2910,10 @@ return (
                   { key: "airteltigo", label: "AirtelTigo" },
                   { key: "telecel", label: "Telecel" },
                   { key: "mtn_special", label: "MTN Special" },
+{ key: "mtn_bmi", label: "MTN BMI" },
                   { key: "telecel_special", label: "Telecel Special" },
                   { key: "mashup", label: "MTN MashUp" },
-                ].filter(({ key }) => !isSpecialNetwork(key) || packages.some(p => p.network === key)).map(({ key, label }) => (
+                ].filter(({ key }) => (bmiEnabled || !isMtnBmiNetwork(key)) && (!isSpecialNetwork(key) || packages.some(p => p.network === key))).map(({ key, label }) => (
                   <Button 
                     key={key} 
                     variant={networkFilter === key ? "hero" : "outline"} 
@@ -3361,7 +3002,7 @@ return (
                       </div>
                       <div>
                         <div style={{ fontSize: 11, color: flyerColors.buttonBg, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1 }}>USSD CODE</div>
-                        <div style={{ fontSize: 28, fontWeight: 900, color: "#fff", marginTop: 2, fontFamily: "monospace" }}>*365*778#</div>
+                        <div style={{ fontSize: 16, fontWeight: 800, color: "#fff", marginTop: 2, fontFamily: "monospace" }}>{USSD_CODES.tertiary}</div>
                         <div style={{ fontSize: 11, color: "#666", marginTop: 2 }}>Dial to purchase instantly.</div>
                       </div>
                     </div>
@@ -4134,8 +3775,16 @@ handleMobileNumberChange(digits);
   <Button type="button" variant={apiDocTab === "utilities" ? "secondary" : "ghost"} className={apiDocTab === "utilities" ? "bg-background" : ""} onClick={() => setApiDocTab("utilities")}>Utilities</Button>
 <Button type="button" variant={apiDocTab === "bulk-sms" ? "secondary" : "ghost"} className={apiDocTab === "bulk-sms" ? "bg-background" : ""} onClick={() => setApiDocTab("bulk-sms")}>Bulk SMS</Button>
   <Button type="button" variant={apiDocTab === "afa" ? "secondary" : "ghost"} className={apiDocTab === "afa" ? "bg-background" : ""} onClick={() => setApiDocTab("afa")}>AFA API</Button>
+  <Button type="button" variant={apiDocTab === "complaints" ? "secondary" : "ghost"} className={apiDocTab === "complaints" ? "bg-background" : ""} onClick={() => setApiDocTab("complaints")}>Complaints API</Button>
   </div>
-  {apiDocTab === "afa" && <AfaApiDocs />}
+  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3">
+    <span className="text-sm text-muted-foreground">Download documentation:</span>
+    <Button type="button" size="sm" variant="outline" disabled={downloadingDocs} onClick={() => void downloadApiDocs("current")}><Download className="mr-2 h-4 w-4" />{apiDocTabs.find((tab) => tab.id === apiDocTab)?.label} only</Button>
+    <Button type="button" size="sm" disabled={downloadingDocs} onClick={() => void downloadApiDocs("all")}>{downloadingDocs ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}{downloadingDocs ? "Preparing..." : "All documentation"}</Button>
+  </div>
+  <div ref={apiDocsRef} className="space-y-6">
+  {apiDocTab === "afa" && <AfaApiDocs onOpenComplaints={() => setApiDocTab("complaints")} />}
+  {apiDocTab === "complaints" && <ComplaintsApiDocs />}
 {apiDocTab === "data-airtime" && <PartnerServicesApiDocs variant="data-airtime" />}
   {apiDocTab === "utilities" && <PartnerServicesApiDocs variant="utilities" />}
 {apiDocTab === "bulk-sms" && <PartnerServicesApiDocs variant="bulk-sms" />}
@@ -4202,7 +3851,7 @@ handleMobileNumberChange(digits);
             <div className="space-y-4">
               <GetPackagesDocs />
 
-              <CheapDataOrderApiDocs />
+              <CheapDataOrderApiDocs onOpenComplaints={() => setApiDocTab("complaints")} />
 
               <WebhookDocs hasApiKey={!!apiKey && !isRevokedApiKey(apiKey)} />
 
@@ -4254,6 +3903,7 @@ handleMobileNumberChange(digits);
               </Card>
             </div>
             </>}
+  </div>
 </ApiKnowledgeGate>
           </TabsContent>
 
@@ -4344,7 +3994,7 @@ handleMobileNumberChange(digits);
                               )}
                             </TableCell>
                             <TableCell className="text-xs">
-                              {fs !== "refunded" ? (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>) : <span className="text-muted-foreground">—</span>}
+                              {fs === "delivered" ? (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>) : <span className="text-muted-foreground">—</span>}
                             </TableCell>
                           </TableRow>
                           );
@@ -4369,7 +4019,7 @@ handleMobileNumberChange(digits);
           {/* ============================= API KEY ============================= */}
           <TabsContent value="api-key" className="mt-0 space-y-4">
 <ApiKnowledgeGate confirmed={apiAccessConfirmed} onConfirm={() => setApiAccessConfirmed(true)} onBack={() => setActiveTab("overview")}>
-  <div className="grid grid-cols-3 gap-2 rounded-xl bg-muted p-1">
+  <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-1">
     <Button type="button" variant="secondary" className="bg-background" onClick={() => setActiveTab("api-key")}>API Key</Button>
     
     <Button type="button" variant="ghost" onClick={() => setActiveTab("api-docs")}>API Docs</Button>
@@ -4493,10 +4143,11 @@ handleMobileNumberChange(digits);
                     { key: "airteltigo", label: "AirtelTigo" },
                     { key: "telecel", label: "Telecel" },
                     { key: "mtn_special", label: "MTN Special" },
+{ key: "mtn_bmi", label: "MTN BMI" },
                     { key: "telecel_special", label: "Telecel Special" },
                     { key: "mashup", label: "MTN MashUp" },
                     { key: "afa", label: "AFA Registration" },
-                  ].filter(({ key }) => !isSpecialNetwork(key) || packages.some(p => p.network === key)).map(({ key, label }) => (
+                  ].filter(({ key }) => (bmiEnabled || !isMtnBmiNetwork(key)) && (!isSpecialNetwork(key) || packages.some(p => p.network === key))).map(({ key, label }) => (
                     <Button 
                       key={key} 
                       variant={networkFilter === key ? "hero" : "outline"} 
@@ -4522,7 +4173,7 @@ handleMobileNumberChange(digits);
                         return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
                       }
                       const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
                     }).map((pkg) => {
                       const apiPrice = Number(pkg.api_price || pkg.agent_price || pkg.price);
@@ -4542,7 +4193,7 @@ handleMobileNumberChange(digits);
                       return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
                     }
                     const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
                   }).length === 0 && (
                     <div className="col-span-full text-center py-8 text-muted-foreground">
@@ -4950,7 +4601,7 @@ handleMobileNumberChange(digits);
                 </div>
 
                 {/* Balance + Stats */}
-  <VerificationOrdersCard orders={dateFilteredOrders} actorRole="agent" onCancelled={() => window.location.reload()} onView={() => { setOrderSearch(" "); document.getElementById("agent-orders")?.scrollIntoView({ behavior: "smooth" }); }} />
+  <VerificationOrdersCard orders={dateFilteredOrders} onView={() => { setOrderSearch(" "); document.getElementById("agent-orders")?.scrollIntoView({ behavior: "smooth" }); }} />
   <div id="agent-orders" className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <Card className="border-border">
                     <CardContent className="pt-6">
@@ -5175,7 +4826,7 @@ handleMobileNumberChange(digits);
           {/* ============================= SETTINGS ============================= */}
           <TabsContent value="settings" className="mt-0 space-y-6">
   <DomainDashboardPanel walletBalance={Number(store?.wallet_balance ?? 0)} walletLabel="Wallet" agentStoreId={store?.id ?? null} storeKind="agent" />
-            <Card className="border-border"><CardHeader className="flex flex-row items-center justify-between"><CardTitle className="font-display">Store Information</CardTitle>{!editingStore && <Button variant="outline" size="sm" onClick={() => setEditingStore(true)}><Edit2 className="h-4 w-4 mr-1" />Edit</Button>}</CardHeader><CardContent className="space-y-4">{editingStore ? (<><div className="grid grid-cols-1 md:grid-cols-2 gap-4"><div className="space-y-2"><Label>Store Name</Label><Input value={storeForm.store_name} onChange={e => setStoreForm({ ...storeForm, store_name: e.target.value })} /></div><div className="space-y-2"><Label>WhatsApp Number</Label><Input value={storeForm.whatsapp_number} onChange={e => setStoreForm({ ...storeForm, whatsapp_number: e.target.value })} /></div><div className="space-y-2"><Label>Support Number <span className="text-xs text-primary font-normal">(shown on flyer footer)</span></Label><Input value={storeForm.support_number} onChange={e => setStoreForm({ ...storeForm, support_number: e.target.value })} /></div><div className="space-y-2 md:col-span-2"><div className="flex items-center justify-between gap-4 flex-wrap"><Label>WhatsApp Group / Channel Link</Label><div className="flex items-center gap-2"><Label htmlFor="show-group-icon" className="text-sm text-muted-foreground cursor-pointer">Show join icon on storefront</Label><Switch id="show-group-icon" checked={storeForm.show_whatsapp_group_icon} onCheckedChange={c => setStoreForm({ ...storeForm, show_whatsapp_group_icon: c })} /></div></div><Input value={storeForm.whatsapp_group} onChange={e => setStoreForm({ ...storeForm, whatsapp_group: e.target.value })} placeholder="Paste the WhatsApp link here" /><p className="text-xs text-muted-foreground">{storeForm.show_whatsapp_group_icon ? "The WhatsApp join icon will appear on your storefront." : "The join icon will be hidden."}</p></div><div className="space-y-2 md:col-span-2"><div className="flex items-center justify-between gap-4 flex-wrap"><Label>USSD Access Code</Label><div className="flex items-center gap-2"><Label htmlFor="show-ussd" className="text-sm text-muted-foreground cursor-pointer">Show USSD on storefront</Label><Switch id="show-ussd" checked={storeForm.show_ussd_on_storefront} onCheckedChange={c => setStoreForm({ ...storeForm, show_ussd_on_storefront: c })} /></div></div><p className="text-xs text-muted-foreground">{storeForm.show_ussd_on_storefront ? "The USSD code (*365*778#) and your access code will be displayed on your storefront." : "USSD information will be hidden from your storefront."}</p></div><div className="space-y-2"><Label>MoMo Name</Label><Input value={storeForm.momo_name} onChange={e => setStoreForm({ ...storeForm, momo_name: e.target.value })} /></div><div className="space-y-2"><Label>MoMo Number</Label><Input value={storeForm.momo_number} onChange={e => setStoreForm({ ...storeForm, momo_number: e.target.value })} /></div><div className="space-y-2"><Label>MoMo Network</Label><Input value={storeForm.momo_network} onChange={e => setStoreForm({ ...storeForm, momo_network: e.target.value })} placeholder="mtn / airteltigo / telecel" /></div></div><div className="flex gap-2 pt-2"><Button variant="hero" size="sm" onClick={saveStoreInfo} disabled={savingStore}><Save className="h-4 w-4 mr-1" />{savingStore ? "Saving..." : "Save Changes"}</Button><Button variant="outline" size="sm" onClick={() => setEditingStore(false)}>Cancel</Button></div></>) : (<div className="grid grid-cols-2 gap-4 text-sm"><div><p className="text-muted-foreground">Store Name</p><p className="font-semibold">{store?.store_name}</p></div><div><p className="text-muted-foreground">WhatsApp</p><p className="font-semibold">{store?.whatsapp_number}</p></div><div><p className="text-muted-foreground">Support Number</p><p className="font-semibold">{store?.support_number}</p></div><div><p className="text-muted-foreground">WhatsApp Group</p><p className="font-semibold">{store?.whatsapp_group || "Not set"}</p></div><div><p className="text-muted-foreground">Show Group Icon</p><p className="font-semibold">{store?.show_whatsapp_group_icon !== false ? "Yes (default)" : "No"}</p></div><div><p className="text-muted-foreground">MoMo Name</p><p className="font-semibold">{store?.momo_name}</p></div><div><p className="text-muted-foreground">MoMo Number</p><p className="font-semibold">{store?.momo_number}</p></div><div><p className="text-muted-foreground">MoMo Network</p><p className="font-semibold">{store?.momo_network?.toUpperCase()}</p></div><div className="col-span-2"><p className="text-muted-foreground">Topup Reference</p><p className="font-display text-xl font-bold text-primary">{store?.topup_reference}</p></div></div>)}</CardContent></Card>
+            <Card className="border-border"><CardHeader className="flex flex-row items-center justify-between"><CardTitle className="font-display">Store Information</CardTitle>{!editingStore && <Button variant="outline" size="sm" onClick={() => setEditingStore(true)}><Edit2 className="h-4 w-4 mr-1" />Edit</Button>}</CardHeader><CardContent className="space-y-4">{editingStore ? (<><div className="grid grid-cols-1 md:grid-cols-2 gap-4"><div className="space-y-2"><Label>Store Name</Label><Input value={storeForm.store_name} onChange={e => setStoreForm({ ...storeForm, store_name: e.target.value })} /></div><div className="space-y-2"><Label>WhatsApp Number</Label><Input value={storeForm.whatsapp_number} onChange={e => setStoreForm({ ...storeForm, whatsapp_number: e.target.value })} /></div><div className="space-y-2"><Label>Support Number <span className="text-xs text-primary font-normal">(shown on flyer footer)</span></Label><Input value={storeForm.support_number} onChange={e => setStoreForm({ ...storeForm, support_number: e.target.value })} /></div><div className="space-y-2 md:col-span-2"><div className="flex items-center justify-between gap-4 flex-wrap"><Label>WhatsApp Group / Channel Link</Label><div className="flex items-center gap-2"><Label htmlFor="show-group-icon" className="text-sm text-muted-foreground cursor-pointer">Show join icon on storefront</Label><Switch id="show-group-icon" checked={storeForm.show_whatsapp_group_icon} onCheckedChange={c => setStoreForm({ ...storeForm, show_whatsapp_group_icon: c })} /></div></div><Input value={storeForm.whatsapp_group} onChange={e => setStoreForm({ ...storeForm, whatsapp_group: e.target.value })} placeholder="Paste the WhatsApp link here" /><p className="text-xs text-muted-foreground">{storeForm.show_whatsapp_group_icon ? "The WhatsApp join icon will appear on your storefront." : "The join icon will be hidden."}</p></div><div className="space-y-2 md:col-span-2"><div className="flex items-center justify-between gap-4 flex-wrap"><Label>USSD Access Code</Label><div className="flex items-center gap-2"><Label htmlFor="show-ussd" className="text-sm text-muted-foreground cursor-pointer">Show USSD on storefront</Label><Switch id="show-ussd" checked={storeForm.show_ussd_on_storefront} onCheckedChange={c => setStoreForm({ ...storeForm, show_ussd_on_storefront: c })} /></div></div><p className="text-xs text-muted-foreground">{storeForm.show_ussd_on_storefront ? `The USSD codes (${USSD_CODES.tertiary}) and your access code will be displayed on your storefront.` : "USSD information will be hidden from your storefront."}</p></div><div className="space-y-2"><Label>MoMo Name</Label><Input value={storeForm.momo_name} onChange={e => setStoreForm({ ...storeForm, momo_name: e.target.value })} /></div><div className="space-y-2"><Label>MoMo Number</Label><Input value={storeForm.momo_number} onChange={e => setStoreForm({ ...storeForm, momo_number: e.target.value })} /></div><div className="space-y-2"><Label>MoMo Network</Label><Input value={storeForm.momo_network} onChange={e => setStoreForm({ ...storeForm, momo_network: e.target.value })} placeholder="mtn / airteltigo / telecel" /></div></div><div className="flex gap-2 pt-2"><Button variant="hero" size="sm" onClick={saveStoreInfo} disabled={savingStore}><Save className="h-4 w-4 mr-1" />{savingStore ? "Saving..." : "Save Changes"}</Button><Button variant="outline" size="sm" onClick={() => setEditingStore(false)}>Cancel</Button></div></>) : (<div className="grid grid-cols-2 gap-4 text-sm"><div><p className="text-muted-foreground">Store Name</p><p className="font-semibold">{store?.store_name}</p></div><div><p className="text-muted-foreground">WhatsApp</p><p className="font-semibold">{store?.whatsapp_number}</p></div><div><p className="text-muted-foreground">Support Number</p><p className="font-semibold">{store?.support_number}</p></div><div><p className="text-muted-foreground">WhatsApp Group</p><p className="font-semibold">{store?.whatsapp_group || "Not set"}</p></div><div><p className="text-muted-foreground">Show Group Icon</p><p className="font-semibold">{store?.show_whatsapp_group_icon !== false ? "Yes (default)" : "No"}</p></div><div><p className="text-muted-foreground">MoMo Name</p><p className="font-semibold">{store?.momo_name}</p></div><div><p className="text-muted-foreground">MoMo Number</p><p className="font-semibold">{store?.momo_number}</p></div><div><p className="text-muted-foreground">MoMo Network</p><p className="font-semibold">{store?.momo_network?.toUpperCase()}</p></div><div className="col-span-2"><p className="text-muted-foreground">Topup Reference</p><p className="font-display text-xl font-bold text-primary">{store?.topup_reference}</p></div></div>)}</CardContent></Card>
           </TabsContent>
         </Tabs>
       </div>
@@ -5191,7 +4842,7 @@ handleMobileNumberChange(digits);
                 <div className="flex justify-between text-sm"><span className="text-muted-foreground">Package</span><span className="font-semibold">{isSpecialNetwork(buyPkg?.network) ? `${getPackageDisplayName(buyPkg)} ${getNetworkLabel(buyPkg?.network)}` : `${buyPkg?.size_gb}GB ${buyPkg?.network.toUpperCase()}`}</span></div>
                 <div className="flex justify-between text-sm"><span className="text-muted-foreground">Phone</span><span className="font-semibold">{buyPhone}</span></div>{buySimName && <div className="flex justify-between gap-4 text-sm"><span className="text-muted-foreground">SIM registered to</span><span className="text-right font-semibold">{buySimName}</span></div>}
               </>
-            <div className="border-t border-border my-1" /><div className="flex justify-between text-base font-bold"><span>Agent Price</span><span className="text-primary">GHC {Number(buyPkg?.agent_price ?? 0).toFixed(2)}</span></div></div>{hasPendingWithdrawal && (<div className="bg-orange-500/10 border border-orange-500/30 rounded-lg p-3 text-xs text-orange-400">��������� You have a pending withdrawal of GHC {pendingWithdrawalAmount.toFixed(2)}. Wallet balance after buying must not drop below this amount.</div>)}<div className="rounded-lg border border-red-500/50 bg-red-500/10 p-3 text-xs text-red-400 leading-relaxed"><span className="font-semibold block mb-1">Important Notice</span>Make sure the recipient number has no outstanding airtime, MoMo, or bundle debt. Network providers will not deliver data to numbers with unpaid balances — this is a network rule we cannot override.</div><div className="space-y-2"><Label>Payment Method</Label><div className="grid grid-cols-1 gap-2"><div className="flex gap-2 items-stretch">
+            <div className="border-t border-border my-1" /><div className="flex justify-between text-base font-bold"><span>Agent Price</span><span className="text-primary">GHC {Number(buyPkg?.agent_price ?? 0).toFixed(2)}</span></div></div>{hasPendingWithdrawal && (<div className="bg-orange-500/10 border border-orange-500/30 rounded-lg p-3 text-xs text-orange-400">⚠������ You have a pending withdrawal of GHC {pendingWithdrawalAmount.toFixed(2)}. Wallet balance after buying must not drop below this amount.</div>)}<div className="rounded-lg border border-red-500/50 bg-red-500/10 p-3 text-xs text-red-400 leading-relaxed"><span className="font-semibold block mb-1">Important Notice</span>Make sure the recipient number has no outstanding airtime, MoMo, or bundle debt. Network providers will not deliver data to numbers with unpaid balances — this is a network rule we cannot override.</div><div className="space-y-2"><Label>Payment Method</Label><div className="grid grid-cols-1 gap-2"><div className="flex gap-2 items-stretch">
                     <button type="button" onClick={() => setBuyPaymentMethod("wallet")} aria-pressed={buyPaymentMethod === "wallet"} className={`flex-1 flex items-center justify-between rounded-lg border p-3 text-left transition-colors ${buyPaymentMethod === "wallet" ? "border-primary bg-primary/5" : "border-border hover:border-primary/50"}`}><span className="flex items-center gap-2"><span className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${buyPaymentMethod === "wallet" ? "border-primary" : "border-muted-foreground"}`}>{buyPaymentMethod === "wallet" && <span className="h-2 w-2 rounded-full bg-primary" />}</span><Wallet className="h-4 w-4" />Wallet (GHC {store?.wallet_balance?.toFixed(2) ?? "0.00"})</span><span className="text-xs text-green-400 font-medium">No fee added</span></button>
                     <button
                       type="button"

@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { hasUsableReference, isFinalOrder } from "@/lib/orderPolling";
+import { isFinalOrder } from "@/lib/orderPolling";
 
 type TrackableOrder = {
   id: string;
   network?: string | null;
-  provider_reference?: string | null;
-  provider_order_id?: string | null;
   order_status?: string | null;
   status?: string | null;
   fulfillment_status?: string | null;
@@ -24,9 +22,8 @@ export function useOrderStatusRefresh<T extends TrackableOrder>(
 
   useEffect(() => {
     const candidates = orders.filter((order) => {
-      const reference = (order.provider_reference ?? order.provider_order_id)?.trim();
       const status = String(order.order_status ?? order.status ?? order.fulfillment_status ?? "").toLowerCase();
-      return Boolean(order.id) && hasUsableReference(reference) && !isFinalOrder(order) && CHECKABLE_STATUSES.has(status) && !checkedOrderIds.current.has(order.id);
+      return Boolean(order.id) && !isFinalOrder(order) && CHECKABLE_STATUSES.has(status) && !checkedOrderIds.current.has(order.id);
     });
 
     if (candidates.length === 0) return;
@@ -34,10 +31,9 @@ export function useOrderStatusRefresh<T extends TrackableOrder>(
     setCheckingIds((current) => new Set([...current, ...candidates.map((order) => order.id)]));
 
     void Promise.all(candidates.map(async (order) => {
-      const reference = (order.provider_reference ?? order.provider_order_id)!.trim();
       try {
         const request = supabase.functions.invoke("check-order", {
-          body: { order_id: order.id, reference },
+          body: { order_id: order.id },
         });
         const { data: result, error } = await Promise.race([
           request,

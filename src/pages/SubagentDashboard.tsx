@@ -1,3 +1,4 @@
+import { ORDER_PUBLIC_COLUMNS } from "../lib/publicColumns";
 import DashboardTutorial, { SUBAGENT_TUTORIAL } from "@/components/DashboardTutorial";
 import FlyerTabs from "@/components/FlyerExtras";
 import MarketingHub from "@/components/MarketingHub";
@@ -13,17 +14,12 @@ import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
   import PromoCodesPanel from "@/components/PromoCodesPanel";
 import { cachedQuery } from "@/lib/cachedQuery";
 import { startVisiblePolling } from "@/lib/visiblePolling";
-import { refundStorefrontOrder } from "@/services/paystackRefund";
 import { verifyHubtelMsisdn } from "@/services/hubtelService";
 import { useAuth } from "@/hooks/useAuth";
 import { OrderStatusBadge } from "@/components/OrderStatusBadge";
 import { SourceInfoDialog, type SourceInfo } from "@/components/SourceInfoDialog";
+import { isUssdOrder } from "@/lib/orderSource";
 import PackageStatusIndicator from "@/components/PackageStatusIndicator";
-import { RefundStatusCell } from "@/components/RefundStatusCell";
-import { StoreRefundInfoBox } from "@/components/StoreRefundInfoBox";
-import { StoreRefundOrderDetails } from "@/components/StoreRefundOrderDetails";
-import { StoreSocialBoostRefunds } from "@/components/StoreSocialBoostRefunds";
-import { useStorefrontRefunds } from "@/hooks/useStorefrontRefunds";
 import { Navigate, Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -85,6 +81,7 @@ import ScheduleDataPurchase from "@/components/ScheduleDataPurchase";
 import NotificationPopup from "@/components/NotificationPopup";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { USSD_CODES } from "@/lib/ussdCodes";
 import { withStorePrivateDetail, withStorePrivateDetails, fetchWalletBalance, SUB_SUBAGENT_PUBLIC_COLUMNS } from "@/lib/storePrivateDetails";
 
 // Helper function to get current order stage
@@ -124,6 +121,8 @@ interface SubagentStore {
 }
 
 interface Order {
+  source?: string | null;
+  paystack_reference?: string | null;
   id: string;
   customer_number: string;
   network: string;
@@ -262,7 +261,7 @@ const SubagentDashboard = () => {
   const [editedPrices, setEditedPrices] = useState<Record<string, number | string>>({});
   const [markupPercent, setMarkupPercent] = useState("");
   const [networkFilter, setNetworkFilter] = useState("mtn");
-
+ const [telecelPackageType, setTelecelPackageType] = useState<"cheap" | "special">("cheap");
   const [savingPrices, setSavingPrices] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [openManualSection, setOpenManualSection] = useState<number | null>(null);
@@ -312,11 +311,6 @@ const SubagentDashboard = () => {
   const [agentInfo, setAgentInfo] = useState<{ whatsapp_number?: string; support_number?: string; store_name?: string } | null>(null);
   
   // Refunds
-  const [selectedSubSubagentRefundIds, setSelectedSubSubagentRefundIds] = useState<Set<string>>(new Set());
-  const [refundingSubSubagentOrders, setRefundingSubSubagentOrders] = useState<Set<string>>(new Set());
-  const [refundingOwnOrderId, setRefundingOwnOrderId] = useState<string | null>(null);
-  const [initiatedOwnRefundIds, setInitiatedOwnRefundIds] = useState<Set<string>>(new Set());
-  const { refundsByOrderId, setOptimisticRefund, clearRefund } = useStorefrontRefunds(subagentStore?.id);
 
   // Sub-Subagents
   const [subSubagents, setSubSubagents] = useState<any[]>([]);
@@ -458,9 +452,9 @@ const SubagentDashboard = () => {
 
   useWalletSync(async () => {
     if (!subagentStore?.id) return;
-    const fetchedBalance = await fetchWalletBalance("subagent", subagentStore.id);
-    const balance = Number(fetchedBalance);
-    if (fetchedBalance !== null && Number.isFinite(balance)) {
+    const { data: rows } = await (supabase as any).rpc("get_subagent_stores_private", { p_ids: [subagentStore.id] });
+    const balance = Number(rows?.[0]?.wallet_balance);
+    if (Number.isFinite(balance)) {
       setSubagentStore((prev) => (prev && Number(prev.wallet_balance) !== balance ? { ...prev, wallet_balance: balance } : prev));
     }
   }, !!subagentStore?.id);
@@ -547,11 +541,9 @@ const SubagentDashboard = () => {
       // If admin is impersonating and passed storeId, use that directly
       if (storeId) {
         console.log("[v0] SubagentDashboard - Admin impersonation with storeId:", storeId);
-        const { data: storeData, error: storeErr } = await supabase
-          .from("subagent_stores")
-  .select("id, user_id, store_name, whatsapp_number, support_number, approved, agent_store_id, created_at, theme_config, store_headline, whatsapp_group, topup_reference, allow_sub_subagent_registration, custom_domain, custom_domain_status")
-  .eq("id", storeId)
-          .single();
+        const { data: storeRows, error: storeErr } = await (supabase as any)
+          .rpc("get_subagent_stores_private", { p_ids: [storeId] });
+        const storeData = storeRows?.[0];
 
         if (storeErr || !storeData) {
           console.error("[v0] Error fetching subagent store by ID:", storeErr);
@@ -592,7 +584,7 @@ const SubagentDashboard = () => {
           subSubagentsResult,
           recipientsResult
         ] = await Promise.all([
-          supabase.from("orders").select("*").eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
+          supabase.from("orders").select(ORDER_PUBLIC_COLUMNS).eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
           supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", store.id).eq("requester_type", "subagent").order("created_at", { ascending: false }),
           supabase.from("data_packages").select("*, view_count").order("size_gb"),
           supabase.from("subagent_package_prices").select("package_id, base_price").eq("agent_store_id", store.agent_store_id).is("subagent_store_id", null).order("created_at", { ascending: false }),
@@ -600,7 +592,7 @@ const SubagentDashboard = () => {
           supabase.from("subagent_package_prices").select("package_id, sell_price").eq("subagent_store_id", store.id).order("created_at", { ascending: false }),
           supabase.from("subagent_wallet_topups").select("id, amount, paystack_reference, created_at").eq("subagent_store_id", store.id).order("created_at", { ascending: false }).limit(50),
           supabase.from("agent_stores").select("whatsapp_number, support_number, store_name").eq("id", store.agent_store_id).single(),
-          supabase.from("sub_subagent_stores").select(SUB_SUBAGENT_PUBLIC_COLUMNS).eq("subagent_store_id", store.id).order("created_at", { ascending: false }),
+          (supabase as any).rpc("get_sub_subagent_stores_private", { p_subagent_store_id: store.id }).order("created_at", { ascending: false }),
   store.user_id
     ? supabase.from("transfer_recipients").select("*").eq("user_id", store.user_id).eq("status", "active").order("created_at", { ascending: false })
     : Promise.resolve({ data: [] as any[], error: null }),
@@ -642,7 +634,7 @@ const SubagentDashboard = () => {
           const subSubagentIds = subSubagentsData.map(s => s.id);
           const { data: subSubagentOrders } = await supabase
             .from("orders")
-            .select("*")
+            .select(ORDER_PUBLIC_COLUMNS)
 .in("sub_subagent_store_id", subSubagentIds)
     .neq("source", "api")
     .range(0, 999);
@@ -729,10 +721,8 @@ const SubagentDashboard = () => {
         // Fetch subagent store first (needed for other queries)
         // Filter by user_id to ensure each subagent only sees their own store
         console.log("[v0] Querying subagent_stores with user_id:", effectiveUserId);
-        const { data: storeData, error: storeErr } = await supabase
-          .from("subagent_stores")
-  .select("id, user_id, store_name, whatsapp_number, support_number, approved, agent_store_id, created_at, theme_config, store_headline, whatsapp_group, topup_reference, allow_sub_subagent_registration, custom_domain, custom_domain_status")
-  .eq("user_id", effectiveUserId);
+        const { data: storeData, error: storeErr } = await (supabase as any)
+          .rpc("get_subagent_stores_private", { p_user_ids: [effectiveUserId] });
 
         console.log("[v0] Store query result - error:", storeErr, "count:", storeData?.length);
         if (storeErr) {
@@ -777,7 +767,7 @@ const SubagentDashboard = () => {
           subSubagentsResult,
           recipientsResult
         ] = await Promise.all([
-          supabase.from("orders").select("*").eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
+          supabase.from("orders").select(ORDER_PUBLIC_COLUMNS).eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
           supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", store.id).eq("requester_type", "subagent").order("created_at", { ascending: false }),
           supabase.from("data_packages").select("*, view_count").order("size_gb"),
           supabase.from("subagent_package_prices").select("package_id, base_price").eq("agent_store_id", store.agent_store_id).is("subagent_store_id", null).order("created_at", { ascending: false }),
@@ -785,7 +775,7 @@ const SubagentDashboard = () => {
           supabase.from("subagent_package_prices").select("package_id, sell_price").eq("subagent_store_id", store.id).order("created_at", { ascending: false }),
           supabase.from("subagent_wallet_topups").select("id, amount, paystack_reference, created_at").eq("subagent_store_id", store.id).order("created_at", { ascending: false }).limit(50),
           supabase.from("agent_stores").select("whatsapp_number, support_number, store_name").eq("id", store.agent_store_id).single(),
-          supabase.from("sub_subagent_stores").select(SUB_SUBAGENT_PUBLIC_COLUMNS).eq("subagent_store_id", store.id).order("created_at", { ascending: false }),
+          (supabase as any).rpc("get_sub_subagent_stores_private", { p_subagent_store_id: store.id }).order("created_at", { ascending: false }),
           supabase.from("transfer_recipients").select("*").eq("user_id", effectiveUserId).eq("status", "active").order("created_at", { ascending: false })
         ]);
 
@@ -826,7 +816,7 @@ const SubagentDashboard = () => {
           const subSubagentIds = subSubagentsData.map(s => s.id);
           const { data: subSubagentOrders } = await supabase
             .from("orders")
-            .select("*")
+            .select(ORDER_PUBLIC_COLUMNS)
 .in("sub_subagent_store_id", subSubagentIds)
     .neq("source", "api")
     .range(0, 999);
@@ -1033,151 +1023,6 @@ const SubagentDashboard = () => {
     else fetchNotifications();
   };
 
-  const processOwnStorefrontRefund = async (order: any) => {
-    const paystackReference = String(order.paystack_reference || order.reference || "").trim();
-    const amount = Number(order.amount || order.selling_price || 0);
-    if (!paystackReference || amount <= 0) {
-      toast({ title: "Refund unavailable", description: "This order is missing its Paystack reference or amount.", variant: "destructive" });
-      return;
-    }
-  const confirmed = window.confirm("What you need to do: Nothing — no need to re-order or re-pay. Just wait; it delivers once it’s cleared. If you’d rather have a refund, contact support. ⚠️ Note: taking the refund removes this number from the batch we re-submit, so it won’t be delivered later.\n\nContinue with cancel and refund?");
-  if (!confirmed) return;
-  setRefundingOwnOrderId(order.id);
-  setInitiatedOwnRefundIds((current) => new Set(current).add(order.id));
-  setOptimisticRefund(order.id, {
-    status: "pending",
-    amount,
-    paystack_reference: paystackReference,
-    reason: "Direct subagent storefront customer refund",
-    created_at: new Date().toISOString(),
-    processed_at: null,
-  });
-  try {
-  const result = await refundStorefrontOrder({ orderId: order.id, actorRole: "subagent", storefrontId: subagentStore!.id, amount, paystackReference, phone: order.customer_number, reason: "Direct subagent storefront customer refund" });
-  toast({ title: "Refund through Paystack submitted", description: result.message });
-  } catch (error: any) {
-  setInitiatedOwnRefundIds((current) => {
-  const next = new Set(current);
-  next.delete(order.id);
-  return next;
-  });
-  clearRefund(order.id);
-  toast({ title: "Refund failed", description: error?.message || "Unable to submit refund.", variant: "destructive" });
-  } finally {
-  setRefundingOwnOrderId(null);
-  }
-  };
-
-  // Refund sub-subagent orders: credit the sub-subagent wallet at the base price this
-  // subagent gave the sub-subagent (sub_subagent_package_prices.sell_price), NOT the
-  // customer-facing price or the agent-to-subagent price.
-  const processSubSubagentRefunds = async () => {
-    if (selectedSubSubagentRefundIds.size === 0) {
-      toast({ title: "Error", description: "No orders selected", variant: "destructive" });
-      return;
-    }
-    setRefundingSubSubagentOrders(selectedSubSubagentRefundIds);
-    let successCount = 0;
-    let errorCount = 0;
-
-    // Helper: resolve the price this subagent charged the sub-subagent for a package
-    const resolveSubSubagentBasePrice = async (order: any) => {
-      if (order.package_id && order.sub_subagent_store_id) {
-        const { data } = await supabase
-          .from("sub_subagent_package_prices")
-          .select("sell_price")
-          .eq("sub_subagent_store_id", order.sub_subagent_store_id)
-          .eq("package_id", order.package_id)
-          .maybeSingle();
-        if (data?.sell_price != null) return Number(data.sell_price);
-      }
-      // Fallback: subagent_package_prices row for this package (what subagent pays agent)
-      if (order.package_id && subagentStore?.id) {
-        const { data } = await supabase
-          .from("subagent_package_prices")
-          .select("base_price")
-          .eq("subagent_store_id", subagentStore.id)
-          .eq("package_id", order.package_id)
-          .maybeSingle();
-        if (data?.base_price != null) return Number(data.base_price);
-      }
-      return Number(order.base_price ?? order.agent_price ?? order.amount) || 0;
-    };
-
-    // Fetch sub-subagent orders that are refunded and selected
-    for (const orderId of selectedSubSubagentRefundIds) {
-      try {
-        const { data: order } = await supabase
-          .from("orders")
-          .select("*")
-          .eq("id", orderId)
-          .maybeSingle();
-        if (!order) { errorCount++; continue; }
-
-        const isRefunded = order.fulfillment_status === "refunded" || order.status === "refunded" || (order.order_status || "").toLowerCase() === "refunded";
-        if (!isRefunded) { errorCount++; continue; }
-        if (!order.sub_subagent_store_id) { errorCount++; continue; }
-
-        const refundAmount = await resolveSubSubagentBasePrice(order);
-
-        const { data: ssa } = await supabase
-          .from("sub_subagent_stores")
-          .select("id")
-          .eq("id", order.sub_subagent_store_id)
-          .maybeSingle();
-
-        if (!ssa) { errorCount++; continue; }
-
-        // Deduct refund amount from this subagent's own wallet first
-        const myStore = subagentStore?.id ? { id: subagentStore.id as string } : null;
-        const myWalletBalance = myStore ? await fetchWalletBalance("subagent", myStore.id) : null;
-
-        const myBalance = Number(myWalletBalance || 0);
-        if (myBalance < refundAmount) {
-          toast({
-            title: "Insufficient Wallet Balance",
-            description: `Your wallet balance (GHC ${myBalance.toFixed(2)}) is not enough to refund GHC ${refundAmount.toFixed(2)}. Please top up your wallet first.`,
-            variant: "destructive",
-          });
-          errorCount++;
-          continue;
-        }
-
-        // The server moves the money in one step and refuses anyone outside this subagent's downline.
-        try {
-          await transferToChild({
-            fromType: "subagent",
-            fromId: myStore!.id,
-            toType: "subsubagent",
-            toId: ssa.id,
-            amount: refundAmount,
-            reference: `subagent-refund:${orderId}`,
-            note: "Subagent refund of sub-subagent order",
-          });
-        } catch {
-          errorCount++;
-          continue;
-        }
-
-        // Mark order as subagent-refunded to prevent double-refund
-        await supabase
-          .from("orders")
-          .update({ subagent_refunded_sub_subagent: true })
-          .eq("id", orderId);
-        successCount++;
-      } catch (err) {
-        errorCount++;
-      }
-    }
-
-    setRefundingSubSubagentOrders(new Set());
-    setSelectedSubSubagentRefundIds(new Set());
-    toast({
-      title: "Refund Complete",
-      description: `${successCount} refunded, ${errorCount} failed`,
-      variant: errorCount > 0 ? "destructive" : "default"
-    });
-  };
 
   // Sub-Subagent Notification handlers
   const sendSubSubagentNotification = async () => {
@@ -1650,7 +1495,7 @@ const handleSaveStore = async () => {
       return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
     }
     const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
   });
 
@@ -2068,7 +1913,7 @@ const handleSaveStore = async () => {
     // COMMENTED OUT: mashup packages deactivated
     // For mashup packages, get datahubnet ID from the hardcoded mapping
     // This is because mashup uses a separate backend (datahubnet)
-    if (false && (buyingPkg.network === "mashup" || buyingPkg.network === "mtn_mashup") && buyingPkg.size_gb_text) {
+    if ((buyingPkg.network === "mashup" || buyingPkg.network === "mtn_mashup") && buyingPkg.size_gb_text) {
       // Datahubnet mapping for mashup packages
       const mashupMapping: Record<string, number> = {
           "1.7GB": 14,
@@ -2672,21 +2517,22 @@ return (
                     <div className="text-center space-y-3">
                       <p className="text-xs text-muted-foreground">Your customers can buy data via USSD</p>
                       <div className="p-4 bg-primary/10 rounded-lg border border-primary/30">
-                        <p className="text-2xl font-bold font-mono text-primary">*365*778#</p>
+                        <p className="text-2xl font-bold font-mono text-primary mt-1">{USSD_CODES.tertiary}</p>
                         <p className="text-sm text-muted-foreground mt-2">Access Code:</p>
                         <p className="text-3xl font-bold font-mono text-foreground">{subagentStore.topup_reference}</p>
                       </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="w-full"
-                        onClick={() => {
-                          navigator.clipboard.writeText("*365*778#");
-                          toast({ title: "Copied!", description: "USSD code copied to clipboard" });
-                        }}
-                      >
-                        <Copy className="h-4 w-4 mr-2" /> Copy USSD Code
-                      </Button>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            navigator.clipboard.writeText(`${USSD_CODES.tertiary}`);
+                            toast({ title: "Copied!", description: `${USSD_CODES.tertiary} copied to clipboard` });
+                          }}
+                        >
+                          <Copy className="h-4 w-4 mr-2" /> Copy {USSD_CODES.tertiary}
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -2796,8 +2642,9 @@ const fallbackBaseCost = Number(order.agent_base_price ?? order.base_cost ?? (or
                                       <Badge variant="outline" className="text-xs bg-purple-500/10 text-purple-400 border-purple-500/30 hover:bg-purple-500/20 cursor-pointer">{subSubagentName}</Badge>
                                     </button>
                                   ) : (
-                                    <Badge variant="outline" className="text-xs bg-blue-500/10 text-blue-400 border-blue-500/30">Direct</Badge>
+                                    <Badge variant="outline" className="text-xs bg-blue-500/10 text-blue-400 border-blue-500/30">{isUssdOrder(order) ? "USSD" : "Direct"}</Badge>
                                   )}
+                                  {isSubSubagentOrder && isUssdOrder(order) && <Badge variant="outline" className="ml-1 text-xs">USSD</Badge>}
                                 </TableCell>
                                 <TableCell>
                                   <OrderStatusBadge status={normalizeOrderStatus(order)} network={order.network} />
@@ -2852,7 +2699,7 @@ const fallbackBaseCost = Number(order.agent_base_price ?? order.base_cost ?? (or
               </CardContent>
             </Card>
             <DeliveryProgressCard selectedNetwork={networkFilter} />
-  <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} />
+  <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} packages={packages} />
   <ScheduleDataPurchase ownerType="subagent" ownerId={subagentStore?.id} variant="bar" />
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
               {filteredPackages.map(pkg => {
@@ -3002,7 +2849,7 @@ onClick={handleBuyContinue}
                                 {new Date(order.created_at).toLocaleString()}
                               </TableCell>
                               <TableCell>
-                                {normalizeOrderStatus(order) !== "refunded" ? (
+                                {normalizeOrderStatus(order) === "delivered" ? (
                                   (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setReportOrder(order)}>Report not received</Button>)
                                 ) : <span className="text-xs text-muted-foreground">—</span>}
                               </TableCell>
@@ -3028,169 +2875,57 @@ onClick={handleBuyContinue}
 
           {/* REFUNDS TAB */}
           <TabsContent value="refunds" className="mt-0 space-y-6">
-            <StoreRefundInfoBox />
             <Card className="border-blue-500/30 bg-blue-500/5">
-              <CardContent className="p-4 space-y-1">
-                <p className="text-sm text-blue-400">
-                  <strong>Refunds:</strong> Orders from your store appear as read-only. Orders that came from your subagents can be selected to forward the refund to their wallet at the base price you gave them.
-                </p>
+              <CardContent className="p-4">
+                <p className="text-sm font-semibold text-blue-400">Refunds are handled by the admin.</p>
+                <p className="text-xs text-blue-300/80 mt-1">If a customer needs a refund, contact support. Orders the admin has refunded are listed below for your records.</p>
               </CardContent>
             </Card>
-
             {(() => {
               const isRefunded = (o: any) =>
                 o.fulfillment_status === "refunded" ||
                 o.status === "refunded" ||
                 (o.order_status || "").toLowerCase() === "refunded";
-
-              // Own-store orders (no sub-subagent) + sub-subagent orders that are refunded
-              const allRefunded = orders.filter(isRefunded);
-              const ownStoreRefunded = allRefunded.filter(o => !(o as any).sub_subagent_store_id);
-              const subSubagentRefunded = allRefunded.filter(o => !!(o as any).sub_subagent_store_id);
-
-              // Count already-forwarded to sub-subagent wallet
-              const forwardable = subSubagentRefunded.filter((o: any) => !o.subagent_refunded_sub_subagent);
-
-              return (
-                <>
-                  {/* Summary card */}
-                  <Card className="border-amber-500/30 bg-amber-500/5">
-                    <CardContent className="p-6">
-                      <div className="grid grid-cols-2 gap-4">
-                        <div>
-                          <p className="text-xs text-muted-foreground">Admin-Refunded Orders</p>
-                          <p className="font-display text-2xl font-bold text-amber-400 mt-1">{allRefunded.length}</p>
-                        </div>
-                        <div>
-                          <p className="text-xs text-muted-foreground">Forwardable to Subagents</p>
-                          <p className="font-display text-2xl font-bold text-cyan-400 mt-1">{forwardable.length}</p>
-                        </div>
-                      </div>
+              const refundedOrders = orders.filter(isRefunded);
+              if (refundedOrders.length === 0) {
+                return (
+                  <Card>
+                    <CardContent className="p-12 text-center">
+                      <RotateCcw className="h-10 w-10 mx-auto text-muted-foreground/30 mb-3" />
+                      <p className="text-muted-foreground">No refunded orders yet</p>
                     </CardContent>
                   </Card>
-
-                  {selectedSubSubagentRefundIds.size > 0 && (
-                    <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-center justify-between">
-                      <p className="text-sm font-medium text-amber-400">{selectedSubSubagentRefundIds.size} order{selectedSubSubagentRefundIds.size !== 1 ? "s" : ""} selected</p>
-                      <button
-                        onClick={processSubSubagentRefunds}
-                        disabled={refundingSubSubagentOrders.size > 0}
-                        className="px-4 py-2 rounded bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-medium transition-all"
-                      >
-                        {refundingSubSubagentOrders.size > 0 ? "Processing..." : "Refund to Subagent Wallets"}
-                      </button>
-                    </div>
-                  )}
-
-                  {allRefunded.length === 0 ? (
-                    <Card>
-                      <CardContent className="p-12 text-center">
-                        <RotateCcw className="h-10 w-10 mx-auto text-muted-foreground/30 mb-3" />
-                        <p className="text-muted-foreground">No refunded orders yet</p>
-                      </CardContent>
-                    </Card>
-                  ) : (
-                    <Card>
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead style={{ width: "40px" }}>
-                              <input
-                                type="checkbox"
-                                checked={selectedSubSubagentRefundIds.size === forwardable.length && forwardable.length > 0}
-                                onChange={(e) => {
-                                  if (e.target.checked) setSelectedSubSubagentRefundIds(new Set(forwardable.map((o: any) => o.id)));
-                                  else setSelectedSubSubagentRefundIds(new Set());
-                                }}
-                                className="rounded border-border"
-                                title="Select all forwardable sub-subagent orders"
-                              />
-                            </TableHead>
-                            <TableHead>Date</TableHead>
-                            <TableHead>Phone</TableHead>
-                            <TableHead>Network</TableHead>
-                            <TableHead>Size</TableHead>
-                            <TableHead>Amount</TableHead>
-                            <TableHead>Source</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead>Refund</TableHead>
-                            <TableHead>Details</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {allRefunded.map((order: any) => {
-                            const isSubSub = !!order.sub_subagent_store_id;
-                            const alreadyForwarded = !!order.subagent_refunded_sub_subagent;
-                            const sourceLabel = isSubSub
-                              ? (order.sub_subagent_store_name || "Subagent")
-                              : "Own Store";
-                            const sourceBadgeClass = isSubSub
-                              ? "bg-cyan-500/10 text-cyan-400 border-cyan-500/30"
-                              : "bg-blue-500/10 text-blue-400 border-blue-500/30";
-                            return (
-                              <TableRow key={order.id} className={selectedSubSubagentRefundIds.has(order.id) ? "bg-amber-500/10" : ""}>
-                                <TableCell style={{ width: "40px" }} className="text-center">
-                                  {alreadyForwarded ? (
-                                    <span
-                                      title="Already forwarded to sub-subagent — cannot refund again"
-                                      className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-green-500/20 text-green-400 text-xs font-bold"
-                                    >
-                                      ���
-                                    </span>
-                                  ) : isSubSub ? (
-                                    <input
-                                      type="checkbox"
-                                      checked={selectedSubSubagentRefundIds.has(order.id)}
-                                      onChange={(e) => {
-                                        if (e.target.checked) setSelectedSubSubagentRefundIds(new Set([...selectedSubSubagentRefundIds, order.id]));
-                                        else { const s = new Set(selectedSubSubagentRefundIds); s.delete(order.id); setSelectedSubSubagentRefundIds(s); }
-                                      }}
-                                      className="rounded border-border"
-                                    />
-                                  ) : (
-                                    <span className="text-muted-foreground/40 text-xs" title="Own-store order">—</span>
-                                  )}
-                                </TableCell>
-                                <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
-                                  {order.created_at ? new Date(order.created_at).toLocaleDateString() : "—"}
-                                </TableCell>
-                                <TableCell className="font-medium">{order.customer_number}</TableCell>
-                                <TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</TableCell>
-                                <TableCell>{(order as any).size_gb_text || `${order.size_gb}GB`}</TableCell>
-                                <TableCell className="text-sm">GHC {Number(order.amount || 0).toFixed(2)}</TableCell>
-                                <TableCell>
-                                  <Badge variant="outline" className={`text-xs ${sourceBadgeClass}`}>{sourceLabel}</Badge>
-                                </TableCell>
-                                <TableCell>
-                                  {alreadyForwarded ? (
-                                    <Badge className="bg-green-600/20 text-green-400 border-green-600/30 text-xs whitespace-nowrap">Refunded to Sub-Subagent</Badge>
-                                  ) : (
-                                    <Badge className="bg-amber-500/20 text-amber-400 border-amber-500/30 text-xs">Pending Refund</Badge>
-                                  )}
-                                </TableCell>
-                                <TableCell>
-                                  {refundsByOrderId[order.id] ? (
-                                    <RefundStatusCell refund={refundsByOrderId[order.id]} />
-                                  ) : !isSubSub && !alreadyForwarded && ["waiting", "number verifying", "number_verifying"].includes(String(order.status ?? order.fulfillment_status ?? order.order_status ?? "").toLowerCase()) && !(order as any).paystack_refund_id && !(order as any).refund_id ? (
-                                    <Button size="sm" variant="outline" disabled={refundingOwnOrderId === order.id || initiatedOwnRefundIds.has(order.id)} onClick={() => processOwnStorefrontRefund(order)}>
-                                      {refundingOwnOrderId === order.id ? "Processing..." : initiatedOwnRefundIds.has(order.id) ? "Refund initiated" : "Cancel & refund"}
-                                    </Button>
-                                  ) : !isSubSub ? <span className="text-xs text-green-400">Refund submitted</span> : <span className="text-xs text-muted-foreground">Forward to sub-subagent</span>}
-                                </TableCell>
-                                <TableCell>
-                                  <StoreRefundOrderDetails order={order} ownStoreOrder={!isSubSub} />
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })}
-                        </TableBody>
-                      </Table>
-                    </Card>
-                  )}
-                </>
+                );
+              }
+              return (
+                <Card>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Phone</TableHead>
+                        <TableHead>Network</TableHead>
+                        <TableHead>Size</TableHead>
+                        <TableHead>Amount</TableHead>
+                        <TableHead>Status</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {refundedOrders.map((order: any) => (
+                        <TableRow key={order.id}>
+                          <TableCell className="text-sm text-muted-foreground whitespace-nowrap">{order.created_at ? new Date(order.created_at).toLocaleDateString() : "—"}</TableCell>
+                          <TableCell className="font-medium">{order.customer_number}</TableCell>
+                          <TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</TableCell>
+                          <TableCell>{order.size_gb_text || `${order.size_gb}GB`}</TableCell>
+                          <TableCell className="text-sm">GHC {Number(order.amount || 0).toFixed(2)}</TableCell>
+                          <TableCell><Badge className="bg-green-600/20 text-green-400 border-green-600/30 text-xs">Refunded</Badge></TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Card>
               );
             })()}
-            <StoreSocialBoostRefunds storeId={subagentStore?.id} />
           </TabsContent>
 
           {/* WITHDRAW TAB */}
@@ -4624,7 +4359,7 @@ handleMobileNumberChange(digits);
                         </div>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {storeForm.show_ussd_on_storefront !== false ? "The USSD code (*365*778#) and your access code will be displayed on your storefront." : "USSD information will be hidden from your storefront."}
+                        {storeForm.show_ussd_on_storefront !== false ? `The USSD codes (${USSD_CODES.tertiary}) and your access code will be displayed on your storefront.` : "USSD information will be hidden from your storefront."}
                       </p>
                     </div>
                     <div className="border-t border-border pt-4 mt-4">

@@ -1,3 +1,4 @@
+import MtnBmiSwitchCard from "@/components/MtnBmiSwitchCard";
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { startVisiblePolling } from "@/lib/visiblePolling";
@@ -88,6 +89,7 @@ import AdminOrderNumberApprovals from "@/components/AdminOrderNumberApprovals";
 import AdminWaitingOrders from "@/components/AdminWaitingOrders";
   import AdminBlockedSenderIds from "@/components/AdminBlockedSenderIds";
 import AdminBlockedContacts from "@/components/AdminBlockedContacts";
+import AdminKorbaBlock from "@/components/AdminKorbaBlock";
 import AdminBlockedNumbers from "@/components/AdminBlockedNumbers";
 import WeeklyOrderTargetAdmin from "@/components/WeeklyOrderTargetAdmin";
 import PriceReductionRequestsAdmin from "@/components/PriceReductionRequestsAdmin";
@@ -168,6 +170,19 @@ const AdminDashboard = () => {
   const [customerSearchTerm, setCustomerSearchTerm] = useState("");
   const [customerExactMatch, setCustomerExactMatch] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
+ const [ussdReferences, setUssdReferences] = useState<Set<string>>(new Set());
+ useEffect(() => {
+  let cancelled = false;
+  supabase
+   .from("ussd_transactions")
+   .select("paystack_reference")
+   .order("created_at", { ascending: false })
+   .limit(5000)
+   .then(({ data }) => {
+    if (!cancelled && data) setUssdReferences(new Set(data.map((r: any) => String(r.paystack_reference || "")).filter(Boolean)));
+   });
+  return () => { cancelled = true; };
+ }, []);
   const [filteredOrdersFromDB, setFilteredOrdersFromDB] = useState<Order[]>([]);
   const [isFilteringOrders, setIsFilteringOrders] = useState(false);
   const [apiErrors, setAPIErrors] = useState<any[]>([]);
@@ -767,8 +782,15 @@ const AdminDashboard = () => {
         const data = await fetchRecords("agent_stores", "id, user_id, store_name, whatsapp_number, support_number, whatsapp_group, momo_number, momo_name, momo_network, approved, created_at, wallet_balance, topup_reference, subagent_commission_balance", { column: "created_at", ascending: false }, 1000);
         setAgents(data ?? []);
       } else if (tabValue === "subagents") {
-        const data = await fetchRecords("subagent_stores", "id, store_name, agent_store_id, created_at, whatsapp_number, support_number, agent_stores(store_name, id, user_id)", { column: "created_at", ascending: false }, 1000);
-        setSubagents((await withStorePrivateDetails("subagent", (data as any[]) ?? [])) as any[]);
+        const { data: rows, error: rpcError } = await (supabase as any).rpc("get_subagent_stores_private");
+        if (rpcError) throw rpcError;
+        const list = ((rows ?? []) as any[]).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 1000);
+        const agentIds = Array.from(new Set(list.map((s) => s.agent_store_id).filter(Boolean)));
+        const { data: parents } = agentIds.length
+          ? await supabase.from("agent_stores").select("id, store_name, user_id").in("id", agentIds as string[])
+          : { data: [] as any[] };
+        const parentMap = new Map((parents ?? []).map((p: any) => [p.id, p]));
+        setSubagents(list.map((s) => ({ ...s, agent_stores: parentMap.get(s.agent_store_id) ?? null })));
       } else if (tabValue === "users") {
         const data = await fetchRecords("profiles", "id, full_name, phone, created_at", { column: "created_at", ascending: false }, 10000);
         setUsers(data ?? []);
@@ -824,11 +846,16 @@ const AdminDashboard = () => {
   // Fetch sub-subagents with their parent subagent info
   const fetchSubSubagents = async () => {
     try {
-      const { data, error } = await supabase
-        .from("sub_subagent_stores")
-        .select(`${SUB_SUBAGENT_PUBLIC_COLUMNS}, subagent_stores(id, store_name, agent_store_id)`)
-        .order("created_at", { ascending: false })
-        .limit(200);
+      const [subSubRes, subRes] = await Promise.all([
+        (supabase as any).rpc("get_sub_subagent_stores_private"),
+        (supabase as any).rpc("get_subagent_stores_private"),
+      ]);
+      const error = subSubRes.error || subRes.error;
+      const parentMap = new Map(((subRes.data ?? []) as any[]).map((p) => [p.id, { id: p.id, store_name: p.store_name, agent_store_id: p.agent_store_id }]));
+      const data = ((subSubRes.data ?? []) as any[])
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+        .slice(0, 200)
+        .map((s) => ({ ...s, subagent_stores: parentMap.get(s.subagent_store_id) ?? null }));
       
       if (error) {
         console.error("[v0] Supabase error:", error);
@@ -1713,7 +1740,9 @@ const AdminDashboard = () => {
       if (network !== "all") {
         if (network === "airtel") {
           query = query.in("network", ["airteltigo", "atbigtime", "atbigshare"]);
-  } else {
+        } else if (network === "telecel_special") {
+          query = query.or("network.ilike.telecel special,network.ilike.telecel_special,network.ilike.telecel-special");
+        } else {
           query = query.eq("network", network);
         }
       }
@@ -2029,35 +2058,28 @@ const AdminDashboard = () => {
     let successCount = 0;
     let errorCount = 0;
     const refundErrors: string[] = [];
+    const refundMessages: string[] = [];
 
     // Refunds are executed atomically by the database. The dashboard must never
     // credit a wallet directly because the order update can invoke refund logic too.
     for (const orderId of refundableIds) {
-      const target = orders.find((candidate) => candidate.id === orderId) as any;
-      const isStorefrontPaystackOrder = !!target
-        && !!(target.agent_store_id || target.subagent_store_id || target.sub_subagent_store_id)
-        && !!target.paystack_reference
-        && !target.api_user;
-
-      let data: any;
+      const target: any = orders.find((candidate) => candidate.id === orderId);
+      const paidWithPaystack = !!target && String(target.payment_method ?? "").toLowerCase().includes("paystack") && !!target.paystack_reference && !target.api_user;
+      let data: any = null;
       let error: { message?: string } | null = null;
-      if (isStorefrontPaystackOrder) {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const direct = await supabase.functions.invoke("admin-refund-order", {
-          headers: { Authorization: `Bearer ${sessionData.session?.access_token ?? ""}` },
-          body: { order_id: orderId },
-        });
-        data = direct.data;
-        error = direct.error;
-        if (error) {
-          const context = (direct.error as any)?.context;
-          const details = context ? await context.json().catch(() => null) : null;
-          error = { message: details?.error || details?.message || direct.error?.message };
+      if (paidWithPaystack) {
+        const result = await supabase.functions.invoke("admin-refund-order", { body: { order_id: orderId } });
+        data = result.data;
+        error = result.error;
+        if (result.error && (result.error as any).context?.json) {
+          const detail = await (result.error as any).context.json().catch(() => null);
+          if (detail?.error) error = { message: detail.error };
         }
+        if (!error && data?.success) data = { ...data, status: data.already_allocated ? "already_refunded" : "refunded" };
       } else {
-        const wallet = await supabase.rpc("admin_refund_order_wallet", { p_order_id: orderId });
-        data = wallet.data;
-        error = wallet.error;
+        const result = await supabase.rpc("admin_refund_order_wallet", { p_order_id: orderId });
+        data = result.data;
+        error = result.error;
       }
       if (error) {
         console.error("[v0] Database refund failed:", orderId, error);
@@ -2069,6 +2091,7 @@ const AdminDashboard = () => {
       }
       if (data?.success || data?.status === "refunded" || data?.status === "already_refunded") {
         successCount++;
+        if (data?.message) refundMessages.push(String(data.message));
         setOrders((prev) => prev.map((o) => o.id === orderId
           ? { ...o, status: "refunded", fulfillment_status: "refunded", order_status: "refunded", refunded_amount: Number(data.amount ?? 0), refunded_at: new Date().toISOString(), refund_allocation_status: data.status ?? "allocated", refund_allocation_amount: Number(data.amount ?? 0), refund_allocation_owner_type: data.owner_type, refund_allocation_owner_id: data.owner_id }
           : o));
@@ -2082,7 +2105,7 @@ const AdminDashboard = () => {
     setRefundAction("");
     toast({
       title: "Refund actions complete",
-      description: `${successCount} completed, ${errorCount} failed${skippedCount ? `, ${skippedCount} already refunded (skipped)` : ""}.${refundErrors.length ? ` ${refundErrors[0]}` : ""} Storefront Paystack orders are refunded directly to the customer through Paystack and the seller's profit is deducted from their wallet. Other orders credit the base price to the user, agent, or API wallet.`,
+      description: `${successCount} completed, ${errorCount} failed${skippedCount ? `, ${skippedCount} already refunded (skipped)` : ""}.${refundErrors.length ? ` ${refundErrors[0]}` : ""}${refundMessages.length ? ` ${refundMessages.slice(0, 3).join(" ")}${refundMessages.length > 3 ? ` (+${refundMessages.length - 3} more)` : ""}` : ""} Storefront Paystack orders are refunded directly to the customer through Paystack and the seller's profit is deducted from their wallet. Other orders credit the base price to the user, agent, or API wallet.`,
       variant: errorCount > 0 ? "destructive" : "default",
     });
     return;
@@ -3088,6 +3111,7 @@ const AdminDashboard = () => {
 <TabsTrigger value="korba-purchases" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><ShoppingCart className="h-3 w-3 md:h-4 md:w-4" /> Korba Purchases</TabsTrigger>
             <TabsTrigger value="order_approvals" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><ClipboardList className="h-3 w-3 md:h-4 md:w-4" /> Approvals</TabsTrigger>
             <TabsTrigger value="blocked_numbers" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><ShieldAlert className="h-3 w-3 md:h-4 md:w-4" /> Blocked Numbers</TabsTrigger>
+            <TabsTrigger value="korba_block" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><ShieldAlert className="h-3 w-3 md:h-4 md:w-4" /> Korba Block</TabsTrigger>
             <TabsTrigger value="waiting_numbers" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Eye className="h-3 w-3 md:h-4 md:w-4" /> Waiting numbers</TabsTrigger>
 <TabsTrigger value="subscriptions" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap">Paid subscriptions</TabsTrigger>
 <TabsTrigger value="orders" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1">
@@ -3132,6 +3156,7 @@ const AdminDashboard = () => {
           <TabsContent value="price_reduction_requests" className="space-y-6"><PriceReductionRequestsAdmin /></TabsContent>
 <TabsContent value="order_approvals" className="space-y-6"><AdminOrderNumberApprovals /><AdminBlockedContacts /><AdminBlockedSenderIds /></TabsContent>
           <TabsContent value="blocked_numbers" className="space-y-6"><AdminBlockedNumbers /></TabsContent>
+          <TabsContent value="korba_block" className="space-y-6"><AdminKorbaBlock /></TabsContent>
           <TabsContent value="waiting_numbers" className="space-y-6"><AdminWaitingOrders orders={orders as any[]} onRefresh={() => { setLoadedTabs((current) => { const next = new Set(current); next.delete("orders"); return next; }); setActiveTab("orders"); }} /></TabsContent>
           <TabsContent value="domain_purchases" className="space-y-6"><AdminDomainPurchasesPanel /></TabsContent>
   <TabsContent value="domain_renewals" className="space-y-6"><AdminDomainRenewalsPanel /></TabsContent>
@@ -3163,11 +3188,13 @@ const AdminDashboard = () => {
                 <p className="font-semibold text-foreground">How package pricing works</p>
                 <p className="mt-1">User Price is used on the main site. Agent Price is used through an agent storefront. API Price is used for API purchases. Payment collects the money; the provider selected for the order fulfills the data after payment.</p>
               </div>
+              {networkFilter === "mtn_bmi" && <MtnBmiSwitchCard />}
               <div className="flex items-center justify-between flex-wrap gap-3">
                 <div className="flex gap-2">
                   {[
                     { key: "mtn", label: "MTN" },
                     { key: "mtn_special", label: "MTN Special" },
+                    { key: "mtn_bmi", label: "MTN BMI" },
                     { key: "mtn_express", label: "MTN Express" },
                     { key: "airteltigo", label: "AirtelTigo" },
                     { key: "telecel", label: "Telecel" },
@@ -3605,6 +3632,7 @@ const AdminDashboard = () => {
                                 sourceLabel = agentStore.store_name || "Agent";
                                 sourceBadgeClass = "bg-green-500/10 text-green-400 border-green-500/30";
                               }
+                              const isUssdOrder = !isAPIOrder && !!(order as any).paystack_reference && ussdReferences.has(String((order as any).paystack_reference));
                               
                               return (
                               <TableRow key={order.id} className={selectedOrderIds.has(order.id) ? "bg-cyan-500/10" : ""}>
@@ -3695,6 +3723,9 @@ const AdminDashboard = () => {
                                     >
                                       {sourceLabel.length > 12 ? sourceLabel.slice(0, 12) + "..." : sourceLabel}
                                     </Badge>
+                                    {isUssdOrder && (
+                                      <Badge variant="outline" className="text-xs bg-amber-500/10 text-amber-400 border-amber-500/30">USSD</Badge>
+                                    )}
                                     {isAPIOrder && (
                                       <p className="text-xs text-muted-foreground">
                                         <span>API: {(order.api_user || "").slice(0, 16)}</span>
@@ -4924,7 +4955,7 @@ const AdminDashboard = () => {
                         <SelectItem value="mtn">MTN</SelectItem>
                         <SelectItem value="airteltigo">AirtelTigo</SelectItem>
                         <SelectItem value="telecel">Telecel</SelectItem>
-                    
+                    <SelectItem value="telecel_special">Telecel Special</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -5565,7 +5596,7 @@ const AdminDashboard = () => {
           <DialogHeader><DialogTitle className="font-display">Add New Package</DialogTitle><DialogDescription>Create a new data package.</DialogDescription></DialogHeader>
           <div className="space-y-4 pt-2">
             <div className="space-y-2"><Label>Network</Label><Select value={newPkg.network} onValueChange={(v) => setNewPkg((p) => ({ ...p, network: v }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="mtn">MTN</SelectItem><SelectItem value="mtn_express">MTN Express</SelectItem><SelectItem value="airteltigo">AirtelTigo</SelectItem><SelectItem value="telecel">Telecel</SelectItem>
-                    </SelectContent></Select></div>
+                    <SelectItem value="telecel_special">Telecel Special</SelectItem></SelectContent></Select></div>
             <div className="space-y-2"><Label>Size (GB)</Label><Input type="number" placeholder="e.g. 5" value={newPkg.size_gb} onChange={(e) => setNewPkg((p) => ({ ...p, size_gb: e.target.value }))} /></div>
             <div className="space-y-2"><Label>User Price (GHC)</Label><Input type="number" step="0.01" placeholder="e.g. 15.00" value={newPkg.price} onChange={(e) => setNewPkg((p) => ({ ...p, price: e.target.value }))} /></div>
             <div className="space-y-2"><Label>Agent Price (GHC)</Label><Input type="number" step="0.01" placeholder="e.g. 12.00" value={newPkg.agent_price} onChange={(e) => setNewPkg((p) => ({ ...p, agent_price: e.target.value }))} /></div>
@@ -5596,6 +5627,7 @@ const AdminDashboard = () => {
                 {[
                   { key: "mtn", label: "MTN" },
                   { key: "mtn_special", label: "MTN Special" },
+                    { key: "mtn_bmi", label: "MTN BMI" },
                   { key: "mtn_express", label: "MTN Express" },
                     { key: "airteltigo", label: "AirtelTigo" },
                     { key: "telecel", label: "Telecel" },

@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { useMtnBmiEnabled } from "@/lib/mtnBmi";
 import { getActiveSpecialNetworks, getNetworkFamily } from "@/lib/networkConfig";
 
 type PackageLike = { network?: string | null; active?: boolean | null };
@@ -27,6 +28,7 @@ const SUB_TABS: Record<string, SubTabOption[]> = {
   mtn: [
     { key: "mtn", label: "MTN Bundles", active: YELLOW },
     { key: "mtn_special", label: "MTN Special", requires: "mtn_special", active: YELLOW },
+    { key: "mtn_bmi", label: "MTN BMI", requires: "mtn_bmi", active: YELLOW },
   ],
   mtn_express: [
     { key: "mtn_express", label: "MTN Express Bundles", active: YELLOW },
@@ -43,11 +45,12 @@ const SUB_TABS: Record<string, SubTabOption[]> = {
  * Renders nothing unless at least one special network has an active package.
  */
 export default function NetworkSubTabs({ value, onChange, packages, className = "" }: Props) {
+  const bmiEnabled = useMtnBmiEnabled();
   const family = getNetworkFamily(value);
   const config = SUB_TABS[family];
   if (!config) return null;
 
-  const activeSpecials: string[] = getActiveSpecialNetworks(packages);
+  const activeSpecials: string[] = getActiveSpecialNetworks(packages).filter((key) => key !== "mtn_bmi" || bmiEnabled);
   const options = config.filter((option) => !option.requires || activeSpecials.includes(option.requires));
   if (options.length < 2) return null;
 

@@ -7,7 +7,7 @@ export const SITE = {
   legalName: "JustBuy GH",
   locale: "en_GH",
   titleSuffix: " | JustBuy GH",
-  ussd: "*365*778#",
+  ussd: "*800*29#",
   defaultOgImage: "https://www.justbuygh.com/api/og?page=home",
   logo: "https://www.justbuygh.com/justbuygh-icon.png",
   // TODO(George): add the real JustBuy GH social profile URLs here (Facebook, Instagram,

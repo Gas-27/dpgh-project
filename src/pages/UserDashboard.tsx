@@ -1,3 +1,4 @@
+import { ORDER_PUBLIC_COLUMNS } from "../lib/publicColumns";
 import DashboardTutorial, { USER_TUTORIAL } from "@/components/DashboardTutorial";
 import ApiKnowledgeGate from "@/components/ApiKnowledgeGate";
 import { useEffect, useRef, useState } from "react";
@@ -45,7 +46,6 @@ import PackageStatusIndicator from "@/components/PackageStatusIndicator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Loader2, Package, Download, TrendingUp, Key, Settings, ShoppingCart, Wallet, Copy, Eye, EyeOff, Phone, CreditCard, Zap, BarChart3, Home, LogOut, Menu, Coins, Lock, AlertCircle, AlertTriangle, Users, Bell, Image as ImageIcon, Share2, Search, Smartphone, Store, Globe, Palette, Rocket, ArrowRight, Send, Sparkles, Crown, Tag, BookOpen, MoreHorizontal, MessageCircle, Clock, RefreshCw, UserCheck, ChevronDown, ChevronUp, Video, Gamepad2, RadioTower, Receipt, CalendarDays, MessageSquare, IdCard, Code } from "lucide-react";
 import { OrderStatusBadge } from "@/components/OrderStatusBadge";
-import { cancelWaitingOrder } from "@/services/waitingOrderCancellation";
 import { toast } from "@/lib/friendlySonner";
 import { OrderSourceFilter } from "@/components/OrderSourceFilter";
 import { getOrderSource, ORDER_SOURCE_LABELS, type OrderSourceFilterKey } from "@/lib/orderSource";
@@ -75,6 +75,7 @@ import PublicProductsSection from "@/components/PublicProductsSection";
 import PromoCodesPanel from "@/components/PromoCodesPanel";
 import OrderNumberApprovalForm from "@/components/OrderNumberApprovalForm";
 import AfaApiDocs from "@/components/AfaApiDocs";
+import ComplaintsApiDocs from "@/components/ComplaintsApiDocs";
 import WebhookSettings from "@/components/WebhookSettings";
 import ApiDocNav from "@/components/ApiDocNav";
 import { CHEAP_DATA_NAV, SOCIAL_BOOST_NAV } from "@/lib/apiDocNavItems";
@@ -86,6 +87,7 @@ import NotificationPopup from "@/components/NotificationPopup";
 import PrivateShareMySubscriptions from "@/components/PrivateShareMySubscriptions";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { USSD_CODES, ussdTelHref } from "@/lib/ussdCodes";
 import { getNetworkLabel, getPackageDisplayName, getOrderPackageName, isSpecialNetwork, packageMatchesNetwork } from "@/lib/networkConfig";
 
 interface DataPackage {
@@ -194,6 +196,7 @@ const UserDashboard = () => {
   const [showApiConsent, setShowApiConsent] = useState(false);
   const [showDeleteApiKey, setShowDeleteApiKey] = useState(false);
   const [networkFilter, setNetworkFilter] = useState("mtn");
+  const [telecelPackageType, setTelecelPackageType] = useState<"cheap" | "special">("cheap");
   const [buyDialogOpen, setBuyDialogOpen] = useState(false);
   const [buyPkg, setBuyPkg] = useState<DataPackage | null>(null);
   const [buyPhone, setBuyPhone] = useState("");
@@ -207,7 +210,7 @@ const UserDashboard = () => {
   const [topupReference, setTopupReference] = useState<string>("");
   const [apiTopupReference, setApiTopupReference] = useState<string>("");
   const [showApiWalletTopup, setShowApiWalletTopup] = useState(false);
-  const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa">("cheap-data");
+  const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa" | "complaints">("cheap-data");
   const apiDocsRef = useRef<HTMLDivElement>(null);
   const [downloadingDocs, setDownloadingDocs] = useState(false);
   const [orderFilter, setOrderFilter] = useState<"all" | "today" | "yesterday" | "week" | "month" | "custom">("all");
@@ -239,6 +242,7 @@ const UserDashboard = () => {
 
   // API Orders state
   const [apiOrders, setApiOrders] = useState<any[]>([]);
+  const [apiOrdersLoadedFor, setApiOrdersLoadedFor] = useState<string | null>(null);
   const { isReported } = useReportedOrders([...orders, ...apiOrders]);
   const [loadingApiOrders, setLoadingApiOrders] = useState(false);
   const [apiOrdersSearch, setApiOrdersSearch] = useState("");
@@ -281,14 +285,13 @@ const UserDashboard = () => {
       const searchFilters = [
         `customer_number.ilike.%${term}%`,
         `network.ilike.%${term}%`,
-        `provider_reference.ilike.%${term}%`,
       ];
       if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(term)) {
         searchFilters.push(`id.eq.${term}`);
       }
       const { data, error } = await supabase
         .from("orders")
-        .select("id, customer_id, user_id, customer_number, package_id, network, size_gb, size_gb_text, amount, selling_price, status, order_status, fulfillment_status, payment_method, source, provider_reference, provider_order_id, created_at, updated_at")
+        .select("id, customer_id, user_id, customer_number, package_id, network, size_gb, size_gb_text, amount, selling_price, status, order_status, fulfillment_status, payment_method, source, created_at, updated_at")
         .or(ownerFilter)
         .or(searchFilters.join(","))
         .order("created_at", { ascending: false })
@@ -317,32 +320,22 @@ const UserDashboard = () => {
   const [registrationFee, setRegistrationFee] = useState<number>(0);
   const [registrationFeeLoading, setRegistrationFeeLoading] = useState(false);
   const [showAgentLoginPopup, setShowAgentLoginPopup] = useState(false);
-  const lastSignInAt = (user as { last_sign_in_at?: string } | null)?.last_sign_in_at ?? "";
+  const agentPopupShownFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!user?.id || isImpersonating) return;
-    const storageKey = `jb_agent_login_popup_${user.id}_${lastSignInAt}`;
-    try {
-      if (sessionStorage.getItem(storageKey)) return;
-    } catch {
-      // Storage can be blocked; the popup then shows once per page load.
-    }
+    if (!user?.id || isImpersonating || apiOrdersLoadedFor !== user.id || apiOrders.length > 0 || agentPopupShownFor.current === user.id) return;
     let cancelled = false;
     supabase
       .from("agent_stores")
       .select("id")
       .eq("user_id", user.id)
       .limit(1)
-      .then(({ data }) => {
-        if (cancelled || (data && data.length > 0)) return;
-        try {
-          sessionStorage.setItem(storageKey, "1");
-        } catch {
-          // Ignore blocked storage.
-        }
+      .then(({ data, error }) => {
+        if (cancelled || error || (data && data.length > 0)) return;
+        agentPopupShownFor.current = user.id;
         setShowAgentLoginPopup(true);
       });
     return () => { cancelled = true; };
-  }, [user?.id, lastSignInAt, isImpersonating]);
+  }, [user?.id, isImpersonating, apiOrdersLoadedFor, apiOrders.length]);
 
   // Menu navigation
   const [activeMenu, setActiveMenu] = useState(() => {
@@ -446,7 +439,7 @@ const UserDashboard = () => {
   // Orders guardrail: keep columns explicit and bound every read; never use select('*') or an unbounded full-table query here.
   const { data: ordersData, error: ordersError, count: ordersCount } = await supabase
   .from("orders")
-  .select("id, customer_id, user_id, customer_number, package_id, network, size_gb, size_gb_text, amount, selling_price, status, order_status, fulfillment_status, payment_method, source, provider_reference, provider_order_id, created_at, updated_at", { count: "estimated" })
+  .select("id, customer_id, user_id, customer_number, package_id, network, size_gb, size_gb_text, amount, selling_price, status, order_status, fulfillment_status, payment_method, source, created_at, updated_at", { count: "estimated" })
   .or(`customer_id.eq.${effectiveUserId},user_id.eq.${effectiveUserId}`)
   .order("created_at", { ascending: false })
   .limit(1000);
@@ -695,17 +688,18 @@ const UserDashboard = () => {
   setLoadingApiOrders(true);
     try {
   // API orders can be owned by either the auth identity or the api_users row.
-  const { data: apiIdentity } = await supabase
+  const { data: apiIdentity, error: identityError } = await supabase
   .from("api_users")
   .select("id, identity_id")
   .eq("identity_id", targetUserId)
   .maybeSingle();
+  if (identityError) throw identityError;
   const ownerFilter = apiIdentity?.id && apiIdentity.id !== targetUserId
     ? `user_id.eq.${targetUserId},user_id.eq.${apiIdentity.id}`
     : `user_id.eq.${targetUserId}`;
   const { data: orders, error } = await supabase
   .from("orders")
-  .select("id, user_id, customer_id, customer_number, package_id, network, size_gb, size_gb_text, amount, selling_price, status, order_status, fulfillment_status, source, provider_reference, provider_order_id, created_at, updated_at")
+  .select("id, user_id, customer_id, customer_number, package_id, network, size_gb, size_gb_text, amount, selling_price, status, order_status, fulfillment_status, source, created_at, updated_at")
   .or(ownerFilter)
   .eq("source", "api")
     .order("created_at", { ascending: false })
@@ -719,6 +713,7 @@ const UserDashboard = () => {
 
   const loadedApiOrders = orders ?? [];
   setApiOrders(loadedApiOrders);
+  setApiOrdersLoadedFor(targetUserId);
   setOrders((currentOrders) => {
     const merged = [...currentOrders, ...loadedApiOrders];
     return Array.from(new Map(merged.map((order) => [order.id, order])).values()).sort(
@@ -998,7 +993,7 @@ const UserDashboard = () => {
         // Refresh orders
         const { data: ordersData } = await supabase
           .from("orders")
-          .select("*")
+          .select(ORDER_PUBLIC_COLUMNS)
           .eq("customer_id", effectiveUserId)
           .order("created_at", { ascending: false });
         
@@ -1109,7 +1104,7 @@ const UserDashboard = () => {
         {activeMenu === "api-info" ? (
           <ApiKnowledgeGate confirmed={apiAccessConfirmed} onConfirm={() => setApiAccessConfirmed(true)} onBack={() => setActiveMenu("overview")}>
             <Tabs defaultValue="api-key" className="w-full">
-              <TabsList className="grid w-full grid-cols-3">
+              <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="api-key">API Key</TabsTrigger>
                 <TabsTrigger value="api-docs">API Docs</TabsTrigger>
               </TabsList>
@@ -1465,26 +1460,25 @@ case "api-key":
             <div className="text-center md:text-left">
               <p className="text-sm text-muted-foreground mb-1">Buy with USSD when you do not have data to come online</p>
   <p className="text-xs text-muted-foreground max-w-2xl">Orders made through USSD are guest orders and will not appear in this dashboard. Track them through USSD or the Track Order Status section on the main site.</p>
-              <div className="flex items-center justify-center md:justify-start gap-3">
+              <div className="flex flex-wrap items-start justify-center md:justify-start gap-3">
                 <div className="p-3 bg-primary/20 rounded-lg">
-                  <p className="text-2xl font-bold font-mono text-primary">*365*778#</p>
-                </div>
-                <div className="text-left">
-                  <p className="text-xs text-muted-foreground">Access Code</p>
-                  <p className="text-3xl font-bold font-mono text-foreground">1</p>
+                  <p className="text-2xl font-bold font-mono text-primary">{USSD_CODES.tertiary}</p>
+                  <p className="text-sm font-semibold text-foreground">Access code: 1</p>
                 </div>
               </div>
             </div>
-            <Button 
-              variant="default"
-              size="sm"
-              onClick={() => {
-                window.location.href = "tel:*365*778%23";
-              }}
-              className="bg-green-600 hover:bg-green-700"
-            >
-              <Phone className="h-4 w-4 mr-2" /> Call
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button
+                variant="default"
+                size="sm"
+                onClick={() => {
+                  window.location.href = ussdTelHref("tertiary");
+                }}
+                className="bg-green-600 hover:bg-green-700"
+              >
+                <Phone className="h-4 w-4 mr-2" /> Call {USSD_CODES.tertiary}
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -1576,11 +1570,11 @@ case "api-key":
                             Retry this order after MTN approves your number on our portal so we can serve it.
                           </span>
                         ) : (
-                          ["waiting", "number verifying", "number_verifying"].includes(normalizeOrderStatus(order).toLowerCase()) && ["mtn", "mtn express", "mtn_express"].includes(String(order.network || "").toLowerCase()) && Date.now() - new Date(order.created_at).getTime() >= 72 * 60 * 60 * 1000 ? <Button size="sm" variant="outline" onClick={async () => { if (!window.confirm("Cancel this waiting order after 3 days and refund the amount to your wallet?")) return; try { await cancelWaitingOrder(String(order.id), "user"); toast.success("Waiting order cancelled and refunded"); setRefreshKey((key) => key + 1); } catch (error) { toast.error(error instanceof Error ? error.message : "Unable to cancel order"); } }}>Cancel waiting order</Button> : <span className="text-xs text-muted-foreground">No action needed</span>
+                          ["waiting", "number verifying", "number_verifying"].includes(normalizeOrderStatus(order).toLowerCase()) && ["mtn", "mtn express", "mtn_express"].includes(String(order.network || "").toLowerCase()) && Date.now() - new Date(order.created_at).getTime() >= 72 * 60 * 60 * 1000 ? <span className="max-w-xs text-xs text-muted-foreground">Waiting orders are handled by our support team. If there&apos;s a problem, use Report.</span> : <span className="text-xs text-muted-foreground">No action needed</span>
                         )}
                       </TableCell>
                       <TableCell>
-  {normalizeOrderStatus(order) !== "refunded" ? (
+  {normalizeOrderStatus(order) === "delivered" ? (
   (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>)
   ) : <span className="text-xs text-muted-foreground">—</span>}
                       </TableCell>
@@ -1789,7 +1783,7 @@ case "api-key":
                           })()}
                         </TableCell>
                         <TableCell>
-{((order as any).source === "api" || order.payment_method === "api_wallet") && normalizeOrderStatus(order) !== "refunded" ? (
+{((order as any).source === "api" || order.payment_method === "api_wallet") && normalizeOrderStatus(order) === "delivered" ? (
                             (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>)
                           ) : <span className="text-xs text-muted-foreground">—</span>}
                         </TableCell>
@@ -2327,6 +2321,7 @@ const API_DOC_TABS: { id: typeof apiDocTab; label: string }[] = [
   { id: "utilities", label: "Utilities" },
   { id: "bulk-sms", label: "Bulk SMS" },
   { id: "afa", label: "AFA API" },
+  { id: "complaints", label: "Complaints API" },
 ];
 
 const saveTextFile = (filename: string, text: string) => {
@@ -2372,6 +2367,7 @@ const renderApiDocs = () => (
     <Button type="button" variant={apiDocTab === "utilities" ? "secondary" : "ghost"} className={apiDocTab === "utilities" ? "bg-background" : ""} onClick={() => setApiDocTab("utilities")}>Utilities</Button>
             <Button type="button" variant={apiDocTab === "bulk-sms" ? "secondary" : "ghost"} className={apiDocTab === "bulk-sms" ? "bg-background" : ""} onClick={() => setApiDocTab("bulk-sms")}>Bulk SMS</Button>
     <Button type="button" variant={apiDocTab === "afa" ? "secondary" : "ghost"} className={apiDocTab === "afa" ? "bg-background" : ""} onClick={() => setApiDocTab("afa")}>AFA API</Button>
+    <Button type="button" variant={apiDocTab === "complaints" ? "secondary" : "ghost"} className={apiDocTab === "complaints" ? "bg-background" : ""} onClick={() => setApiDocTab("complaints")}>Complaints API</Button>
   </div>
   <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3">
     <span className="text-sm text-muted-foreground">Download documentation:</span>
@@ -2385,7 +2381,8 @@ const renderApiDocs = () => (
     </Button>
   </div>
   <div ref={apiDocsRef} className="space-y-6">
-  {apiDocTab === "afa" && <AfaApiDocs />}
+  {apiDocTab === "afa" && <AfaApiDocs onOpenComplaints={() => setApiDocTab("complaints")} />}
+  {apiDocTab === "complaints" && <ComplaintsApiDocs />}
   {apiDocTab === "data-airtime" && <PartnerServicesApiDocs variant="data-airtime" />}
   {apiDocTab === "utilities" && <PartnerServicesApiDocs variant="utilities" />}
         {apiDocTab === "bulk-sms" && <PartnerServicesApiDocs variant="bulk-sms" />}
@@ -2451,7 +2448,7 @@ const renderApiDocs = () => (
       <div className="space-y-4">
         <GetPackagesDocs />
 
-        <CheapDataOrderApiDocs />
+        <CheapDataOrderApiDocs onOpenComplaints={() => setApiDocTab("complaints")} />
 
         <WebhookDocs hasApiKey={!!apiKey && !isRevokedApiKey(apiKey)} />
 
@@ -2597,7 +2594,7 @@ const renderApiDocs = () => (
   <OrderStatusBadge status={fs} network={order.network} />
   </td>
   <td className="px-3 py-2 text-xs">
-  {fs !== "refunded" ? (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>) : <span className="text-muted-foreground">—</span>}
+  {fs === "delivered" ? (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>) : <span className="text-muted-foreground">—</span>}
   </td>
   </tr>
                         );
@@ -3386,8 +3383,8 @@ return (
       <Footer />
       {/* Agent Upgrade Confirmation Modal */}
       {showUpgradeConfirmation && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto">
+  <div className="pointer-events-auto fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+  <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto">
             <CardHeader>
               <CardTitle className="text-2xl">Ready to Become an Agent?</CardTitle>
             </CardHeader>

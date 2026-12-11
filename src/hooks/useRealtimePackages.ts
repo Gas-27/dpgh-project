@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { useMtnBmiEnabled, filterMtnBmi } from '@/lib/mtnBmi';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { usePollingRefresh } from '@/hooks/usePollingRefresh';
@@ -20,6 +21,7 @@ export interface DataPackage {
  * (paused while the tab is hidden) instead of a Realtime subscription.
  */
 export const useRealtimePackages = (initialPackages: DataPackage[] = []) => {
+  const bmiEnabled = useMtnBmiEnabled();
   const [packages, setPackages] = useState<DataPackage[]>(initialPackages);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,7 +37,7 @@ export const useRealtimePackages = (initialPackages: DataPackage[] = []) => {
 
   usePollingRefresh(['data-packages', 'all'], refresh, { intervalMs: 30_000 });
 
-  return { packages, loading: false, error };
+  return { packages: filterMtnBmi(packages, bmiEnabled), loading: false, error };
 };
 
 /**
@@ -59,8 +61,9 @@ export const useFetchRealtimePackages = (filters?: {
     refetchIntervalInBackground: false,
   });
 
+  const bmiEnabled = useMtnBmiEnabled();
   return {
-    packages: data ?? [],
+    packages: filterMtnBmi(data, bmiEnabled),
     loading: isLoading,
     error: error ? (error instanceof Error ? error.message : 'Failed to fetch packages') : null,
   };

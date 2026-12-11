@@ -140,14 +140,14 @@ export const DATA_GUIDES = [
 
   {
     slug: "how-to-use-ussd-365-778-to-buy-data",
-    h1: "How to Use USSD *365*778# to Buy Data (No Internet Needed)",
-    metaTitle: "How to Use USSD *365*778# to Buy Data in Ghana",
+    h1: "How to Use USSD *800*29# to Buy Data (No Internet Needed)",
+    metaTitle: "How to Use USSD *800*29# to Buy Data in Ghana",
     description:
-      "Buy data in Ghana without internet using USSD *365*778#. Step-by-step instructions, what you need and what to do if it fails. Read the guide.",
-    keywords: ["USSD data Ghana", "buy data without internet", "*365*778#", "buy data online Ghana"],
+      "Buy data in Ghana without internet using USSD *800*29#. Step-by-step instructions, what you need and what to do if it fails. Read the guide.",
+    keywords: ["USSD data Ghana", "buy data without internet", "*800*29#", "buy data online Ghana"],
     updated: "2026-11-25",
     intro: [
-      "You do not always need an internet connection to buy data. With USSD you dial a short code on your phone and follow the menu. This guide explains how to use the JustBuy GH data USSD code, *365*778#.",
+      "You do not always need an internet connection to buy data. With USSD you dial a short code on your phone and follow the menu. This guide explains how to use the JustBuy GH data USSD code, *800*29#.",
     ],
     sections: [
       {
@@ -166,9 +166,9 @@ export const DATA_GUIDES = [
         ],
       },
       {
-        h2: "Step-by-step: how to buy data with *365*778#",
+        h2: "Step-by-step: how to buy data with *800*29#",
         bullets: [
-          "Dial *365*778# on your phone and press call.",
+          "Dial *800*29# on your phone and press call.",
           "Enter the access code if it is requested.",
           "Choose the network and the bundle you want from the menu.",
           "Enter the receiving phone number and confirm.",
@@ -186,7 +186,7 @@ export const DATA_GUIDES = [
         h2: "If the USSD code does not work",
         bullets: [
           "Check that you have network signal and dial the code again.",
-          "Confirm that you typed *365*778# exactly.",
+          "Confirm that you typed *800*29# exactly.",
           "Check your mobile money balance.",
           "Wait a few minutes before retrying, in case a prompt is still pending.",
           "If it still fails, buy on the website or contact support.",
@@ -194,7 +194,7 @@ export const DATA_GUIDES = [
       },
     ],
     faqs: [
-      { q: "What is the USSD code for buying data on JustBuy GH?", a: "Dial *365*778# on your phone." },
+      { q: "What is the USSD code for buying data on JustBuy GH?", a: "Dial *800*29# on your phone." },
       { q: "Do I need internet to use it?", a: "No. USSD works without mobile data." },
       { q: "Can I use it on any phone?", a: "Yes, including basic phones, as long as you have network signal." },
       { q: "Do I pay with MoMo?", a: "Yes. You approve a mobile money prompt on your phone." },

@@ -1,3 +1,4 @@
+import { ORDER_PUBLIC_COLUMNS } from "../lib/publicColumns";
 import PackageStatusIndicator from "@/components/PackageStatusIndicator";
 import DashboardTutorial, { SUBSUBAGENT_TUTORIAL } from "@/components/DashboardTutorial";
 import FlyerTabs from "@/components/FlyerExtras";
@@ -12,16 +13,10 @@ import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
   import { getWithdrawalPauseMessage } from "@/lib/withdrawalControls";
 import { debitOwnWallet, refundFailedOrder, creditUpline, newOrderId } from "@/lib/wallet";
    import PromoCodesPanel from "@/components/PromoCodesPanel";
-import { refundStorefrontOrder } from "@/services/paystackRefund";
 import { verifyHubtelMsisdn } from "@/services/hubtelService";
 import { useAuth } from "@/hooks/useAuth";
 import { OrderStatusBadge } from "@/components/OrderStatusBadge";
-import { RefundStatusCell } from "@/components/RefundStatusCell";
-import { StoreRefundInfoBox } from "@/components/StoreRefundInfoBox";
-import { StoreRefundOrderDetails } from "@/components/StoreRefundOrderDetails";
-import { StoreSocialBoostRefunds } from "@/components/StoreSocialBoostRefunds";
-import { useStorefrontRefunds } from "@/hooks/useStorefrontRefunds";
-import { Navigate, Link, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -80,6 +75,8 @@ import ScheduleDataPurchase from "@/components/ScheduleDataPurchase";
 import NotificationPopup from "@/components/NotificationPopup";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { USSD_CODES } from "@/lib/ussdCodes";
+import { isUssdOrder } from "@/lib/orderSource";
 import { withStorePrivateDetail, fetchWalletBalance } from "@/lib/storePrivateDetails";
 
 // Helper function to get current order stage
@@ -120,6 +117,8 @@ interface SubagentStore {
 }
 
 interface Order {
+  source?: string | null;
+  paystack_reference?: string | null;
   id: string;
   customer_number: string;
   network: string;
@@ -205,9 +204,6 @@ const SubSubagentDashboard = () => {
   const [reportOrder, setReportOrder] = useState<any | null>(null);
   const [allRefundedOrders, setAllRefundedOrders] = useState<Order[]>([]);
   const [refundedOrdersTotal, setRefundedOrdersTotal] = useState(0);
-  const [refundingOwnOrderId, setRefundingOwnOrderId] = useState<string | null>(null);
-  const [initiatedOwnRefundIds, setInitiatedOwnRefundIds] = useState<Set<string>>(new Set());
-  const { refundsByOrderId, setOptimisticRefund, clearRefund } = useStorefrontRefunds(subagentStore?.id);
   const [withdrawals, setWithdrawals] = useState<WithdrawalRequest[]>([]);
   const [totalOrderCount, setTotalOrderCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -265,7 +261,7 @@ const SubSubagentDashboard = () => {
   const [editedPrices, setEditedPrices] = useState<Record<string, number | string>>({});
   const [markupPercent, setMarkupPercent] = useState("");
   const [networkFilter, setNetworkFilter] = useState("mtn");
-
+ const [telecelPackageType, setTelecelPackageType] = useState<"cheap" | "special">("cheap");
   const [savingPrices, setSavingPrices] = useState(false);
   // Wallet top-up (Paystack) state
   const [paystackTopupAmount, setPaystackTopupAmount] = useState("");
@@ -357,40 +353,6 @@ const SubSubagentDashboard = () => {
 
   const getAvailableBalance = () => availableWalletBalance;
 
-  const processOwnStorefrontRefund = async (order: any) => {
-    const paystackReference = String(order.paystack_reference || order.reference || "").trim();
-    const amount = Number(order.amount || order.selling_price || 0);
-    if (!paystackReference || amount <= 0) {
-      toast({ title: "Refund unavailable", description: "This order is missing its Paystack reference or amount.", variant: "destructive" });
-      return;
-    }
-  const confirmed = window.confirm("What you need to do: Nothing — no need to re-order or re-pay. Just wait; it delivers once it’s cleared. If you’d rather have a refund, contact support. ⚠️ Note: taking the refund removes this number from the batch we re-submit, so it won’t be delivered later.\n\nContinue with cancel and refund?");
-  if (!confirmed) return;
-  setRefundingOwnOrderId(order.id);
-  setInitiatedOwnRefundIds((current) => new Set(current).add(order.id));
-  setOptimisticRefund(order.id, {
-    status: "pending",
-    amount,
-    paystack_reference: paystackReference,
-    reason: "Direct sub-subagent storefront customer refund",
-    created_at: new Date().toISOString(),
-    processed_at: null,
-  });
-  try {
-  const result = await refundStorefrontOrder({ orderId: order.id, actorRole: "sub_subagent", storefrontId: subagentStore!.id, amount, paystackReference, phone: order.customer_number, reason: "Direct sub-subagent storefront customer refund" });
-  toast({ title: "Refund through Paystack submitted", description: result.message });
-  } catch (error: any) {
-  setInitiatedOwnRefundIds((current) => {
-  const next = new Set(current);
-  next.delete(order.id);
-  return next;
-  });
-  clearRefund(order.id);
-  toast({ title: "Refund failed", description: error?.message || "Unable to submit refund.", variant: "destructive" });
-  } finally {
-  setRefundingOwnOrderId(null);
-  }
-  };
 
   useEffect(() => {
     // For sub-subagents: use store_id from URL (after registration) or user's stored data
@@ -549,11 +511,9 @@ const SubSubagentDashboard = () => {
       // If we have a resolved store id, load directly by id
       if (resolvedStoreId) {
         console.log("[v0] SubagentDashboard - Loading by storeId:", resolvedStoreId);
-        const { data: storeData, error: storeErr } = await supabase
-          .from("sub_subagent_stores")
-          .select("id, store_name, whatsapp_number, support_number, approved, created_at, whatsapp_group, updated_at, subagent_store_id, agent_store_id, topup_reference, custom_domain, custom_domain_status")
-          .eq("id", resolvedStoreId)
-          .single();
+        const { data: storeRowsById, error: storeErr } = await (supabase as any)
+          .rpc("get_sub_subagent_stores_private", { p_ids: [resolvedStoreId] });
+        const storeData = storeRowsById?.[0];
 
         if (storeErr || !storeData) {
           console.error("[v0] Error fetching subagent store by ID:", storeErr);
@@ -581,7 +541,7 @@ const SubSubagentDashboard = () => {
           parentTemplatePricesResult,
           parentSubagentCostResult
         ] = await Promise.all([
-          supabase.from("orders").select("*").eq("sub_subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
+          supabase.from("orders").select(ORDER_PUBLIC_COLUMNS).eq("sub_subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
           supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", store.id).eq("requester_type", "sub_subagent").order("created_at", { ascending: false }),
           user?.id
     ? supabase.from("transfer_recipients").select("*").eq("user_id", user.id).eq("status", "active").order("created_at", { ascending: false })
@@ -635,7 +595,7 @@ const SubSubagentDashboard = () => {
         (parentSubagentCostResult.data || []).forEach((p: any) => {
           const pkg = (packagesResult.data || []).find((item: any) => item.id === p.package_id);
           const normalizedNetwork = String(pkg?.network || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
-          if (p.base_price !== null && p.base_price !== undefined) {
+          if (normalizedNetwork !== "telecel_special" && p.base_price !== null && p.base_price !== undefined) {
             basePriceMap[p.package_id] = Number(p.base_price);
             agentToSubMap[p.package_id] = Number(p.base_price);
           }
@@ -645,7 +605,7 @@ const SubSubagentDashboard = () => {
         (parentTemplatePricesResult.data || []).forEach((p: any) => {
           const pkg = (packagesResult.data || []).find((item: any) => item.id === p.package_id);
           const normalizedNetwork = String(pkg?.network || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
-          if (p.base_price !== null && p.base_price !== undefined) {
+          if (normalizedNetwork !== "telecel_special" && p.base_price !== null && p.base_price !== undefined) {
             basePriceMap[p.package_id] = Number(p.base_price);
           }
         });
@@ -676,10 +636,8 @@ const SubSubagentDashboard = () => {
         // Fetch subsubagent store first (needed for other queries)
         // Filter by user_id to ensure each subsubagent only sees their own store
         console.log("[v0] Querying sub_subagent_stores with user_id:", effectiveUserId);
-        const { data: storeData, error: storeErr } = await supabase
-          .from("sub_subagent_stores")
-          .select("id, store_name, whatsapp_number, support_number, approved, created_at, whatsapp_group, updated_at, subagent_store_id, agent_store_id, topup_reference, custom_domain, custom_domain_status")
-          .eq("user_id", effectiveUserId)
+        const { data: storeData, error: storeErr } = await (supabase as any)
+          .rpc("get_sub_subagent_stores_private", { p_user_ids: [effectiveUserId] })
           .order("created_at", { ascending: false });
 
         console.log("[v0] Store query result - error:", storeErr, "count:", storeData?.length);
@@ -716,7 +674,7 @@ const SubSubagentDashboard = () => {
           parentTemplatePricesResult,
           parentSubagentCostResult
         ] = await Promise.all([
-          supabase.from("orders").select("*").eq("sub_subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
+          supabase.from("orders").select(ORDER_PUBLIC_COLUMNS).eq("sub_subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
           supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", store.id).eq("requester_type", "sub_subagent").order("created_at", { ascending: false }),
           supabase.from("transfer_recipients").select("*").eq("user_id", effectiveUserId).eq("status", "active").order("created_at", { ascending: false }),
           supabase.from("data_packages").select("*, view_count").order("size_gb"),
@@ -756,7 +714,7 @@ const SubSubagentDashboard = () => {
         (parentSubagentCostResult.data || []).forEach((p: any) => {
           const pkg = (packagesResult.data || []).find((item: any) => item.id === p.package_id);
           const normalizedNetwork = String(pkg?.network || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
-          if (p.base_price !== null && p.base_price !== undefined) {
+          if (normalizedNetwork !== "telecel_special" && p.base_price !== null && p.base_price !== undefined) {
             basePriceMap[p.package_id] = Number(p.base_price);
             agentToSubMap[p.package_id] = Number(p.base_price);
           }
@@ -765,7 +723,7 @@ const SubSubagentDashboard = () => {
         (parentTemplatePricesResult.data || []).forEach((p: any) => {
           const pkg = (packagesResult.data || []).find((item: any) => item.id === p.package_id);
           const normalizedNetwork = String(pkg?.network || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
-          if (p.base_price !== null && p.base_price !== undefined) {
+          if (normalizedNetwork !== "telecel_special" && p.base_price !== null && p.base_price !== undefined) {
             basePriceMap[p.package_id] = Number(p.base_price);
           }
         });
@@ -1213,14 +1171,14 @@ const handleSaveStore = async () => {
 
   const filteredPackages = packages.filter(p => {
     // COMMENTED OUT: mashup packages deactivated
-    if (false && networkFilter === "mtn_mashup") {
+    if (networkFilter === "mtn_mashup") {
       return p.network === "mtn_mashup" || p.network === "mashup";
     }
     if (networkFilter === "airteltigo") {
       return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
     }
     const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
   });
 
@@ -1255,7 +1213,7 @@ const handleSaveStore = async () => {
     }
 
     const markup = parseFloat(markupPercent) / 100;
-    const networkName = networkFilter === "mtn" ? "MTN" : networkFilter === "mtn_express" ? "MTN Express" : networkFilter === "airteltigo" ? "AirtelTigo" : "Telecel";
+    const networkName = networkFilter === "mtn" ? "MTN" : networkFilter === "mtn_express" ? "MTN Express" : networkFilter === "airteltigo" ? "AirtelTigo" : networkFilter === "telecel" && telecelPackageType === "special" ? "Telecel Special" : "Telecel";
     
     filteredPackages.forEach(pkg => {
       const basePrice = basePrices[pkg.id] || pkg.price || 0;
@@ -1502,7 +1460,7 @@ const handleSaveStore = async () => {
     // COMMENTED OUT: mashup packages deactivated
     // For mashup packages, get datahubnet ID from the hardcoded mapping
     // This is because mashup uses a separate backend (datahubnet)
-    if (false && (buyingPkg.network === "mashup" || buyingPkg.network === "mtn_mashup") && buyingPkg.size_gb_text) {
+    if ((buyingPkg.network === "mashup" || buyingPkg.network === "mtn_mashup") && buyingPkg.size_gb_text) {
       // Datahubnet mapping for mashup packages
       const mashupMapping: Record<string, number> = {
           "1.7GB": 14,
@@ -1776,14 +1734,26 @@ const handleSaveStore = async () => {
     );
   }
 
-  // Redirect if not admin and no valid store
-  if (!isAdmin && !subagentStore) {
-    return <Navigate to="/" replace />;
-  }
-
-  // Redirect if not admin and store not approved
-  if (!isAdmin && !subagentStore?.approved) {
-    return <Navigate to="/pending-approval" replace />;
+  if (!isAdmin && (!subagentStore || !subagentStore.approved)) {
+    const missing = !subagentStore;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background px-4">
+        <Card className="border-border w-full max-w-md">
+          <CardContent className="pt-6 text-center space-y-4">
+            <p className="text-foreground font-semibold">
+              {missing ? (loadError || "We could not find your store.") : "Your store is awaiting approval."}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {missing
+                ? "Please refresh, or contact your agent if this keeps happening."
+                : "You will get access to your dashboard as soon as it is approved."}
+            </p>
+            <Button variant="hero" onClick={() => window.location.reload()}>Refresh</Button>
+            <Button variant="outline" onClick={signOut}>Sign Out</Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
   }
 
 return (
@@ -2040,21 +2010,22 @@ return (
                     <div className="text-center space-y-3">
                       <p className="text-xs text-muted-foreground">Your customers can buy data via USSD</p>
                       <div className="p-4 bg-primary/10 rounded-lg border border-primary/30">
-                        <p className="text-2xl font-bold font-mono text-primary">*365*778#</p>
+                        <p className="text-2xl font-bold font-mono text-primary mt-1">{USSD_CODES.tertiary}</p>
                         <p className="text-sm text-muted-foreground mt-2">Access Code:</p>
                         <p className="text-3xl font-bold font-mono text-foreground">{subagentStore.topup_reference}</p>
                       </div>
-                      <Button 
-                        variant="outline" 
-                        size="sm"
-                        className="w-full"
-                        onClick={() => {
-                          navigator.clipboard.writeText("*365*778#");
-                          toast({ title: "Copied!", description: "USSD code copied to clipboard" });
-                        }}
-                      >
-                        <Copy className="h-4 w-4 mr-2" /> Copy USSD Code
-                      </Button>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <Button 
+                          variant="outline" 
+                          size="sm"
+                          onClick={() => {
+                            navigator.clipboard.writeText(`${USSD_CODES.tertiary}`);
+                            toast({ title: "Copied!", description: `${USSD_CODES.tertiary} copied to clipboard` });
+                          }}
+                        >
+                          <Copy className="h-4 w-4 mr-2" /> Copy {USSD_CODES.tertiary}
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -2099,6 +2070,7 @@ return (
                             <TableHead>Base Cost</TableHead>
                             <TableHead>Profit</TableHead>
                             <TableHead>Payment Method</TableHead>
+                            <TableHead>Source</TableHead>
                             <TableHead>Order Status</TableHead>
                             <TableHead>Payment Status</TableHead>
                           </TableRow>
@@ -2134,6 +2106,7 @@ return (
                                   GHC{Number(profit).toFixed(2)}
                                 </TableCell>
                                 <TableCell className="capitalize text-sm">{order.payment_method === "wallet" ? "Wallet" : order.payment_method === "paystack" ? "Paystack" : order.payment_method || "Paystack"}</TableCell>
+                                <TableCell><Badge variant="outline" className="text-xs">{isUssdOrder(order) ? "USSD" : "Direct"}</Badge></TableCell>
                                 <TableCell>
                                   <OrderStatusBadge status={normalizeOrderStatus(order)} network={order.network} />
                                 </TableCell>
@@ -2187,7 +2160,7 @@ return (
               </CardContent>
             </Card>
             <DeliveryProgressCard selectedNetwork={networkFilter} />
-  <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} />
+  <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} packages={packages} />
   <ScheduleDataPurchase ownerType="subsubagent" ownerId={subagentStore?.id} variant="bar" />
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
               {filteredPackages.map(pkg => {
@@ -2345,7 +2318,7 @@ onClick={handleBuyContinue}
                                 {new Date(order.created_at).toLocaleString()}
                               </TableCell>
                               <TableCell>
-                                {normalizeOrderStatus(order) !== "refunded" ? (
+                                {normalizeOrderStatus(order) === "delivered" ? (
                                   (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setReportOrder(order)}>Report not received</Button>)
                                 ) : <span className="text-xs text-muted-foreground">—</span>}
                               </TableCell>
@@ -3144,7 +3117,7 @@ handleMobileNumberChange(digits);
                         </div>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {storeForm.show_ussd_on_storefront !== false ? "The USSD code (*365*778#) and your access code will be displayed on your storefront." : "USSD information will be hidden from your storefront."}
+                        {storeForm.show_ussd_on_storefront !== false ? `The USSD codes (${USSD_CODES.tertiary}) and your access code will be displayed on your storefront.` : "USSD information will be hidden from your storefront."}
                       </p>
                     </div>
                     <div className="border-t border-border pt-4 mt-4">
@@ -3236,94 +3209,54 @@ handleMobileNumberChange(digits);
 
           {/* =================== REFUNDS TAB =================== */}
           <TabsContent value="refunds" className="mt-0 space-y-6">
-            <StoreRefundInfoBox />
-            <Card className="border-orange-500/30 bg-orange-500/5">
+            <Card className="border-blue-500/30 bg-blue-500/5">
               <CardContent className="p-4">
-                <p className="text-sm text-orange-400">
-                  <strong>Refunds:</strong> These are your orders that have been marked as refunded by admin. Contact your subagent or admin if you need a refund credited back to your wallet.
-                </p>
+                <p className="text-sm font-semibold text-blue-400">Refunds are handled by the admin.</p>
+                <p className="text-xs text-blue-300/80 mt-1">If a customer needs a refund, contact support. Orders the admin has refunded are listed below for your records.</p>
               </CardContent>
             </Card>
-
-            {(() => {
-              const isRefunded = (o: Order) =>
-                o.fulfillment_status === "refunded" ||
-                o.status === "refunded" ||
-                (o.order_status || "").toLowerCase() === "refunded";
-
-              const refundedOrders = allRefundedOrders;
-
-              return (
-                <>
-                  <Card className="border-orange-500/30 bg-orange-500/5">
-                    <CardContent className="p-6">
-                      <div>
-                        <p className="text-xs text-muted-foreground">Total Refunded Orders</p>
-                        <p className="font-display text-3xl font-bold text-orange-400 mt-1">{refundedOrders.length}</p>
-                        <p className="text-xs text-muted-foreground mt-1">GHC {refundedOrdersTotal.toFixed(2)}</p>
-                      </div>
-                    </CardContent>
-                  </Card>
-
-                  {refundedOrders.length === 0 ? (
-                    <Card>
-                      <CardContent className="p-12 text-center">
-                        <RotateCcw className="h-10 w-10 mx-auto text-muted-foreground/30 mb-3" />
-                        <p className="text-muted-foreground">No refunded orders yet</p>
-                      </CardContent>
-                    </Card>
-                  ) : (
-                    <Card>
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>Date</TableHead>
-                            <TableHead>Phone</TableHead>
-                            <TableHead>Network</TableHead>
-                            <TableHead>Size</TableHead>
-                            <TableHead>Amount</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead>Customer Refund</TableHead>
-                            <TableHead>Details</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {refundedOrders.map((order: any) => (
-                            <TableRow key={order.id}>
-                              <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
-                                {order.created_at ? new Date(order.created_at).toLocaleDateString() : "—"}
-                              </TableCell>
-                              <TableCell className="font-medium">{order.customer_number}</TableCell>
-                              <TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</TableCell>
-                              <TableCell>{(order as any).size_gb_text || `${order.size_gb}GB`}</TableCell>
-                              <TableCell className="font-medium">GHS {Number(order.selling_price || order.amount || 0).toFixed(2)}</TableCell>
-                              <TableCell>
-                                <Badge className="text-xs bg-orange-500/20 text-orange-400 border border-orange-500/30">
-                                  Refunded
-                                </Badge>
-                              </TableCell>
-                              <TableCell>
-                                {refundsByOrderId[order.id] ? (
-                                  <RefundStatusCell refund={refundsByOrderId[order.id]} />
-                                ) : ["waiting", "number verifying", "number_verifying"].includes(String(order.status ?? order.fulfillment_status ?? order.order_status ?? "").toLowerCase()) && !(order as any).paystack_refund_id && !(order as any).refund_id ? (
-                                  <Button size="sm" variant="outline" disabled={refundingOwnOrderId === order.id || initiatedOwnRefundIds.has(order.id)} onClick={() => processOwnStorefrontRefund(order)}>
-                                    {refundingOwnOrderId === order.id ? "Processing..." : initiatedOwnRefundIds.has(order.id) ? "Refund initiated" : "Cancel & refund"}
-                                  </Button>
-                                ) : <span className="text-xs text-green-400">Refund submitted</span>}
-                              </TableCell>
-                              <TableCell>
-                                <StoreRefundOrderDetails order={order} ownStoreOrder />
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </Card>
-                  )}
-                </>
-              );
-            })()}
-            <StoreSocialBoostRefunds storeId={subagentStore?.id} />
+            <Card className="border-orange-500/30 bg-orange-500/5">
+              <CardContent className="p-6">
+                <p className="text-xs text-muted-foreground">Total Refunded Orders</p>
+                <p className="font-display text-3xl font-bold text-orange-400 mt-1">{allRefundedOrders.length}</p>
+                <p className="text-xs text-muted-foreground mt-1">GHC {refundedOrdersTotal.toFixed(2)}</p>
+              </CardContent>
+            </Card>
+            {allRefundedOrders.length === 0 ? (
+              <Card>
+                <CardContent className="p-12 text-center">
+                  <RotateCcw className="h-10 w-10 mx-auto text-muted-foreground/30 mb-3" />
+                  <p className="text-muted-foreground">No refunded orders yet</p>
+                </CardContent>
+              </Card>
+            ) : (
+              <Card>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Phone</TableHead>
+                      <TableHead>Network</TableHead>
+                      <TableHead>Size</TableHead>
+                      <TableHead>Amount</TableHead>
+                      <TableHead>Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {allRefundedOrders.map((order: any) => (
+                      <TableRow key={order.id}>
+                        <TableCell className="text-sm text-muted-foreground whitespace-nowrap">{order.created_at ? new Date(order.created_at).toLocaleDateString() : "—"}</TableCell>
+                        <TableCell className="font-medium">{order.customer_number}</TableCell>
+                        <TableCell className={isSpecialNetwork(order.network) ? "text-sm" : "uppercase text-sm"}>{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</TableCell>
+                        <TableCell>{order.size_gb_text || `${order.size_gb}GB`}</TableCell>
+                        <TableCell className="font-medium">GHS {Number(order.selling_price || order.amount || 0).toFixed(2)}</TableCell>
+                        <TableCell><Badge className="text-xs bg-orange-500/20 text-orange-400 border border-orange-500/30">Refunded</Badge></TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
+            )}
           </TabsContent>
 
           {/* ─────────── AFA REGISTRATION PRICING ─────────── */}

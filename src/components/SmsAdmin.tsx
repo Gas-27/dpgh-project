@@ -9,7 +9,8 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import AdminPricingManager from "@/components/AdminPricingManager";
-import { Check, Clock, Copy, Loader2, Plus, RefreshCw, Search, Trash2, Video, X } from "lucide-react";
+import SmsProviderCard from "@/components/SmsProviderCard";
+import { Check, Clock, Copy, Info, Loader2, Plus, RefreshCw, Search, Trash2, Video, X } from "lucide-react";
 
 type BlockedSender = { id: string; sender_id: string; reason: string | null; created_at: string };
 
@@ -24,7 +25,23 @@ type SenderRow = {
   reviewed_at: string | null;
   phone_number?: string | null;
   source?: string | null;
+  moolre_status?: string | null;
+  moolre_submitted_at?: string | null;
 };
+
+const ALWAYS_TXTCONNECT = ["BUYNOW", "EVENT WAVES", "GAMEHUB"];
+
+function MoolreBadge({ status }: { status?: string | null }) {
+  const value = (status ?? "").toLowerCase();
+  if (value === "approved") return <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/15 text-emerald-600">Approved</Badge>;
+  if (value === "pending") return <Badge variant="outline" className="border-amber-500/30 bg-amber-500/15 text-amber-600">Pending</Badge>;
+  if (value === "rejected") return <Badge variant="outline" className="border-red-500/30 bg-red-500/15 text-red-600">Rejected - uses TxtConnect</Badge>;
+  if (value === "submit_failed") return <Badge variant="outline" className="border-red-500/30 bg-red-500/15 text-red-600">Not submitted</Badge>;
+  return <Badge variant="outline" className="text-muted-foreground">Not on Moolre</Badge>;
+}
+
+const gatewayFor = (row: SenderRow) =>
+  (row.moolre_status ?? "").toLowerCase() === "approved" && !ALWAYS_TXTCONNECT.includes(row.sender_id.trim().toUpperCase()) ? "Moolre" : "TxtConnect";
 
 const statusStyles: Record<SenderRow["status"], string> = {
   pending: "bg-amber-500/15 text-amber-600 border-amber-500/30",
@@ -58,7 +75,10 @@ export default function SmsAdmin() {
     setLoading(true);
     const { data, error } = await supabase.rpc("admin_list_sms_sender_ids");
     if (error) toast({ title: "Could not load sender IDs", description: error.message, variant: "destructive" });
-    setSenders((data || []) as SenderRow[]);
+    const rows = (data || []) as SenderRow[];
+    const { data: moolreRows } = await (supabase as any).from("sms_sender_ids").select("id,moolre_status,moolre_submitted_at");
+    const moolreById = new Map<string, { moolre_status: string | null; moolre_submitted_at: string | null }>(((moolreRows ?? []) as { id: string; moolre_status: string | null; moolre_submitted_at: string | null }[]).map((item) => [item.id, item]));
+    setSenders(rows.map((row) => ({ ...row, moolre_status: row.moolre_status ?? moolreById.get(row.id)?.moolre_status ?? null, moolre_submitted_at: moolreById.get(row.id)?.moolre_submitted_at ?? null })));
     const { data: blocked } = await supabase.rpc("admin_list_blocked_sms_senders");
     setBlockedSenders((blocked || []) as BlockedSender[]);
     const { data: settings } = await supabase.from("sms_settings").select("video_url,dashboard_video_url,packages_video_url,dashboard_link_url,packages_link_url").eq("id", true).maybeSingle();
@@ -118,8 +138,12 @@ export default function SmsAdmin() {
 
   const addBlocked = async () => {
     const value = blockedSender.trim().toUpperCase();
-    if (!/^[A-Z0-9 ]{3,11}$/.test(value)) {
-      toast({ title: "Invalid sender ID", description: "Use 3-11 letters, numbers, or spaces.", variant: "destructive" });
+    if (value.length > 10) {
+      toast({ title: "Invalid sender ID", description: "Sender ID can be at most 10 characters", variant: "destructive" });
+      return;
+    }
+    if (!/^[A-Z0-9 ]{3,10}$/.test(value)) {
+      toast({ title: "Invalid sender ID", description: "Use 3-10 letters, numbers, or spaces.", variant: "destructive" });
       return;
     }
     setSavingBlocked(true);
@@ -138,8 +162,12 @@ export default function SmsAdmin() {
 
   const addGlobal = async () => {
     const value = newSender.trim().toUpperCase();
-    if (!/^[A-Z0-9 ]{3,11}$/.test(value)) {
-      toast({ title: "Invalid sender ID", description: "Use 3-11 letters, numbers, or spaces.", variant: "destructive" });
+    if (value.length > 10) {
+      toast({ title: "Invalid sender ID", description: "Sender ID can be at most 10 characters", variant: "destructive" });
+      return;
+    }
+    if (!/^[A-Z0-9 ]{3,10}$/.test(value)) {
+      toast({ title: "Invalid sender ID", description: "Use 3-10 letters, numbers, or spaces.", variant: "destructive" });
       return;
     }
     setAdding(true);
@@ -168,7 +196,7 @@ export default function SmsAdmin() {
   const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      toast({ title: "Copied", description: `${text} copied. Send it to your SMS provider for approval.` });
+      toast({ title: "Copied", description: `${text} copied to the clipboard.` });
     } catch {
       toast({ title: "Copy failed", description: "Copy manually instead.", variant: "destructive" });
     }
@@ -179,6 +207,7 @@ export default function SmsAdmin() {
 
   return (
     <div className="space-y-6">
+      <SmsProviderCard />
       <Card className="border-border">
         <CardHeader>
           <div className="flex items-center justify-between gap-2">
@@ -194,12 +223,16 @@ export default function SmsAdmin() {
           </div>
         </CardHeader>
         <CardContent>
+          <div role="note" className="mb-3 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <p>Your sender ID cannot be only a person&apos;s name (for example KWAME or AMA SERWAA). The networks (MTN and others) reject personal names because they can be used to scam people. Use your business, shop or brand name instead, for example KWAME DATA or AMA STORES. Maximum 10 characters: letters, numbers and spaces only.</p>
+          </div>
           <div className="flex flex-col gap-2 sm:flex-row">
             <Input
               value={newSender}
-              maxLength={11}
+              maxLength={10}
               onChange={(e) => setNewSender(e.target.value.toUpperCase())}
-              placeholder="e.g. MY STORE (max 11 chars)"
+              placeholder="e.g. MY STORE (max 10 chars)"
             />
             <Button onClick={() => void addGlobal()} disabled={adding} className="shrink-0">
               {adding ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
@@ -212,7 +245,7 @@ export default function SmsAdmin() {
       <Card className="border-border">
         <CardHeader><CardTitle>Blocked Sender IDs</CardTitle><CardDescription>Locked IDs cannot be submitted for approval or used to send SMS.</CardDescription></CardHeader>
         <CardContent className="flex flex-col gap-3">
-          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]"><Input value={blockedSender} maxLength={11} onChange={(e) => setBlockedSender(e.target.value.toUpperCase())} placeholder="Sender ID to block" /><Input value={blockedReason} onChange={(e) => setBlockedReason(e.target.value)} placeholder="Reason (optional)" /><Button onClick={() => void addBlocked()} disabled={savingBlocked}>{savingBlocked ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <X className="mr-2 h-4 w-4" />}Block sender</Button></div>
+          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]"><Input value={blockedSender} maxLength={10} onChange={(e) => setBlockedSender(e.target.value.toUpperCase())} placeholder="Sender ID to block" /><Input value={blockedReason} onChange={(e) => setBlockedReason(e.target.value)} placeholder="Reason (optional)" /><Button onClick={() => void addBlocked()} disabled={savingBlocked}>{savingBlocked ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <X className="mr-2 h-4 w-4" />}Block sender</Button></div>
           {blockedSenders.map((row) => <div key={row.id} className="flex items-center justify-between gap-3 rounded-lg border p-3"><div><span className="font-mono font-semibold">{row.sender_id}</span>{row.reason && <p className="text-xs text-muted-foreground">{row.reason}</p>}</div><Button size="sm" variant="outline" onClick={() => void removeBlocked(row)}>Unblock</Button></div>)}
           {!blockedSenders.length && <p className="text-sm text-muted-foreground">No sender IDs are blocked.</p>}
         </CardContent>
@@ -252,7 +285,7 @@ export default function SmsAdmin() {
           <CardTitle className="flex items-center gap-2">
             <Clock className="h-5 w-5 text-amber-500" /> Pending Approval ({pending.length})
           </CardTitle>
-          <CardDescription>Copy sender IDs to your SMS provider, then approve, reject, or delete one or more submissions.</CardDescription>
+          <CardDescription>Approve, reject, or delete one or more submissions.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input value={pendingSearch} onChange={(e) => setPendingSearch(e.target.value)} placeholder="Search pending sender IDs or email" className="pl-9" /></div>
@@ -312,6 +345,11 @@ export default function SmsAdmin() {
                   <Badge variant="outline" className={statusStyles[row.status]}>{row.status}</Badge>
                   {row.is_global && <Badge variant="secondary" className="text-[10px]">Global</Badge>}
                   {row.source === "api" && <Badge variant="secondary" className="text-[10px]">API</Badge>}
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <span>Moolre:</span><MoolreBadge status={row.moolre_status} />
+                  <span>{row.moolre_submitted_at ? `submitted ${new Date(row.moolre_submitted_at).toLocaleString()}` : "not submitted"}</span>
+                  <span>Gateway:</span><span className="font-medium text-foreground">{gatewayFor(row)}</span>
                 </div>
                 <p className="truncate text-xs text-muted-foreground">
                   {row.is_global ? "Available to everyone" : row.user_email || row.phone_number || "Unknown user"}

@@ -21,6 +21,8 @@ interface AFAReport {
   notes?: string;
   screenshot_url?: string;
   status: 'pending' | 'resolved';
+  source?: string | null;
+  external_reference?: string | null;
   created_at: string;
   afa_registrations?: { customer_name: string; customer_phone: string; registration_status: string };
 }
@@ -37,8 +39,10 @@ interface AFARegistration {
   registration_status: string;
   afa_package_id: string;
   afa_ref_id?: string;
+  dispatch_error?: string | null;
+  source?: string | null;
   agent_profit?: number;
-  payment_reference?: string;
+  paystack_reference?: string | null;
   agent_store_id?: string;
   subagent_store_id?: string;
   store_name?: string;
@@ -53,6 +57,7 @@ export default function AdminAFABundleRegistrations() {
   const [searching, setSearching] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [retrying, setRetrying] = useState<string | null>(null);
+  const [dispatching, setDispatching] = useState<string | null>(null);
   const [reports, setReports] = useState<AFAReport[]>([]);
   const [reportsLoading, setReportsLoading] = useState(false);
   const [resolvingReport, setResolvingReport] = useState<string | null>(null);
@@ -163,6 +168,32 @@ export default function AdminAFABundleRegistrations() {
     document.body.removeChild(link);
 
     toast({ title: 'Success', description: 'Registrations exported to CSV' });
+  };
+
+  const handleSendToProvider = async (registrationId: string) => {
+    setDispatching(registrationId);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error('Your session has expired. Please sign in again.');
+      const { data, error } = await supabase.functions.invoke('afa-dispatch', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: { registration_id: registrationId, force: true },
+      });
+      if (error) throw error;
+      const result = (data as any)?.result;
+      if (result === 'sent') {
+        toast({ title: 'Sent to provider', description: 'Registration was sent successfully.' });
+      } else {
+        toast({ title: 'Not sent', description: (data as any)?.error || (data as any)?.dispatch_error || `Result: ${result ?? 'unknown'}`, variant: 'destructive' });
+      }
+      await fetchRegistrations();
+    } catch (err: any) {
+      toast({ title: 'Error', description: err?.message || 'Failed to send to provider', variant: 'destructive' });
+    } finally {
+      setDispatching(null);
+    }
   };
 
   const handleRetry = async (registrationId: string) => {
@@ -287,7 +318,16 @@ export default function AdminAFABundleRegistrations() {
                     <TableCell className="text-sm">{(reg as any).occupation || '—'}</TableCell>
                     <TableCell className="text-sm">{reg.store_name}</TableCell>
                     <TableCell>GHC{reg.amount_paid?.toFixed(2) || '0.00'}</TableCell>
-                    <TableCell>{getStatusBadge(reg.registration_status)}</TableCell>
+                    <TableCell>
+                      {getStatusBadge(reg.registration_status)}
+                      {reg.dispatch_error && <p className="mt-1 max-w-[220px] text-xs text-destructive break-words">{reg.dispatch_error}</p>}
+                      {!reg.afa_ref_id && ((reg.registration_status === 'pending' && reg.source === 'wallet') || (reg.registration_status === 'processing' && !reg.source && !!reg.paystack_reference)) && (
+                        <Button size="sm" variant="outline" className="mt-1 gap-1" disabled={dispatching === reg.id} onClick={() => handleSendToProvider(reg.id)}>
+                          {dispatching === reg.id && <Loader2 className="h-4 w-4 animate-spin" />}
+                          Send to provider
+                        </Button>
+                      )}
+                    </TableCell>
                     <TableCell>
                       {reg.registration_status === 'failed' ? (
                         <Button
@@ -401,7 +441,10 @@ export default function AdminAFABundleRegistrations() {
                 <TableBody>
                   {reports.map(r => (
                     <TableRow key={r.id}>
-                      <TableCell className="text-sm">{new Date(r.created_at).toLocaleDateString()}</TableCell>
+                      <TableCell className="text-sm">
+                        {new Date(r.created_at).toLocaleDateString()}
+                        {r.source === 'api' && <Badge variant="outline" className="ml-2 text-[10px]">API</Badge>}
+                      </TableCell>
                       <TableCell className="font-medium">{r.customer_phone}</TableCell>
                       <TableCell>{r.customer_name || r.afa_registrations?.customer_name || '—'}</TableCell>
                       <TableCell>
@@ -409,7 +452,12 @@ export default function AdminAFABundleRegistrations() {
                           ? <Badge className="bg-green-600 text-white">Yes</Badge>
                           : <Badge variant="destructive">No</Badge>}
                       </TableCell>
-                      <TableCell className="text-sm max-w-xs truncate">{r.notes || '—'}</TableCell>
+                      <TableCell className="text-sm max-w-xs">
+                        <div className="truncate">{r.notes || '—'}</div>
+                        {r.external_reference && (
+                          <div className="text-xs text-muted-foreground">API ticket: {r.external_reference}</div>
+                        )}
+                      </TableCell>
                       <TableCell>
                         {r.screenshot_url ? (
                           <a href={r.screenshot_url} target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline text-xs">

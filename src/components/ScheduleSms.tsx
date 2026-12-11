@@ -3,6 +3,7 @@ import { CalendarClock, Loader2, Pause, Play, Trash2, Upload, Wallet } from "luc
 import OrderContactPicker from "@/components/OrderContactPicker";
 import SmsNumberGenerator from "@/components/SmsNumberGenerator";
 import { extractNumbers, extractNumbersFromFiles, normalizeGh } from "@/lib/smsRecipients";
+import { SMS_BLOCKED_NOTE, SMS_SINGLE_PAGE, countSmsCharacters, countSmsPages, sanitizeSmsText } from "@/lib/smsText";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,6 @@ type Schedule = {
 };
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const PAGE_SIZE = 160;
 
 type Audience = "all" | "recent" | "inactive";
 
@@ -45,6 +45,7 @@ export default function ScheduleSms({ ownerType, ownerId }: Props) {
   const [senderId, setSenderId] = useState("");
   const [recipientsText, setRecipientsText] = useState("");
   const [message, setMessage] = useState("");
+  const [blockedNote, setBlockedNote] = useState(false);
   const [frequency, setFrequency] = useState<Frequency>("once");
   const [runAt, setRunAt] = useState("");
   const [runTime, setRunTime] = useState("08:00");
@@ -113,8 +114,8 @@ export default function ScheduleSms({ ownerType, ownerId }: Props) {
   };
 
   const numbers = useMemo(() => extractNumbers(recipientsText), [recipientsText]);
-  const units = useMemo(() => Array.from(message).reduce((total, ch) => total + (ch.codePointAt(0)! > 0xffff ? 2 : 1), 0), [message]);
-  const pages = Math.max(1, Math.ceil(units / PAGE_SIZE));
+  const units = useMemo(() => countSmsCharacters(message), [message]);
+  const pages = countSmsPages(units);
   const costPerRun = contactPrice * numbers.length + pagePrice * pages;
   const lowBalance = balance !== null && numbers.length > 0 && message.trim().length > 0 && balance < costPerRun;
 
@@ -272,8 +273,9 @@ export default function ScheduleSms({ ownerType, ownerId }: Props) {
 
           <div className="space-y-2">
             <Label htmlFor="sched-message">Message</Label>
-            <Textarea id="sched-message" rows={4} maxLength={1600} placeholder="Type your message" value={message} onChange={(e) => setMessage(e.target.value)} />
-            <p className="text-xs text-muted-foreground">{units} characters, {pages} page{pages === 1 ? "" : "s"}</p>
+            <Textarea id="sched-message" rows={4} maxLength={1600} placeholder="Type your message" value={message} onChange={(e) => { const { text, removed } = sanitizeSmsText(e.target.value); setBlockedNote(removed.length > 0); setMessage(text); }} />
+            {blockedNote && <p className="text-xs font-medium text-destructive" role="alert">{SMS_BLOCKED_NOTE}</p>}
+            <p className={units > SMS_SINGLE_PAGE ? "text-xs font-medium text-amber-600" : "text-xs text-muted-foreground"}>{units} / {SMS_SINGLE_PAGE} characters · {pages} page{pages === 1 ? "" : "s"}{units > SMS_SINGLE_PAGE ? " (longer messages cost more)" : ""}</p>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
