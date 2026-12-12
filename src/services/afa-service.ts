@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { AFA_PUBLIC_COLUMNS } from '@/lib/publicColumns';
 
 /**
  * AFA Service - Handles integration with AFA provider API
@@ -112,7 +113,7 @@ export const registerAFA = async (
         ...(data.subagent_store_id ? { subagent_store_id: data.subagent_store_id } : storeType === 'subagent' ? { subagent_store_id: storeId } : {}),
         ...(data.subsubagent_store_id ? { subsubagent_store_id: data.subsubagent_store_id } : storeType === 'subsubagent' ? { subsubagent_store_id: storeId } : {}),
       })
-      .select();
+      .select(AFA_PUBLIC_COLUMNS);
 
     if (dbError) {
       console.error('[AFA] Database error:', dbError);
@@ -348,8 +349,8 @@ export const retryAFARegistration = async (
 ): Promise<AFARegistrationResponse> => {
   try {
     // Fetch the registration details
-    const { data: registration, error: fetchError } = await supabase
-      .from('afa_registrations')
+    const { data: registration, error: fetchError } = await (supabase as any)
+      .from('admin_afa_registrations')
       .select('*')
       .eq('id', registrationId)
       .single();

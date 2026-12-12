@@ -22,7 +22,7 @@ export default function SmsProviderCard() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data, error } = await (supabase as any).from("app_settings").select("id, sms_provider").limit(1).maybeSingle();
+    const { data, error } = await (supabase as any).from("admin_app_settings").select("id, sms_provider").limit(1).maybeSingle();
     if (error) {
       toast({ title: "Could not load SMS provider", description: error.message, variant: "destructive" });
     } else if (data) {

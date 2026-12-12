@@ -203,7 +203,7 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
         } catch {
           // use direct query below
         }
-        const { data } = await supabase.from("orders").select("id, network, size_gb, package_id, amount, status, order_status, fulfillment_status, created_at, updated_at, agent_store_id, subagent_store_id, customer_id, customer_number, fulfillment_provider, purchase_provider, provider_attempts").in("id", chunk);
+        const { data } = await (supabase as any).from("admin_orders").select("id, network, size_gb, package_id, amount, status, order_status, fulfillment_status, created_at, updated_at, agent_store_id, subagent_store_id, customer_id, customer_number, fulfillment_provider, purchase_provider, provider_attempts").in("id", chunk);
         return data ?? [];
       };
       const ordersPromise = orderChunks.length

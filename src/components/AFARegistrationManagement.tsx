@@ -65,8 +65,8 @@ export default function AFARegistrationManagement() {
       setPackages(packagesData || []);
 
       // Fetch AFA registrations
-      const { data: registrationsData, error: registrationsError } = await supabase
-        .from('afa_registrations')
+      const { data: registrationsData, error: registrationsError } = await (supabase as any)
+        .from('admin_afa_registrations')
         .select('*')
         .order('created_at', { ascending: false });
 
