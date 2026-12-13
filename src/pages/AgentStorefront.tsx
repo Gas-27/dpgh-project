@@ -8,7 +8,7 @@ import { cachedQuery } from "@/lib/cachedQuery";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
 import { DOMAINS } from "@/config/domains";
-import { getStoreNameFromSubdomain, findStoreByName, fetchAllStores } from "@/utils/storeUtils";
+import { getStoreNameFromSubdomain, findStoreByName, fetchAllStores, PUBLIC_AGENT_STORE_COLUMNS } from "@/utils/storeUtils";
 import { SUBAGENT_STOREFRONT_COLUMNS } from "@/lib/storePrivateDetails";
 import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { isFinalOrder } from "@/lib/orderPolling";
@@ -900,7 +900,7 @@ const AgentStorefront = () => {
     const isSubagent = !!(store as any).is_subagent_store;
     const { data } = isSubagent
       ? await supabase.from("subagent_stores").select(SUBAGENT_STOREFRONT_COLUMNS).eq("id", store.id).maybeSingle()
-      : await supabase.from("agent_stores").select("*").eq("id", store.id).maybeSingle();
+      : await supabase.from("agent_stores").select(PUBLIC_AGENT_STORE_COLUMNS).eq("id", store.id).maybeSingle();
     const newData = data as any;
     if (!newData) return;
     setStore(prev => prev ? {
