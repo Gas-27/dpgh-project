@@ -16,6 +16,7 @@ import PaymentDialog from "@/components/PaymentDialog";
 import PaymentVerifier from "@/components/PaymentVerifier";
 import WhatsAppFloatingButton from "@/components/WhatsAppFloatingButton";
 import WhatsAppChannelPopup from "@/components/WhatsAppChannelPopup";
+import WhatsAppChannelBanner from "@/components/WhatsAppChannelBanner";
 import FreeDataPromoButton from "@/components/FreeDataPromoButton";
 import DigitalServicesCatalog, { Service } from "@/components/DigitalServicesCatalog";
 import ServicePurchaseDialog from "@/components/ServicePurchaseDialog";
@@ -1512,6 +1513,7 @@ const searchOrders = async (input?: string) => {
     <div className="storefront-readable min-h-screen bg-background">
       <NotificationPopup surface="packages" />
       <Navbar />
+      <WhatsAppChannelBanner className="mt-16" />
       <div className="container pt-24 pb-16">
         <h2 className="font-display text-3xl md:text-4xl font-bold text-center mb-2">Our <span className="text-primary">Products</span></h2>
         <p className="text-muted-foreground text-center mb-4">Choose a category and get connected instantly</p>

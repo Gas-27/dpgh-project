@@ -31,6 +31,8 @@ import ApiWeeklyTargetMeter from "@/components/ApiWeeklyTargetMeter";
 import PaymentVerifier from "@/components/PaymentVerifier";
   import WhatsAppFloatingButton from "@/components/WhatsAppFloatingButton";
   import WhatsAppChannelPopup from "@/components/WhatsAppChannelPopup";
+import WhatsAppChannelBanner from "@/components/WhatsAppChannelBanner";
+import WhatsAppChannelCard from "@/components/WhatsAppChannelCard";
 import AnnouncementTicker from "@/components/AnnouncementTicker";
 import SenderIdApprovedPopup from "@/components/SenderIdApprovedPopup";
 import BecomeAgentLoginPopup from "@/components/BecomeAgentLoginPopup";
@@ -2998,6 +3000,7 @@ return (
   <NotificationPopup surface="user-dashboard" />
   <ReportNotificationBadge onViewReport={() => setActiveMenu("reports")} />
       <Navbar />
+      <WhatsAppChannelBanner className="mt-16" />
 
       {isImpersonating && (
         <div className="fixed top-16 left-0 right-0 z-50 bg-yellow-500 text-black px-4 py-2 flex items-center justify-between text-sm font-medium">
@@ -3174,7 +3177,7 @@ return (
 
       {/* Buy Package Dialog */}
       <Dialog open={buyDialogOpen} onOpenChange={setBuyDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{isSpecialNetwork(buyPkg?.network) ? `Buy ${getPackageDisplayName(buyPkg)} ${getNetworkLabel(buyPkg?.network)}` : `Buy ${buyPkg?.size_gb}GB Package`}</DialogTitle>
           </DialogHeader>
@@ -3253,6 +3256,8 @@ return (
                 </div>
               </div>
 
+              <WhatsAppChannelCard />
+
               <Button
                 onClick={async () => {
                   if (!buyPhone || !isValidPhoneLength(buyPhone)) {
@@ -3290,6 +3295,8 @@ return (
                 )}
                 <p className="text-sm"><span className="text-muted-foreground">Payment:</span> {buyPaymentMethod === "wallet" ? "Wallet (No fee)" : "Paystack"}</p>
               </div>
+
+              <WhatsAppChannelCard buttonLabel="Join Now" />
 
               <div className="flex gap-2">
                 <Button onClick={() => setBuyStep("phone")} variant="outline" className="flex-1">

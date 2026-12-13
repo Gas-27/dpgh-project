@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import NotificationPopup from "@/components/NotificationPopup";
 import Navbar from "@/components/Navbar";
+import WhatsAppChannelBanner from "@/components/WhatsAppChannelBanner";
 import HeroSection from "@/components/HeroSection";
 import TrustTicker from "@/components/TrustTicker";
 import ServicesSection from "@/components/ServicesSection";
@@ -40,6 +41,7 @@ const Index = () => {
       })()} />
       <NotificationPopup />
       <Navbar />
+      <WhatsAppChannelBanner className="mt-16" />
       <main id="main-content">
         <HeroSection />
         <TrustTicker />
