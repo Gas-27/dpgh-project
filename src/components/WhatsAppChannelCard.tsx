@@ -10,24 +10,22 @@ export const WhatsAppGlyph = ({ className }: { className?: string }) => (
 );
 
 /** Compact "Join Our WhatsApp Channel" card shown inside the buy dialogs of the user and agent dashboards. */
-export default function WhatsAppChannelCard({ buttonLabel = "Join Channel" }: { buttonLabel?: string }) {
+export default function WhatsAppChannelCard({ buttonLabel = "Join Now" }: { buttonLabel?: string }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-green-500/70 bg-green-500/10 p-3">
-      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-green-500 text-white">
-        <WhatsAppGlyph className="h-6 w-6" />
-      </div>
-      <div className="min-w-0 flex-1 border-l border-green-500/40 pl-3">
-        <p className="text-sm font-bold leading-tight text-foreground">Join Our WhatsApp Channel</p>
-        <p className="mt-0.5 text-xs leading-snug text-muted-foreground">Get package updates, network notices, promos and more.</p>
+    <div className="flex w-full items-center gap-2 rounded-xl border-2 border-green-500/80 bg-green-500/10 px-2.5 py-2.5">
+      <WhatsAppGlyph className="h-9 w-9 shrink-0 text-green-500" />
+      <div className="min-w-0 flex-1 self-stretch border-l border-green-500/40 pl-2">
+        <p className="text-[13px] font-bold leading-tight text-foreground">Join Our WhatsApp Channel</p>
+        <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">Get package updates, network notices, new promos and more.</p>
       </div>
       <a
         href={JUSTBUY_CHANNEL_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-green-500 px-3 py-2 text-xs font-bold text-white hover:bg-green-600"
+        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-green-500 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-green-600"
       >
         {buttonLabel}
-        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+        <ExternalLink className="h-3 w-3" aria-hidden="true" />
       </a>
     </div>
   );
