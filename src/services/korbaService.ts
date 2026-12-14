@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { notifyWalletChanged } from "@/lib/wallet";
+import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
 export type KorbaPurchaseRequest = {
   productType: "airtime" | "data" | "ecg" | "water" | "startimes" | "gotv" | "dstv";
@@ -23,22 +24,22 @@ export async function getKorbaDataBundles(networkCode: string) {
   const { data, error } = await supabase.functions.invoke("korba-gateway", {
     body: { operation: "lookup", network_code: networkCode },
   });
-  console.log("[v0] Korba bundle response", {
+  console.log("[v0] Bundle response", {
     data,
     error: error ? { message: error.message, status: error.context?.status } : null,
   });
   if (error) {
     const errorBody = error.context instanceof Response ? await error.context.clone().json().catch(() => null) : null;
-    throw new Error(String(errorBody?.error || "Could not load available bundles. Please try again."));
+    throw new Error(scrubProviderNames(String(errorBody?.error || "Could not load available bundles. Please try again.")));
   }
-  if (!data?.success) throw new Error(String(data?.error_message || "Could not load available bundles. Please try again."));
+  if (!data?.success) throw new Error(scrubProviderNames(String(data?.error_message || "Could not load available bundles. Please try again.")));
   return data;
 }
 
 export async function registerKorbaMeter(input: { alias: string; meterNumber: string; phoneNumber: string; meterCategory: "PREPAID" | "POSTPAID"; accountNumber?: string }) {
   const { data, error } = await supabase.functions.invoke("korba-gateway", { body: { operation: "add_meter", alias: input.alias, meter_number: input.meterNumber, phone_number: input.phoneNumber, meter_category: input.meterCategory, account_number: input.accountNumber } });
-  if (error) throw new Error("Korba meter registration failed. Please check the meter details and try again.");
-  if (!data?.success) throw new Error(String(data?.error_message || data?.message || "The ECG meter could not be registered."));
+  if (error) throw new Error("Meter registration failed. Please check the meter details and try again.");
+  if (!data?.success) throw new Error(scrubProviderNames(String(data?.error_message || data?.message || "The ECG meter could not be registered.")));
   return data;
 }
 
@@ -52,12 +53,12 @@ export async function lookupKorbaUtility(input: {
   const { data, error } = await supabase.functions.invoke("korba-gateway", {
     body: { operation: "utility_lookup", product_type: input.productType, meter_number: input.meterNumber, phone_number: input.phoneNumber, account_number: input.accountNumber, decoder_number: input.decoderNumber },
   });
-  console.log("[v0] Korba utility lookup response", { data, error: error ? { message: error.message, status: error.context?.status } : null });
+  console.log("[v0] Utility lookup response", { data, error: error ? { message: error.message, status: error.context?.status } : null });
   if (error) {
     const errorBody = error.context instanceof Response ? await error.context.clone().json().catch(() => null) : null;
-    throw new Error(String(errorBody?.error || errorBody?.error_message || "Korba utility lookup failed. Please check the number and try again."));
+    throw new Error(scrubProviderNames(String(errorBody?.error || errorBody?.error_message || "Lookup failed. Please check the number and try again.")));
   }
-  if (!data?.success) throw new Error(String(data?.error_message || data?.message || "The utility number could not be verified."));
+  if (!data?.success) throw new Error(scrubProviderNames(String(data?.error_message || data?.message || "The utility number could not be verified.")));
   return data;
 }
 
@@ -76,7 +77,7 @@ async function saveKorbaHistory(request: KorbaPurchaseRequest, result: Record<st
     p_status: status,
     p_source: request.purchaseSource || "dashboard",
   });
-  if (error) console.error("[v0] Failed to save Korba purchase history", error);
+  if (error) console.error("[v0] Failed to save purchase history", error);
 }
 
 export async function purchaseWithKorba(request: KorbaPurchaseRequest) {
@@ -98,7 +99,7 @@ export async function purchaseWithKorba(request: KorbaPurchaseRequest) {
     wallet_balance_owner_id: request.walletOwnerId,
     purchase_source: request.purchaseSource || "dashboard",
   };
-  console.log("[v0] Korba purchase request", requestBody);
+  console.log("[v0] Purchase request", requestBody);
   const { data, error } = await supabase.functions.invoke("korba-gateway", {
     body: requestBody,
   });
@@ -107,7 +108,7 @@ export async function purchaseWithKorba(request: KorbaPurchaseRequest) {
   if (error?.context instanceof Response) {
     errorBody = await error.context.clone().json().catch(() => null);
   }
-  console.log("[v0] Korba purchase response", {
+  console.log("[v0] Purchase response", {
     data,
     error: error ? { message: error.message, name: error.name, contextStatus: error.context?.status } : null,
     errorBody,
@@ -122,12 +123,12 @@ export async function purchaseWithKorba(request: KorbaPurchaseRequest) {
     const message =
       String(errorBody?.error || provider?.error_message || provider?.message || provider?.detail || error.message || "The request could not be completed.");
     const requestId = errorBody?.request_id ? ` (Request ${errorBody.request_id})` : "";
-    throw new Error(`${message}${requestId}`);
+    throw new Error(`${scrubProviderNames(message)}${requestId}`);
   }
   if (!data?.success && !data?.transaction_id) {
     await saveKorbaHistory(request, (data || {}) as Record<string, unknown>, "failed");
-    console.error("[v0] Korba purchase returned an unsuccessful response", data);
-    throw new Error(String(data?.error_message || data?.message || "The request could not be completed. Please try again."));
+    console.error("[v0] Purchase returned an unsuccessful response", data);
+    throw new Error(scrubProviderNames(String(data?.error_message || data?.message || "The request could not be completed. Please try again.")));
   }
   await saveKorbaHistory(request, (data || {}) as Record<string, unknown>, String(data?.status || "completed"));
   return data;

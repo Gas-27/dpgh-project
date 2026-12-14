@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { scrubProviderNames } from "@/lib/scrubProviderNames";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -152,7 +153,7 @@ export default function AddRecipientForm({ token, onSuccess, onCancel }: AddReci
 
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "An error occurred");
+      setError(err instanceof Error ? scrubProviderNames(err.message) : "An error occurred");
     } finally {
       setLoading(false);
     }

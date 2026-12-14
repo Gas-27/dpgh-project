@@ -88,6 +88,7 @@ import PrivateShareMySubscriptions from "@/components/PrivateShareMySubscription
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
 import { getNetworkLabel, getPackageDisplayName, getOrderPackageName, isSpecialNetwork, packageMatchesNetwork } from "@/lib/networkConfig";
+import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
 interface DataPackage {
   id: string;
@@ -960,7 +961,7 @@ const UserDashboard = () => {
               : `${buyPkg.network} ${buyPkg.size_gb}GB for ${buyPhone.trim()}`,
           });
         } catch (walletError: any) {
-          toast({ title: "Error", description: walletError.message, variant: "destructive" });
+          toast({ title: "Error", description: scrubProviderNames(String(walletError.message ?? "")), variant: "destructive" });
           setBuyLoading(false);
           return;
         }
@@ -988,7 +989,7 @@ const UserDashboard = () => {
         if (orderError) {
           await refundFailedOrder(walletOrderId);
           setNormalWallet(normalWallet);
-          toast({ title: "Error", description: orderError.message, variant: "destructive" });
+          toast({ title: "Error", description: scrubProviderNames(String(orderError.message ?? "")), variant: "destructive" });
           setBuyLoading(false);
           return;
         }
@@ -1054,7 +1055,7 @@ const UserDashboard = () => {
       }
     } catch (err) {
       console.error("[v0] Error processing purchase:", err);
-      toast({ title: "Error", description: (err as any).message || "Failed to process purchase", variant: "destructive" });
+      toast({ title: "Error", description: scrubProviderNames(String((err as any).message || "Failed to process purchase")), variant: "destructive" });
     } finally {
       setBuyLoading(false);
     }

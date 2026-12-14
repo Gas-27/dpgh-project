@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
 export type HubtelService =
   | "mtn_airtime"
@@ -51,10 +52,10 @@ const invokeHubtel = async <T>(body: Record<string, unknown>) => {
   const { data, error } = await supabase.functions.invoke("hubtel-gateway", {
     body,
   });
-  if (error) throw new Error(error.message || "Hubtel request failed");
+  if (error) throw new Error(scrubProviderNames(error.message || "Request failed. Please try again."));
   const response = data as HubtelResponse<T>;
   if (!response?.success)
-    throw new Error(response?.error || "Hubtel request failed");
+    throw new Error(scrubProviderNames(response?.error || "Request failed. Please try again."));
   return response;
 };
 
@@ -62,9 +63,9 @@ export const verifyHubtelMsisdn = async (destination: string) => {
   const { data, error } = await supabase.functions.invoke("hubtel-msisdn-lookup", {
     body: { destination },
   });
-  if (error) throw new Error(error.message || "Registered-number lookup failed");
+  if (error) throw new Error(scrubProviderNames(error.message || "Registered-number lookup failed"));
   const response = data as HubtelResponse<{ name: string | null; destination: string }>;
-  if (!response?.success) throw new Error(response?.error || "Registered-number lookup failed");
+  if (!response?.success) throw new Error(scrubProviderNames(response?.error || "Registered-number lookup failed"));
   return response;
 };
 

@@ -210,7 +210,7 @@ function PurchaseHistory({ ownerType, ownerId, category }: PurchaseHistoryProps)
       const { data: history, error } = await supabase.rpc("get_korba_history", { p_owner_type: normalizedOwnerType, p_owner_id: ownerId });
       if (!active) return;
       if (error) {
-        console.error("[v0] Korba transaction history query failed", error);
+        console.error("[v0] Transaction history query failed", error);
         setRows([]);
         setLoading(false);
         return;

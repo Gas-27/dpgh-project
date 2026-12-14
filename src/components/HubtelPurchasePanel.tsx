@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { scrubProviderNames } from "@/lib/scrubProviderNames";
 import { toHubtelBillService, verifyHubtelMsisdn } from "@/services/hubtelService";
 import { getKorbaDataBundles, lookupKorbaUtility, purchaseWithKorba, registerKorbaMeter } from "@/services/korbaService";
 import { Button } from "@/components/ui/button";
@@ -362,7 +363,7 @@ export default function HubtelPurchasePanel({
       .catch((error: Error) => {
         if (!cancelled) {
           setCatalogLoading(false);
-          setCatalogError(error.message || "Couldn’t load available bundles.");
+          setCatalogError(scrubProviderNames(error.message || "Couldn’t load available bundles."));
         }
       });
     return () => {
@@ -389,7 +390,7 @@ export default function HubtelPurchasePanel({
           setVerifiedName(response.name || response.data?.name || null);
       })
       .catch((error: Error) => {
-        if (!cancelled) setVerificationError(error.message);
+        if (!cancelled) setVerificationError(scrubProviderNames(error.message));
       })
       .finally(() => {
         if (!cancelled) setVerifyingName(false);
@@ -491,7 +492,7 @@ const lookupNumber = isEcg ? (isValidEcgMeter ? trimmedAccount : trimmedEcgPhone
       if (meterId) setRegisteredMeterId(String(meterId));
       toast({ title: "Meter registered", description: "The ECG meter is ready for payment." });
     } catch (error) {
-      toast({ title: "Meter registration failed", description: error instanceof Error ? error.message : "Could not register this meter.", variant: "destructive" });
+      toast({ title: "Meter registration failed", description: error instanceof Error ? scrubProviderNames(error.message) : "Could not register this meter.", variant: "destructive" });
     } finally {
       setMeterRegistrationLoading(false);
     }
@@ -597,7 +598,7 @@ const lookupNumber = isEcg ? (isValidEcgMeter ? trimmedAccount : trimmedEcgPhone
     try {
       await assertNumbersNotBlocked([customer, phone]);
     } catch (blockedErr: any) {
-      toast({ title: "Number blocked", description: blockedErr.message, variant: "destructive" });
+      toast({ title: "Number blocked", description: scrubProviderNames(String(blockedErr?.message ?? "")), variant: "destructive" });
       return;
     }
     setBusy(true);
@@ -706,7 +707,7 @@ const lookupNumber = isEcg ? (isValidEcgMeter ? trimmedAccount : trimmedEcgPhone
       setSelectedInstantItem(null);
       setPhone("");
     } catch (error) {
-      console.error("[v0] Korba purchase failed", {
+      console.error("[v0] Purchase failed", {
         error,
         message: error instanceof Error ? error.message : String(error),
         mode,
@@ -719,7 +720,7 @@ const lookupNumber = isEcg ? (isValidEcgMeter ? trimmedAccount : trimmedEcgPhone
         title: "Purchase could not start",
         description:
           error instanceof Error
-            ? error.message
+            ? scrubProviderNames(error.message)
             : "This request could not be processed. Please try again.",
         variant: "destructive",
       });

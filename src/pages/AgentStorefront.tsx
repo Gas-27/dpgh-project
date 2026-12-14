@@ -56,6 +56,7 @@ import SmsComposer from "@/components/SmsComposer";
 import ChatBot from "@/components/ChatBot";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { useOrderStatusRefresh } from "@/hooks/useOrderStatusRefresh";
+import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
 // Utility function to update page metadata dynamically
 const getBundleCategory = (bundleId?: string | null) => {
@@ -1697,7 +1698,7 @@ className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
                                 throw new Error("No payment URL received");
                               }
                             } catch (err: any) {
-                              toast({ title: "Payment Error", description: err.message, variant: "destructive" });
+                              toast({ title: "Payment Error", description: scrubProviderNames(String(err.message ?? "")), variant: "destructive" });
                             } finally {
                               setBulkProcessing(false);
                             }

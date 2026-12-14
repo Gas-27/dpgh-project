@@ -81,6 +81,7 @@ import NotificationPopup from "@/components/NotificationPopup";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
 import { withStorePrivateDetail, fetchWalletBalance } from "@/lib/storePrivateDetails";
+import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
 // Helper function to get current order stage
 function getOrderStatusLabel(status: string): string {
@@ -378,7 +379,7 @@ const SubSubagentDashboard = () => {
   });
   try {
   const result = await refundStorefrontOrder({ orderId: order.id, actorRole: "sub_subagent", storefrontId: subagentStore!.id, amount, paystackReference, phone: order.customer_number, reason: "Direct sub-subagent storefront customer refund" });
-  toast({ title: "Refund through Paystack submitted", description: result.message });
+  toast({ title: "Refund through Paystack submitted", description: scrubProviderNames(String(result.message ?? "")) });
   } catch (error: any) {
   setInitiatedOwnRefundIds((current) => {
   const next = new Set(current);
@@ -485,7 +486,7 @@ const SubSubagentDashboard = () => {
       sessionStorage.setItem("pending_subsubagent_topup_store_id", subagentStore.id);
       window.location.href = res.data.authorization_url;
     } catch (e: any) {
-      toast({ title: "Payment error", description: e.message, variant: "destructive" });
+      toast({ title: "Payment error", description: scrubProviderNames(String(e.message ?? "")), variant: "destructive" });
     } finally {
       setTopupLoading(false);
     }
@@ -516,7 +517,7 @@ const SubSubagentDashboard = () => {
     supabase.functions.invoke("verify-payment", { body: { reference: ref } })
       .then(({ data }) => {
         if (data?.success && !data?.already_processed) {
-          toast({ title: "Wallet topped up!", description: data.message || "Your wallet has been credited." });
+          toast({ title: "Wallet topped up!", description: scrubProviderNames(String(data.message || "Your wallet has been credited.")) });
         } else if (data?.already_processed) {
           toast({ title: "Wallet topped up!", description: "Your wallet has been credited." });
         }
@@ -857,7 +858,7 @@ const SubSubagentDashboard = () => {
     });
     const error = sharedError || legacyError;
     if (error) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
+      toast({ title: "Error", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" });
     } else {
       toast({ title: "Notification sent!" });
       setNewNotificationMsg("");
@@ -869,13 +870,13 @@ const SubSubagentDashboard = () => {
 
   const toggleNotificationActive = async (id: string, cur: boolean) => {
     const { error } = await supabase.from("sub_subagent_storefront_notifications").update({ is_active: !cur }).eq("id", id);
-    if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
+    if (error) toast({ title: "Error", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" });
     else fetchNotifications();
   };
 
   const deleteNotification = async (id: string) => {
     const { error } = await supabase.from("sub_subagent_storefront_notifications").delete().eq("id", id);
-    if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
+    if (error) toast({ title: "Error", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" });
     else fetchNotifications();
   };
 
@@ -887,7 +888,7 @@ const SubSubagentDashboard = () => {
       if (error) throw error;
       fetchSubSubagentNotifications();
     } catch (error: any) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
+      toast({ title: "Error", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" });
     }
   };
 
@@ -1064,7 +1065,7 @@ const handleSaveStore = async () => {
       setMobileNumber("");
       toast({ title: "Recipient saved successfully!", description: "Recipient verified with Paystack." });
     } catch (err: any) {
-      toast({ title: "Failed to save recipient", description: err.message, variant: "destructive" });
+      toast({ title: "Failed to save recipient", description: scrubProviderNames(String(err.message ?? "")), variant: "destructive" });
     } finally {
       setWithdrawLoading(false);
     }
@@ -1078,7 +1079,7 @@ const handleSaveStore = async () => {
       toast({ title: "Recipient deleted" });
       setTransferRecipients(transferRecipients.filter(r => r.recipient_code !== recipientCode));
       if (selectedRecipient === recipientCode) setSelectedRecipient("");
-    } catch (err: any) { toast({ title: "Failed to delete recipient", description: err.message, variant: "destructive" }); }
+    } catch (err: any) { toast({ title: "Failed to delete recipient", description: scrubProviderNames(String(err.message ?? "")), variant: "destructive" }); }
   };
 
   const handleEditRecipient = (recipient: any) => {
@@ -1097,7 +1098,7 @@ const handleSaveStore = async () => {
       toast({ title: "Recipient updated" });
       setTransferRecipients(transferRecipients.map(r => r.recipient_code === editingRecipient.recipient_code ? { ...r, account_holder_name: recipientName, mobile_money_network: mobileNetwork, mobile_money_number: mobileNumber } : r));
       setEditingRecipient(null); setRecipientName(""); setMobileNetwork("mtn"); setMobileNumber(""); setCreateNewRecipient(false);
-    } catch (err: any) { toast({ title: "Failed to update recipient", description: err.message, variant: "destructive" }); }
+    } catch (err: any) { toast({ title: "Failed to update recipient", description: scrubProviderNames(String(err.message ?? "")), variant: "destructive" }); }
   };
 
   const handleRequestWithdrawal = async () => {
@@ -1161,7 +1162,7 @@ const handleSaveStore = async () => {
       setWithdrawAmount(""); setSelectedRecipient(""); setCreateNewRecipient(false);
       fetchData();
     } catch (error: any) {
-      toast({ title: "Withdrawal Failed", description: error.message, variant: "destructive" });
+      toast({ title: "Withdrawal Failed", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" });
     } finally {
       setWithdrawLoading(false);
     }
@@ -1458,7 +1459,7 @@ const handleSaveStore = async () => {
     try {
       await assertNumbersNotBlocked([buyCustomerNumber]);
     } catch (blockedErr: any) {
-      toast({ title: "Number blocked", description: blockedErr.message, variant: "destructive" });
+      toast({ title: "Number blocked", description: scrubProviderNames(String(blockedErr.message ?? "")), variant: "destructive" });
       return;
     }
     

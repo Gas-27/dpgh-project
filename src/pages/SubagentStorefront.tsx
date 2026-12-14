@@ -59,6 +59,7 @@ import AFARegistrationSuccess from "@/components/AFARegistrationSuccess";
 import AFARegistrationFormStandalone from "@/components/AFARegistrationFormStandalone";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { useOrderStatusRefresh } from "@/hooks/useOrderStatusRefresh";
+import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
 // Utility function to update page metadata dynamically
 const updatePageMetadata = (storeName: string, description?: string, imageUrl?: string) => {
@@ -1350,7 +1351,7 @@ className="h-8 min-w-0 flex-1 whitespace-nowrap border-foreground/40 bg-backgrou
                                 throw new Error("No payment URL received");
                               }
                             } catch (err: any) {
-                              toast({ title: "Payment Error", description: err.message, variant: "destructive" });
+                              toast({ title: "Payment Error", description: scrubProviderNames(String(err.message ?? "")), variant: "destructive" });
                             } finally {
                               setBulkProcessing(false);
                             }
