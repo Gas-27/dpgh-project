@@ -103,6 +103,22 @@ async function copyCode(code: string) {
   }
 }
 
+const COMPLAINT_EVENT_BODY = `{
+  "id": "evt_5b1c...",
+  "event": "complaint.updated",
+  "created_at": "2026-12-07T11:05:00Z",
+  "data": {
+    "complaint_id": "6f1d2c1e-8a4b-4c55-9d1e-2b7f0a9c3e11",
+    "type": "order",
+    "order_id": "c14c04c5-cc36-4190-ba02-786e641cd49f",
+    "external_reference": "TICKET-1001",
+    "status": "in_progress",
+    "change": "reply",
+    "evidence_count": 0,
+    "updated_at": "2026-12-07T11:05:00Z"
+  }
+}`;
+
 function CodeBlock({ code }: { code: string }) {
   return (
     <div className="relative">
@@ -176,6 +192,12 @@ export default function WebhookDocs({ hasApiKey }: WebhookDocsProps) {
           <p>
             <Mono>webhook.test</Mono> is sent by the <Mono>test</Mono> action.
           </p>
+          <p>
+            Complaints API events: <Mono>complaint.updated</Mono> (a data order complaint changed status or got a new reply) and{" "}
+            <Mono>afa_report.updated</Mono> (an AFA complaint changed status or got a reply). Example <Mono>complaint.updated</Mono>{" "}
+            payload:
+          </p>
+          <CodeBlock code={COMPLAINT_EVENT_BODY} />
           <div className="flex flex-wrap gap-2">
             {STATUSES.map((status) => (
               <span key={status} className="rounded bg-muted px-2 py-1 font-mono text-xs text-cyan-400">
@@ -192,7 +214,7 @@ export default function WebhookDocs({ hasApiKey }: WebhookDocsProps) {
         </CardHeader>
         <CardContent className="space-y-3 text-sm text-muted-foreground">
           <p>
-            When support confirms delivery, proof images are added to <Mono>evidence</Mono> (most recent last). Show them to your
+            When support confirms delivery, proof images are added to <Mono>evidence</Mono> (oldest first). Show them to your
             customer. The links are permanent and public; store the URL or proxy it.
           </p>
           <CodeBlock code={EVIDENCE_EXAMPLE} />

@@ -13,6 +13,7 @@ import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
 import SocialBoostApiCatalog from "@/components/SocialBoostApiCatalog";
 import PartnerServicesApiDocs from "@/components/PartnerServicesApiDocs";
 import AfaApiDocs from "@/components/AfaApiDocs";
+import ComplaintsApiDocs from "@/components/ComplaintsApiDocs";
 import ApiDocNav from "@/components/ApiDocNav";
 import { CHEAP_DATA_NAV, SOCIAL_BOOST_NAV } from "@/lib/apiDocNavItems";
 import { isNumberSubmittedForApproval } from "@/lib/numberApprovalCheck";
@@ -655,7 +656,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
   useEffect(() => { if (!isApiTab) setApiAccessConfirmed(false); }, [isApiTab]);
   const [afaTabActive, setAfaTabActive] = useState("register");
   useEffect(() => { if (activeTab !== "afa") setAfaTabActive("register"); }, [activeTab]);
-  const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa">("cheap-data");
+  const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa" | "complaints">("cheap-data");
 
   // API Orders state
   const [apiOrders, setApiOrders] = useState<any[]>([]);
@@ -4134,8 +4135,10 @@ handleMobileNumberChange(digits);
   <Button type="button" variant={apiDocTab === "utilities" ? "secondary" : "ghost"} className={apiDocTab === "utilities" ? "bg-background" : ""} onClick={() => setApiDocTab("utilities")}>Utilities</Button>
 <Button type="button" variant={apiDocTab === "bulk-sms" ? "secondary" : "ghost"} className={apiDocTab === "bulk-sms" ? "bg-background" : ""} onClick={() => setApiDocTab("bulk-sms")}>Bulk SMS</Button>
   <Button type="button" variant={apiDocTab === "afa" ? "secondary" : "ghost"} className={apiDocTab === "afa" ? "bg-background" : ""} onClick={() => setApiDocTab("afa")}>AFA API</Button>
+  <Button type="button" variant={apiDocTab === "complaints" ? "secondary" : "ghost"} className={apiDocTab === "complaints" ? "bg-background" : ""} onClick={() => setApiDocTab("complaints")}>Complaints API</Button>
   </div>
-  {apiDocTab === "afa" && <AfaApiDocs />}
+  {apiDocTab === "afa" && <AfaApiDocs onOpenComplaints={() => setApiDocTab("complaints")} />}
+  {apiDocTab === "complaints" && <ComplaintsApiDocs />}
 {apiDocTab === "data-airtime" && <PartnerServicesApiDocs variant="data-airtime" />}
   {apiDocTab === "utilities" && <PartnerServicesApiDocs variant="utilities" />}
 {apiDocTab === "bulk-sms" && <PartnerServicesApiDocs variant="bulk-sms" />}
@@ -4202,7 +4205,7 @@ handleMobileNumberChange(digits);
             <div className="space-y-4">
               <GetPackagesDocs />
 
-              <CheapDataOrderApiDocs />
+              <CheapDataOrderApiDocs onOpenComplaints={() => setApiDocTab("complaints")} />
 
               <WebhookDocs hasApiKey={!!apiKey && !isRevokedApiKey(apiKey)} />
 
