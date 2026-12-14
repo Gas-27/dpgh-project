@@ -26,6 +26,23 @@ const EXAMPLE_BODY = `{
   }
 }`;
 
+const EVIDENCE_EXAMPLE = `"evidence": [
+  {
+    "type": "image",
+    "url": "https://uloaiqmknsrknqikbmtb.supabase.co/storage/v1/object/public/complaint-evidence/complaint/6f1d.../a1b2c3.png",
+    "added_at": "2026-12-13T14:43:13Z"
+  }
+]`;
+
+const EVIDENCE_EVENT_EXAMPLE = `{
+  "event": "complaint.updated",
+  "data": {
+    "complaint_id": "6f1d...",
+    "change": "evidence",
+    "evidence_count": 1
+  }
+}`;
+
 const NODE_CODE = `const crypto = require("crypto");
 app.post("/webhooks/dataplug", express.raw({ type: "application/json" }), (req, res) => {
   const ts = req.get("X-Webhook-Timestamp");
@@ -85,6 +102,22 @@ async function copyCode(code: string) {
     toast.error("Could not copy. Select the text and copy it manually.");
   }
 }
+
+const COMPLAINT_EVENT_BODY = `{
+  "id": "evt_5b1c...",
+  "event": "complaint.updated",
+  "created_at": "2026-12-07T11:05:00Z",
+  "data": {
+    "complaint_id": "6f1d2c1e-8a4b-4c55-9d1e-2b7f0a9c3e11",
+    "type": "order",
+    "order_id": "c14c04c5-cc36-4190-ba02-786e641cd49f",
+    "external_reference": "TICKET-1001",
+    "status": "in_progress",
+    "change": "reply",
+    "evidence_count": 0,
+    "updated_at": "2026-12-07T11:05:00Z"
+  }
+}`;
 
 function CodeBlock({ code }: { code: string }) {
   return (
@@ -159,6 +192,12 @@ export default function WebhookDocs({ hasApiKey }: WebhookDocsProps) {
           <p>
             <Mono>webhook.test</Mono> is sent by the <Mono>test</Mono> action.
           </p>
+          <p>
+            Complaints API events: <Mono>complaint.updated</Mono> (a data order complaint changed status or got a new reply) and{" "}
+            <Mono>afa_report.updated</Mono> (an AFA complaint changed status or got a reply). Example <Mono>complaint.updated</Mono>{" "}
+            payload:
+          </p>
+          <CodeBlock code={COMPLAINT_EVENT_BODY} />
           <div className="flex flex-wrap gap-2">
             {STATUSES.map((status) => (
               <span key={status} className="rounded bg-muted px-2 py-1 font-mono text-xs text-cyan-400">
@@ -166,6 +205,24 @@ export default function WebhookDocs({ hasApiKey }: WebhookDocsProps) {
               </span>
             ))}
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Delivery evidence</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm text-muted-foreground">
+          <p>
+            When support confirms delivery, proof images are added to <Mono>evidence</Mono> (oldest first). Show them to your
+            customer. The links are permanent and public; store the URL or proxy it.
+          </p>
+          <CodeBlock code={EVIDENCE_EXAMPLE} />
+          <p>
+            Complaint events can now carry <Mono>change</Mono> = <Mono>&quot;evidence&quot;</Mono> (new proof added), alongside the
+            existing <Mono>change</Mono> values, and the payload includes <Mono>evidence_count</Mono>.
+          </p>
+          <CodeBlock code={EVIDENCE_EVENT_EXAMPLE} />
         </CardContent>
       </Card>
 

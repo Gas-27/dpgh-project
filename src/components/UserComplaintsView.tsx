@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { AlertCircle, CheckCircle2, Clock, MessageCircle, ChevronDown, ChevronUp } from "lucide-react";
 import { ComplaintNotesThread } from "@/components/ComplaintNotesThread";
+import { DeliveryEvidence } from "@/components/DeliveryEvidence";
 import { getOrderPackageName, isSpecialNetwork } from "@/lib/networkConfig";
 
 interface UserComplaint {
@@ -14,6 +15,7 @@ interface UserComplaint {
   complaint_type: string;
   status: "pending" | "in-progress" | "resolved";
   created_at: string;
+  evidence?: unknown;
   orders?: {
     network: string;
     size_gb: number;
@@ -47,7 +49,7 @@ export function UserComplaintsView({ userId }: UserComplaintsViewProps) {
 
         let query = supabase
           .from("complaints")
-          .select("id, complaint_title, complaint_details, complaint_type, status, created_at, orders(network, size_gb, package_id, amount)")
+          .select("id, complaint_title, complaint_details, complaint_type, status, created_at, evidence, orders(network, size_gb, package_id, amount)")
           .order("created_at", { ascending: false });
 
         if (orderIds.length > 0) {
@@ -205,6 +207,7 @@ export function UserComplaintsView({ userId }: UserComplaintsViewProps) {
                           setPendingCounts((prev) => ({ ...prev, [complaint.id]: count }))
                         }
                       />
+                      <DeliveryEvidence evidence={complaint.evidence} />
                     </div>
                   )}
                 </CardContent>

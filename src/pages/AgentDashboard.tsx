@@ -13,6 +13,7 @@ import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
 import SocialBoostApiCatalog from "@/components/SocialBoostApiCatalog";
 import PartnerServicesApiDocs from "@/components/PartnerServicesApiDocs";
 import AfaApiDocs from "@/components/AfaApiDocs";
+import ComplaintsApiDocs from "@/components/ComplaintsApiDocs";
 import ApiDocNav from "@/components/ApiDocNav";
 import { CHEAP_DATA_NAV, SOCIAL_BOOST_NAV } from "@/lib/apiDocNavItems";
 import { isNumberSubmittedForApproval } from "@/lib/numberApprovalCheck";
@@ -121,6 +122,7 @@ import NetworkIndicator from "@/components/NetworkIndicator";
 import { detectNetwork, phoneMatchesNetwork, isValidPhoneLength } from "@/lib/phoneUtils";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
+import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
 // Helper function to get current order stage from all status columns.
 function getOrderStatusLabel(status: string): string {
@@ -655,7 +657,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
   useEffect(() => { if (!isApiTab) setApiAccessConfirmed(false); }, [isApiTab]);
   const [afaTabActive, setAfaTabActive] = useState("register");
   useEffect(() => { if (activeTab !== "afa") setAfaTabActive("register"); }, [activeTab]);
-  const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa">("cheap-data");
+  const [apiDocTab, setApiDocTab] = useState<"cheap-data" | "social-boost" | "data-airtime" | "utilities" | "bulk-sms" | "afa" | "complaints">("cheap-data");
 
   // API Orders state
   const [apiOrders, setApiOrders] = useState<any[]>([]);
@@ -1292,7 +1294,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     supabase.functions.invoke("verify-payment", { body: { reference: ref } })
       .then(({ data, error }) => {
         if (data?.success && !data?.already_processed) {
-          toast({ title: "Wallet topped up!", description: data.message });
+          toast({ title: "Wallet topped up!", description: scrubProviderNames(String(data.message ?? "")) });
           fetchAllData();
         } else if (data?.already_processed) {
           fetchAllData();
@@ -1431,17 +1433,17 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     setSendingNotification(true);
     const expires_at = newNotificationExpiry ? new Date(newNotificationExpiry).toISOString() : null;
     const { error } = await supabase.from("agent_notifications").insert({ agent_store_id: store.id, message: newNotificationMsg.trim(), is_active: true, expires_at });
-    if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
+    if (error) toast({ title: "Error", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" });
     else { toast({ title: "Notification sent!" }); setNewNotificationMsg(""); setNewNotificationExpiry(""); fetchNotifications(); }
     setSendingNotification(false);
   };
   const toggleNotificationActive = async (id: string, cur: boolean) => {
     const { error } = await supabase.from("agent_notifications").update({ is_active: !cur }).eq("id", id);
-    if (error) toast({ title: "Error", description: error.message, variant: "destructive" }); else fetchNotifications();
+    if (error) toast({ title: "Error", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" }); else fetchNotifications();
   };
   const deleteNotification = async (id: string) => {
     const { error } = await supabase.from("agent_notifications").delete().eq("id", id);
-    if (error) toast({ title: "Error", description: error.message, variant: "destructive" }); else fetchNotifications();
+    if (error) toast({ title: "Error", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" }); else fetchNotifications();
   };
 
   // Subagent Notifications (agent to their subagents)
@@ -1500,7 +1502,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     });
     const error = legacyError;
     if (error) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
+      toast({ title: "Error", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" });
     } else {
       toast({ title: "Notification sent to all subagents!" });
       setSubagentNotificationMsg("");
@@ -1511,13 +1513,13 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
 
   const deleteSubagentNotification = async (id: string) => {
     const { error } = await supabase.from("agent_to_subagent_notifications").delete().eq("id", id);
-    if (error) toast({ title: "Error", description: error.message, variant: "destructive" }); else fetchSubagentNotifications();
+    if (error) toast({ title: "Error", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" }); else fetchSubagentNotifications();
   };
 
   const saveThemeColors = async () => {
     if (!store) return; setSavingTheme(true);
     const { error } = await supabase.from("agent_stores").update({ theme_config: themeColors }).eq("id", store.id);
-    if (error) toast({ title: "Error", description: error.message, variant: "destructive" }); else toast({ title: "Theme updated!" });
+    if (error) toast({ title: "Error", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" }); else toast({ title: "Theme updated!" });
     setSavingTheme(false);
   };
   const resetToDefault = () => setThemeColors(DEFAULT_THEME);
@@ -1526,7 +1528,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
   const saveStoreHeadline = async () => {
     if (!store) return; setSavingHeadline(true);
     const { error } = await supabase.from("agent_stores").update({ store_headline: storeHeadline }).eq("id", store.id);
-    if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
+    if (error) toast({ title: "Error", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" });
     else { toast({ title: "Headline updated!" }); setStore({ ...store, store_headline: storeHeadline }); }
     setSavingHeadline(false);
   };
@@ -1566,7 +1568,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
       const nm: Record<string, number> = {}; (fp ?? []).forEach((p: any) => { nm[p.package_id] = p.sell_price; });
       setAgentPrices(nm); setEditedPrices({});
       toast({ title: "Prices saved!" });
-    } catch (e: any) { toast({ title: "Error", description: e.message, variant: "destructive" }); }
+    } catch (e: any) { toast({ title: "Error", description: scrubProviderNames(String(e.message ?? "")), variant: "destructive" }); }
     finally { setSavingPrices(false); }
   };
 
@@ -1650,7 +1652,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     try {
       await assertNumbersNotBlocked([buyPhone, user?.user_metadata?.phone, store.support_number, store.whatsapp_number]);
     } catch (blockedErr: any) {
-      toast({ title: "Number blocked", description: blockedErr.message, variant: "destructive" });
+      toast({ title: "Number blocked", description: scrubProviderNames(String(blockedErr.message ?? "")), variant: "destructive" });
       setBuyLoading(false);
       return;
     }
@@ -1672,7 +1674,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
       let debit;
       try {
         debit = await debitOwnWallet({ ownerType: "agent", ownerId: store.id, amount: ap, kind: "data_purchase", reference: walletOrderId, note: `${buyPkg.network} for ${buyPhone.trim()}` });
-      } catch (we: any) { toast({ title: "Error", description: we.message, variant: "destructive" }); setBuyLoading(false); return; }
+      } catch (we: any) { toast({ title: "Error", description: scrubProviderNames(String(we.message ?? "")), variant: "destructive" }); setBuyLoading(false); return; }
       // Extract size_gb the same way verify-payment does: match first numeric value
       const packageName = buyPkg.size_gb_text || buyPkg.size_gb?.toString() || "";
       const sizeMatch = packageName.toString().match(/(\d+(?:\.\d+)?)/);
@@ -1693,9 +1695,9 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
         fulfillment_status: "pending", 
         payment_method: "wallet"
       }).select("id").single();
-      if (oe) { await refundFailedOrder(walletOrderId); toast({ title: "Order error", description: oe.message, variant: "destructive" }); setBuyLoading(false); return; }
+      if (oe) { await refundFailedOrder(walletOrderId); toast({ title: "Order error", description: scrubProviderNames(String(oe.message ?? "")), variant: "destructive" }); setBuyLoading(false); return; }
       const { data: fulfillData, error: fulfillError } = await supabase.functions.invoke("fulfill-order", { body: { order_id: od.id } });
-      if (fulfillError) { toast({ title: "Fulfillment error", description: fulfillError.message || "Order created but fulfillment failed", variant: "destructive" }); }
+      if (fulfillError) { toast({ title: "Fulfillment error", description: scrubProviderNames(String(fulfillError.message || "Order created but fulfillment failed")), variant: "destructive" }); }
       setStore({ ...store, wallet_balance: debit.balanceAfter });
       toast({ title: "Order placed!" }); setBuyDialogOpen(false);
       fetchAllData();
@@ -1706,7 +1708,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
         const { data, error } = await supabase.functions.invoke("initialize-payment", { body: { email, amount: total, phone: buyPhone.trim(), callback_url: `${window.location.origin}/agent?payment=verifying`, metadata: { package_id: buyPkg.id, network: buyPkg.network, package_name: `${(buyPkg as any).mins ? (buyPkg as any).mins + " mins + " : ""}${(buyPkg.network === "mtn_mashup" || buyPkg.network === "mashup") ? buyPkg.size_gb_text : buyPkg.size_gb + "GB"}`, agent_store_id: store.id, payment_method: "paystack", use_agent_price: true, use_buy_data_price: true, ...((buyPkg.network === "mtn_mashup" || buyPkg.network === "mashup") ? { sizeGbText: buyPkg.size_gb_text, data_package_id: (buyPkg as any).data_package_id } : {}) } } });
         if (error) throw error;
         if (data?.authorization_url) window.location.href = data.authorization_url; else throw new Error(data?.error || "Failed to initialize payment");
-      } catch (e: any) { toast({ title: "Payment Error", description: e.message, variant: "destructive" }); }
+      } catch (e: any) { toast({ title: "Payment Error", description: scrubProviderNames(String(e.message ?? "")), variant: "destructive" }); }
     }
     setBuyLoading(false);
   };
@@ -1729,7 +1731,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
         setSelectedRecipient("");
       }
     } catch (error: any) {
-      toast({ title: "Failed to delete recipient", description: error.message, variant: "destructive" });
+      toast({ title: "Failed to delete recipient", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" });
     }
   };
 
@@ -1770,7 +1772,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
       setMobileNumber("");
       setCreateNewRecipient(false);
     } catch (error: any) {
-      toast({ title: "Failed to update recipient", description: error.message, variant: "destructive" });
+      toast({ title: "Failed to update recipient", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" });
     }
   };
 
@@ -1841,7 +1843,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
       toast({ title: "Recipient saved successfully!", description: "Recipient verified with Paystack." });
     } catch (error: any) {
       console.error("[v0] Recipient creation error:", error);
-      toast({ title: "Failed to save recipient", description: error.message, variant: "destructive" });
+      toast({ title: "Failed to save recipient", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" });
     } finally {
       setWithdrawLoading(false);
     }
@@ -1966,7 +1968,7 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
       setTimeout(() => fetchAllData(), 2000);
     } catch (error: any) {
       console.error("[v0] Withdrawal error:", error);
-      toast({ title: "Withdrawal failed", description: error.message, variant: "destructive" });
+      toast({ title: "Withdrawal failed", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" });
     } finally {
       setWithdrawLoading(false);
     }
@@ -2055,7 +2057,7 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
       a.download = `${(store?.store_name || "flyer").replace(/\s+/g, "-")}-prices.png`;
       a.href = dataUrl; a.click();
       toast({ title: "Flyer downloaded!", description: `Saved as ${FLYER_W}×${FLYER_H} PNG.` });
-    } catch (e: any) { toast({ title: "Download failed", description: e.message, variant: "destructive" }); }
+    } catch (e: any) { toast({ title: "Download failed", description: scrubProviderNames(String(e.message ?? "")), variant: "destructive" }); }
     finally { setGeneratingFlyer(false); }
   };
 
@@ -2071,7 +2073,7 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
         toast({ title: "Pop‑up blocked", description: "Please allow pop‑ups for this site.", variant: "destructive" });
       }
     } catch (e: any) {
-      toast({ title: "Preview failed", description: e.message, variant: "destructive" });
+      toast({ title: "Preview failed", description: scrubProviderNames(String(e.message ?? "")), variant: "destructive" });
     }
     setGeneratingFlyer(false);
   };
@@ -2153,7 +2155,7 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
       console.error("[v0] Share error:", err);
       // Only show error for non-permission/non-abort errors
       if (err.name !== "AbortError" && !err.message?.includes("permission")) {
-        toast({ title: "Could not generate flyer", description: err.message, variant: "destructive" });
+        toast({ title: "Could not generate flyer", description: scrubProviderNames(String(err.message ?? "")), variant: "destructive" });
       }
     } finally {
       setGeneratingFlyer(false);
@@ -2203,7 +2205,7 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
       sessionStorage.setItem("pending_wallet_topup", res.data.reference);
       window.location.href = res.data.authorization_url;
     } catch (e: any) {
-      toast({ title: "Payment error", description: e.message, variant: "destructive" });
+      toast({ title: "Payment error", description: scrubProviderNames(String(e.message ?? "")), variant: "destructive" });
     } finally {
       setTopupLoading(false);
     }
@@ -2242,7 +2244,7 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
         phone: order.customer_number,
         reason: "Direct storefront customer refund",
       });
-      toast({ title: "Refund through Paystack submitted", description: result.message });
+      toast({ title: "Refund through Paystack submitted", description: scrubProviderNames(String(result.message ?? "")) });
   } catch (error: any) {
   setInitiatedDirectRefundIds((current) => {
     const next = new Set(current);
@@ -3574,7 +3576,7 @@ return (
                               try {
                                 await assertNumbersNotBlocked(parsed.map(r => r.phone));
                               } catch (blockedErr: any) {
-                                toast({ title: "Number blocked", description: blockedErr.message, variant: "destructive" });
+                                toast({ title: "Number blocked", description: scrubProviderNames(String(blockedErr.message ?? "")), variant: "destructive" });
                                 setBulkProcessing(false);
                                 return;
                               }
@@ -4134,8 +4136,10 @@ handleMobileNumberChange(digits);
   <Button type="button" variant={apiDocTab === "utilities" ? "secondary" : "ghost"} className={apiDocTab === "utilities" ? "bg-background" : ""} onClick={() => setApiDocTab("utilities")}>Utilities</Button>
 <Button type="button" variant={apiDocTab === "bulk-sms" ? "secondary" : "ghost"} className={apiDocTab === "bulk-sms" ? "bg-background" : ""} onClick={() => setApiDocTab("bulk-sms")}>Bulk SMS</Button>
   <Button type="button" variant={apiDocTab === "afa" ? "secondary" : "ghost"} className={apiDocTab === "afa" ? "bg-background" : ""} onClick={() => setApiDocTab("afa")}>AFA API</Button>
+  <Button type="button" variant={apiDocTab === "complaints" ? "secondary" : "ghost"} className={apiDocTab === "complaints" ? "bg-background" : ""} onClick={() => setApiDocTab("complaints")}>Complaints API</Button>
   </div>
-  {apiDocTab === "afa" && <AfaApiDocs />}
+  {apiDocTab === "afa" && <AfaApiDocs onOpenComplaints={() => setApiDocTab("complaints")} />}
+  {apiDocTab === "complaints" && <ComplaintsApiDocs />}
 {apiDocTab === "data-airtime" && <PartnerServicesApiDocs variant="data-airtime" />}
   {apiDocTab === "utilities" && <PartnerServicesApiDocs variant="utilities" />}
 {apiDocTab === "bulk-sms" && <PartnerServicesApiDocs variant="bulk-sms" />}
@@ -4202,7 +4206,7 @@ handleMobileNumberChange(digits);
             <div className="space-y-4">
               <GetPackagesDocs />
 
-              <CheapDataOrderApiDocs />
+              <CheapDataOrderApiDocs onOpenComplaints={() => setApiDocTab("complaints")} />
 
               <WebhookDocs hasApiKey={!!apiKey && !isRevokedApiKey(apiKey)} />
 
@@ -4904,7 +4908,7 @@ handleMobileNumberChange(digits);
                   const nextTheme = { ...store.theme_config, show_agent_price: checked };
                   const { error } = await supabase.from("agent_stores").update({ theme_config: nextTheme }).eq("id", store.id);
                   if (error) {
-                    toast({ title: "Could not update price visibility", description: error.message, variant: "destructive" });
+                    toast({ title: "Could not update price visibility", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" });
                     return;
                   }
                   setStore({ ...store, theme_config: nextTheme });

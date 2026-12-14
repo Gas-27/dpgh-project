@@ -202,7 +202,7 @@ function DataAirtimeDocs() {
           Sell instant MTN, Telecel and AirtelTigo data bundles and airtime from your own website or app. Orders are paid from your API wallet and you earn 1.5% commission on every sale.
         </p>
         <p className="rounded-lg border border-border bg-muted p-3 text-sm text-muted-foreground">
-          This is the same <strong className="text-foreground">instant (normal) data</strong> that is sold on the Instant Data screen of the dashboard, delivered through our Korba connection. It is a separate product from Cheap Data: Cheap Data packages and their order endpoint are documented in the other API tabs and cannot be bought through this endpoint.
+          This is the same <strong className="text-foreground">instant (normal) data</strong> that is sold on the Instant Data screen of the dashboard, delivered instantly. It is a separate product from Cheap Data: Cheap Data packages and their order endpoint are documented in the other API tabs and cannot be bought through this endpoint.
         </p>
       </CardHeader>
       <CardContent className="space-y-5">
@@ -266,7 +266,7 @@ function DataAirtimeDocs() {
         </Section>
 
         <Section id="pd-response" title="5. Successful response">
-          <Code>{`{\n  "success": true,\n  "purchase": {\n    "id": "0b6f...",\n    "service_type": "data",\n    "network": "mtn",\n    "recipient": "0241234567",\n    "amount": 0.5,\n    "status": "completed",\n    "provider_reference": "KB123456",\n    "commission_rate": 0.015,\n    "commission_amount": 0.0075,\n    "created_at": "2026-10-12T10:00:00Z"\n  },\n  "wallet_balance": 250.0075\n}`}</Code>
+          <Code>{`{\n  "success": true,\n  "purchase": {\n    "id": "0b6f...",\n    "service_type": "data",\n    "network": "mtn",\n    "recipient": "0241234567",\n    "amount": 0.5,\n    "status": "completed",\n    "provider_reference": "REF-8F2A91C3",\n    "commission_rate": 0.015,\n    "commission_amount": 0.0075,\n    "created_at": "2026-10-12T10:00:00Z"\n  },\n  "wallet_balance": 250.0075\n}`}</Code>
         </Section>
 
         <Section id="pd-flow" title="6. Integration flow for your website">
@@ -335,7 +335,7 @@ function UtilitiesDocs() {
         </Section>
 
         <Section id="pd-response" title="5. Successful response">
-          <Code>{`{\n  "success": true,\n  "purchase": {\n    "id": "5e1c...",\n    "service_type": "ecg",\n    "recipient": "01234567890",\n    "amount": 50,\n    "status": "completed",\n    "provider_reference": "KB778899",\n    "commission_rate": 0.006,\n    "commission_amount": 0.3,\n    "created_at": "2026-10-12T10:00:00Z"\n  },\n  "wallet_balance": 200.3\n}`}</Code>
+          <Code>{`{\n  "success": true,\n  "purchase": {\n    "id": "5e1c...",\n    "service_type": "ecg",\n    "recipient": "01234567890",\n    "amount": 50,\n    "status": "completed",\n    "provider_reference": "REF-5D7C42E1",\n    "commission_rate": 0.006,\n    "commission_amount": 0.3,\n    "created_at": "2026-10-12T10:00:00Z"\n  },\n  "wallet_balance": 200.3\n}`}</Code>
         </Section>
 
         <Section id="pd-flow" title="6. Integration flow for your website">

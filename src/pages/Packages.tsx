@@ -29,6 +29,7 @@ import AFAPackagesDisplay from "@/components/AFAPackagesDisplay";
 import AFARegistrationSuccess from "@/components/AFARegistrationSuccess";
 import AFARegistrationTracker from "@/components/AFARegistrationTracker";
 import { ComplaintNotesThread } from "@/components/ComplaintNotesThread";
+import { DeliveryEvidence } from "@/components/DeliveryEvidence";
 import DraggableFAB from "@/components/DraggableFAB";
 import NetworkIndicator from "@/components/NetworkIndicator";
 import PackageStatusIndicator, { PackageStatus } from "@/components/PackageStatusIndicator";
@@ -56,6 +57,7 @@ import { Label } from "@/components/ui/label";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { useOrderStatusRefresh } from "@/hooks/useOrderStatusRefresh";
 import { filterVisiblePackages, getNetworkFamily, getNetworkLabel, getPackageDisplayName, isSpecialNetwork, packageMatchesNetwork } from "@/lib/networkConfig";
+import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
 // ──────────────────────────────────────────────────────────── Types ─────
 type Network = "mtn" | "mtn_express" | "airteltigo" | "telecel" | "mtn_special" | "telecel_special" | "mashup" | "mtn_express_special";
@@ -198,6 +200,7 @@ const OrderTrackingCard = ({ order, toast, onReportClick }: { order: Order; toas
   const isReportedOrder = isReported(order.id);
   const [complaintStatus, setComplaintStatus] = useState<string | null>(null);
   const [complaintId, setComplaintId] = useState<string | null>(null);
+  const [complaintEvidence, setComplaintEvidence] = useState<unknown>(null);
   const [pendingNotes, setPendingNotes] = useState(0);
   const [totalNotes, setTotalNotes] = useState(0);
 
@@ -207,7 +210,7 @@ const OrderTrackingCard = ({ order, toast, onReportClick }: { order: Order; toas
       try {
         const { data, error } = await supabase
           .from("complaints")
-          .select("id, status")
+          .select("id, status, evidence")
           .eq("order_id", order.id)
           .order("created_at", { ascending: false })
           .limit(1)
@@ -216,6 +219,7 @@ const OrderTrackingCard = ({ order, toast, onReportClick }: { order: Order; toas
         if (!error && data) {
           setComplaintStatus(data.status);
           setComplaintId(data.id);
+          setComplaintEvidence((data as any).evidence ?? null);
         }
       } catch (e) {
         // No complaint found, that's okay
@@ -394,6 +398,7 @@ Please investigate and assist. Thank you.`;
               />
             </div>
           )}
+          <DeliveryEvidence evidence={complaintEvidence} />
         </div>
       )}
 
@@ -419,6 +424,7 @@ Please investigate and assist. Thank you.`;
               />
             </div>
           )}
+          <DeliveryEvidence evidence={complaintEvidence} />
         </div>
       )}
     </div>
@@ -791,7 +797,7 @@ const eligibilityMessage = config?.eligibility_mode === "order_count" && (config
     try {
       const { data, error } = await supabase.rpc("spin_wheel_draw", { p_phone: phone });
       if (error) {
-        toast({ title: "Cannot spin", description: error.message, variant: "destructive" });
+        toast({ title: "Cannot spin", description: scrubProviderNames(String(error.message ?? "")), variant: "destructive" });
         return;
       }
       spin = (Array.isArray(data) ? data[0] : data) as SpinDraw | undefined;
@@ -842,7 +848,7 @@ const eligibilityMessage = config?.eligibility_mode === "order_count" && (config
     try {
       await assertNumbersNotBlocked([phone]);
     } catch (blockedErr: any) {
-      toast({ title: "Number blocked", description: blockedErr.message, variant: "destructive" });
+      toast({ title: "Number blocked", description: scrubProviderNames(String(blockedErr.message ?? "")), variant: "destructive" });
       setClaimLoading(false);
       return;
     }
@@ -910,7 +916,7 @@ const eligibilityMessage = config?.eligibility_mode === "order_count" && (config
       window.location.href = res.data.authorization_url;
     } catch (e: any) { 
       console.error("[v0] Payment error:", e);
-      toast({ title: "Payment error", description: e.message, variant: "destructive" }); 
+      toast({ title: "Payment error", description: scrubProviderNames(String(e.message ?? "")), variant: "destructive" }); 
     }
     finally { setPaymentLoading(false); }
   };
@@ -945,7 +951,7 @@ const eligibilityMessage = config?.eligibility_mode === "order_count" && (config
     
     setCheckingOrder(true);
     const { data: eligibilityData, error: eligibilityError } = await supabase.rpc("check_spin_eligibility", { p_phone: phone, p_mode: config?.eligibility_mode ?? "unrestricted", p_period: config?.eligibility_period ?? "day", p_minimum_count: config?.minimum_order_count ?? 0, p_minimum_amount: config?.minimum_order_amount ?? 0, p_minimum_gb: config?.minimum_order_gb ?? 0 });
-    if (eligibilityError) { toast({ title: "Eligibility check failed", description: eligibilityError.message, variant: "destructive" }); setCheckingOrder(false); return; }
+    if (eligibilityError) { toast({ title: "Eligibility check failed", description: scrubProviderNames(String(eligibilityError.message ?? "")), variant: "destructive" }); setCheckingOrder(false); return; }
     const verifiedEligibility = eligibilityData as { eligible: boolean; order_count: number; order_amount: number; order_gb: number };
     setEligibility(verifiedEligibility);
     if (!verifiedEligibility.eligible) { toast({ title: "Not eligible yet", description: eligibilityMessage, variant: "destructive" }); setCheckingOrder(false); return; }
@@ -1843,7 +1849,7 @@ const searchOrders = async (input?: string) => {
                                   throw new Error("No payment URL received");
                                 }
                               } catch (err: any) {
-                                toast({ title: "Payment Error", description: err.message, variant: "destructive" });
+                                toast({ title: "Payment Error", description: scrubProviderNames(String(err.message ?? "")), variant: "destructive" });
                               } finally {
                                 setBulkProcessing(false);
                               }
