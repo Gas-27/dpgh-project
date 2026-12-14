@@ -257,9 +257,9 @@ const AdminDashboard = () => {
 
   // Database search hooks for real-time searching
   const orderSearch = useDatabaseSearch<Order>(
-    "orders",
+    "admin_orders",
     "customer_number",
-    "id, customer_number, network, size_gb, amount, status, fulfillment_status, order_status, api_response, paystack_reference, created_at, agent_store_id, payment_method, subagent_store_id, customer_id, package_id, refunded_amount, refunded_at, api_user, sub_subagent_store_id, fulfillment_provider, purchase_provider, purchase_provider_source, provider_attempts"
+    "id, customer_number, network, size_gb, amount, status, fulfillment_status, order_status, api_response, paystack_reference, created_at, agent_store_id, payment_method, subagent_store_id, customer_id, package_id, refunded_amount, refunded_at, api_user, sub_subagent_store_id, fulfillment_provider, purchase_provider, provider_attempts"
   );
   
   const profileSearch = useDatabaseSearch<UserProfile>(
@@ -749,7 +749,7 @@ const AdminDashboard = () => {
         setTopupHistory(data ?? []);
         setFilteredTopupHistory(data ?? []);
       } else if (tabValue === "orders") {
-        const data = await fetchRecords("orders", "id, customer_number, network, size_gb, amount, status, fulfillment_status, order_status, api_response, paystack_reference, created_at, agent_store_id, payment_method, subagent_store_id, customer_id, api_user, package_id, refunded_amount, sub_subagent_store_id, fulfillment_provider, provider_attempts, admin_seen, admin_seen_at", { column: "created_at", ascending: false }, 1000);
+        const data = await fetchRecords("admin_orders", "id, customer_number, network, size_gb, amount, status, fulfillment_status, order_status, api_response, paystack_reference, created_at, agent_store_id, payment_method, subagent_store_id, customer_id, api_user, package_id, refunded_amount, sub_subagent_store_id, fulfillment_provider, provider_attempts, admin_seen, admin_seen_at", { column: "created_at", ascending: false }, 1000);
         setOrders(data ?? []);
         // Auto-refund any orders that are already order_status="failed" but not yet refunded.
         // These may have arrived before the realtime listener was active.
