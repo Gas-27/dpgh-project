@@ -5,6 +5,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { PROCESSED_ORDER_MESSAGE } from "@/utils/orderStatus";
 
 const STATUS_CONFIG: Record<
   string,
@@ -20,6 +21,11 @@ const STATUS_CONFIG: Record<
     label: "Completed",
     className: "bg-green-600/20 text-green-400 border border-green-600/30",
     description: "This order has been fully processed and completed.",
+  },
+  processed: {
+    label: "Processed",
+    className: "bg-indigo-600/20 text-indigo-400 border border-indigo-600/30",
+    description: PROCESSED_ORDER_MESSAGE,
   },
   processing: {
     label: "Processing",
