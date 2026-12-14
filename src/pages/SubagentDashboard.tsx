@@ -88,6 +88,7 @@ import { SHOW_USSD } from "@/lib/ussdVisibility";
 import { withStorePrivateDetail, withStorePrivateDetails, fetchWalletBalance, SUB_SUBAGENT_PUBLIC_COLUMNS } from "@/lib/storePrivateDetails";
 import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
+import { ORDER_PUBLIC_COLUMNS } from "@/lib/orderColumns";
 // Helper function to get current order stage
 function getOrderStatusLabel(status: string): string {
   switch ((status || "").toLowerCase().trim()) {
@@ -593,7 +594,7 @@ const SubagentDashboard = () => {
           subSubagentsResult,
           recipientsResult
         ] = await Promise.all([
-          supabase.from("orders").select("*").eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
+          supabase.from("orders").select(ORDER_PUBLIC_COLUMNS).eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
           supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", store.id).eq("requester_type", "subagent").order("created_at", { ascending: false }),
           supabase.from("data_packages").select("*, view_count").order("size_gb"),
           supabase.from("subagent_package_prices").select("package_id, base_price").eq("agent_store_id", store.agent_store_id).is("subagent_store_id", null).order("created_at", { ascending: false }),
@@ -643,7 +644,7 @@ const SubagentDashboard = () => {
           const subSubagentIds = subSubagentsData.map(s => s.id);
           const { data: subSubagentOrders } = await supabase
             .from("orders")
-            .select("*")
+            .select(ORDER_PUBLIC_COLUMNS)
 .in("sub_subagent_store_id", subSubagentIds)
     .neq("source", "api")
     .range(0, 999);
@@ -778,7 +779,7 @@ const SubagentDashboard = () => {
           subSubagentsResult,
           recipientsResult
         ] = await Promise.all([
-          supabase.from("orders").select("*").eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
+          supabase.from("orders").select(ORDER_PUBLIC_COLUMNS).eq("subagent_store_id", store.id).order("created_at", { ascending: false }).range(0, 999),
           supabase.from("payout_requests").select("*, transfer_recipients(account_holder_name, mobile_money_network, mobile_money_number, account_number, bank_name, provider_type)").eq("requester_id", store.id).eq("requester_type", "subagent").order("created_at", { ascending: false }),
           supabase.from("data_packages").select("*, view_count").order("size_gb"),
           supabase.from("subagent_package_prices").select("package_id, base_price").eq("agent_store_id", store.agent_store_id).is("subagent_store_id", null).order("created_at", { ascending: false }),
@@ -827,7 +828,7 @@ const SubagentDashboard = () => {
           const subSubagentIds = subSubagentsData.map(s => s.id);
           const { data: subSubagentOrders } = await supabase
             .from("orders")
-            .select("*")
+            .select(ORDER_PUBLIC_COLUMNS)
 .in("sub_subagent_store_id", subSubagentIds)
     .neq("source", "api")
     .range(0, 999);
@@ -1110,7 +1111,7 @@ const SubagentDashboard = () => {
       try {
         const { data: order } = await supabase
           .from("orders")
-          .select("*")
+          .select(ORDER_PUBLIC_COLUMNS)
           .eq("id", orderId)
           .maybeSingle();
         if (!order) { errorCount++; continue; }

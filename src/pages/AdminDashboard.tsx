@@ -1465,7 +1465,7 @@ const AdminDashboard = () => {
   usePollingRefresh(["admin-order-updates"], async () => {
     const watermark = ordersWatermarkRef.current;
     let query = supabase
-      .from("orders")
+      .from("admin_orders")
       .select("id, customer_number, network, size_gb, amount, status, fulfillment_status, order_status, api_response, paystack_reference, created_at, agent_store_id, payment_method, subagent_store_id, customer_id, api_user, package_id, refunded_amount, sub_subagent_store_id, fulfillment_provider, provider_attempts, admin_seen, admin_seen_at, updated_at")
       .order("updated_at", { ascending: false })
       .limit(100);
@@ -1695,7 +1695,7 @@ const AdminDashboard = () => {
     try {
       // Build query with DB-side filters — do NOT filter in memory
       let query = supabase
-        .from("orders")
+        .from("admin_orders")
         .select("*")
         .order("created_at", { ascending: false });
 
@@ -2145,7 +2145,7 @@ const AdminDashboard = () => {
         if (!order) {
           console.log("[v0] Order not in local array, fetching from Supabase:", orderId);
           const { data: fetchedOrder, error: fetchErr } = await supabase
-            .from("orders")
+            .from("admin_orders")
             .select(`*`)
             .eq("id", orderId)
             .maybeSingle();
@@ -2411,7 +2411,7 @@ const AdminDashboard = () => {
       let order: typeof orders[0] | null = orders.find(o => o.id === orderId) ?? null;
       if (!order) {
         const { data: fetchedOrder, error: fetchErr } = await supabase
-          .from("orders")
+          .from("admin_orders")
           .select("*")
           .eq("id", orderId)
           .maybeSingle();
@@ -2525,7 +2525,7 @@ const AdminDashboard = () => {
           });
           // Refresh orders
           const { data: updatedOrder } = await supabase
-            .from("orders")
+            .from("admin_orders")
             .select("*")
             .eq("id", orderId)
             .maybeSingle();

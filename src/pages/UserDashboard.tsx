@@ -90,6 +90,7 @@ import { SHOW_USSD } from "@/lib/ussdVisibility";
 import { getNetworkLabel, getPackageDisplayName, getOrderPackageName, isSpecialNetwork, packageMatchesNetwork } from "@/lib/networkConfig";
 import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
+import { ORDER_PUBLIC_COLUMNS } from "@/lib/orderColumns";
 interface DataPackage {
   id: string;
   network: string;
@@ -1000,7 +1001,7 @@ const UserDashboard = () => {
         // Refresh orders
         const { data: ordersData } = await supabase
           .from("orders")
-          .select("*")
+          .select(ORDER_PUBLIC_COLUMNS)
           .eq("customer_id", effectiveUserId)
           .order("created_at", { ascending: false });
         
