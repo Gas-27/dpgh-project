@@ -1,0 +1,34 @@
+name: No-revert guard
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Branch must contain the current tip of main
+        run: |
+          git fetch origin main
+          if ! git merge-base --is-ancestor origin/main "${{ github.event.pull_request.head.sha }}"; then
+            echo "::error::This branch is behind main. Merge or rebase main into it before merging."
+            echo "Commits on main missing from this branch:"
+            git log --oneline "${{ github.event.pull_request.head.sha }}..origin/main" | head -30
+            exit 1
+          fi
+
+      - name: Must not delete files that exist on main
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'allow-deletions') }}
+        run: |
+          deleted=$(git diff --name-status origin/main "${{ github.event.pull_request.head.sha }}" | awk '$1=="D"{print $2}')
+          if [ -n "$deleted" ]; then
+            echo "::error::This PR would delete files that exist on main. Add the 'allow-deletions' label if intended."
+            echo "$deleted"
+            exit 1
+          fi
