@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { authorizeApiKey, extractApiKey, withHeaders } from "../_shared/api-authorize.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -39,15 +40,7 @@ const providerReason = (value: unknown): string | null => {
   return null;
 };
 
-type ApiUser = { id: string; identity_id: string | null; is_agent: boolean | null; api_wallet: number | null; active: boolean | null };
-
-async function authenticate(request: Request): Promise<ApiUser | null> {
-  const key = request.headers.get("x-api-key") || request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  if (!key) return null;
-  const { data, error } = await admin.from("api_users").select("id, identity_id, is_agent, api_wallet, active").eq("api_key", key).maybeSingle();
-  if (error || !data || data.active === false) return null;
-  return data as ApiUser;
-}
+type ApiUser = { id: string; identity_id: string | null; is_agent: boolean | null };
 
 async function pricing() {
   const { data } = await admin.from("app_settings").select("sms_api_recipient_price,sms_api_page_price").eq("id", 1).maybeSingle();
@@ -206,10 +199,14 @@ async function sendSms(user: ApiUser, body: Record<string, unknown>, idempotency
 
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  try {
-    const user = await authenticate(request);
-    if (!user) return reply({ success: false, error: "Invalid or inactive API key" }, 401);
+  const authorization = await authorizeApiKey(admin, extractApiKey(request), "sms-api", corsHeaders);
+  if (!authorization.ok) return authorization.response;
+  const user: ApiUser = { id: authorization.auth.api_user_id, identity_id: authorization.auth.identity_id, is_agent: authorization.auth.is_agent };
+  return withHeaders(await handleRequest(request, user), authorization.rateHeaders);
+});
 
+async function handleRequest(request: Request, user: ApiUser): Promise<Response> {
+  try {
     if (request.method === "GET") {
       const price = await pricing();
       const [{ data: senders }, { data: officialSenders }] = await Promise.all([
@@ -254,5 +251,5 @@ Deno.serve(async (request) => {
     console.error("[v0] sms-api error", error);
     return reply({ success: false, error: "SMS API request failed" }, 500);
   }
-});
+}
 // Deploy with: supabase functions deploy sms-api

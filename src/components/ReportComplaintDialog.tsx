@@ -329,6 +329,11 @@ Please investigate and assist. Thank You.`;
         handleClose();
         return;
       }
+      if (message.includes("ORDER_NOT_DELIVERED")) {
+        toast({ title: "Cannot report yet", description: "Only delivered orders can be reported. Please check the order status again.", variant: "destructive" });
+        handleClose();
+        return;
+      }
       console.error("Error submitting complaint:", error);
       setStep("screenshot");
       toast({ title: "Error", description: message || "Failed to submit complaint. Please try again.", variant: "destructive" });

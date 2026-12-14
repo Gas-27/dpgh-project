@@ -10,6 +10,8 @@ export const CHEAP_DATA_NAV: ApiDocNavItem[] = [
   { id: "cd-get-orders", label: "Get Orders" },
   { id: "cd-track-order", label: "Track Order" },
   { id: "cd-statuses", label: "Order Statuses" },
+  { id: "cd-rate-limits", label: "Rate Limits" },
+  { id: "cd-order-updates", label: "Order Status Updates" },
   { id: "webhooks", label: "Webhooks" },
   { id: "cd-errors", label: "Errors" },
   { id: "cd-notes", label: "Notes" },

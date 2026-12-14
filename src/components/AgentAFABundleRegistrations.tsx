@@ -15,7 +15,7 @@ interface AFARegistration {
   id: string;
   customer_name: string;
   customer_phone: string;
-  ghana_card: string;
+  customer_id: string;
   date_of_birth: string;
   region: string;
   crop: string;
@@ -71,7 +71,7 @@ export default function AgentAFABundleRegistrations({
       const query = () =>
         supabase
           .from('afa_registrations')
-          .select('*')
+          .select('id, customer_name, customer_phone, customer_id, date_of_birth, region, crop, town, occupation, amount_paid, registration_status, created_at')
           .eq('agent_store_id', agentStoreId)
           .order('created_at', { ascending: false })
           .limit(1000);
@@ -103,7 +103,7 @@ export default function AgentAFABundleRegistrations({
     return (
       (reg.customer_name?.toLowerCase().includes(searchLower) || false) ||
       (reg.customer_phone?.includes(searchTerm) || false) ||
-      (reg.ghana_card?.includes(searchTerm) || false) ||
+      (reg.customer_id?.includes(searchTerm) || false) ||
       (reg.region?.toLowerCase().includes(searchLower) || false)
     );
   });
@@ -136,7 +136,7 @@ export default function AgentAFABundleRegistrations({
       new Date(reg.created_at).toLocaleString(),
       reg.customer_name,
       reg.customer_phone,
-      reg.ghana_card,
+      reg.customer_id,
       reg.date_of_birth,
       reg.town,
       reg.occupation,
@@ -355,7 +355,7 @@ export default function AgentAFABundleRegistrations({
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Ghana Card</p>
-                  <p className="font-mono font-medium">{selectedRegistration.ghana_card}</p>
+                  <p className="font-mono font-medium">{selectedRegistration.customer_id}</p>
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Date of Birth</p>
