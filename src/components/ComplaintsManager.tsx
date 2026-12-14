@@ -206,7 +206,10 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
       const isRefundedOrder = (order: any) => [order?.status, order?.order_status, order?.fulfillment_status, order?.payment_status, order?.refund_status]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().replace(/[ _-]/g, "") === "refunded");
-      setComplaints(baseComplaints.filter((complaint) => !isRefundedOrder(orderById.get(complaint.order_id))).map((complaint) => ({
+      const isProcessedOrder = (order: any) => [order?.status, order?.order_status, order?.fulfillment_status]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().trim() === "processed");
+      setComplaints(baseComplaints.filter((complaint) => !isRefundedOrder(orderById.get(complaint.order_id)) && !isProcessedOrder(orderById.get(complaint.order_id))).map((complaint) => ({
         ...complaint,
         orders: orderById.get(complaint.order_id),
         agent_stores: agentById.get(complaint.agent_store_id),

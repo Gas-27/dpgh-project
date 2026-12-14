@@ -3495,6 +3495,7 @@ const AdminDashboard = () => {
                     <SelectItem value="processing">Processing</SelectItem>
                     <SelectItem value="completed">Completed</SelectItem>
                     <SelectItem value="delivered">Delivered</SelectItem>
+                    <SelectItem value="processed">Processed</SelectItem>
                     <SelectItem value="failed">Failed</SelectItem>
                     <SelectItem value="refunded">Refunded</SelectItem>
                   </SelectContent>
@@ -3768,9 +3769,10 @@ const AdminDashboard = () => {
                                       os === "processing"? "bg-blue-500/20 text-blue-400 border-blue-500/30" :
                                       os === "waiting"   ? "bg-purple-500/20 text-purple-400 border-purple-500/30" :
                                       os === "refunded"  ? "bg-amber-500/20 text-amber-400 border-amber-500/30" :
+                                      os === "processed" ? "bg-teal-500/20 text-teal-400 border-teal-500/30" :
                                       os === "failed"    ? "bg-red-500/20 text-red-400 border-red-500/30" :
                                                            "bg-slate-500/20 text-slate-400 border-slate-500/30";
-                                    const osLabel = os === "pending" ? "Waiting for Portal" : os === "processing" ? "Processing" : os === "waiting" ? "Waiting" : os === "delivered" ? "Delivered" : os === "failed" ? "Failed" : os === "refunded" ? "Refunded" : (os || "—");
+                                    const osLabel = os === "pending" ? "Waiting for Portal" : os === "processing" ? "Processing" : os === "waiting" ? "Waiting" : os === "delivered" ? "Delivered" : os === "failed" ? "Failed" : os === "refunded" ? "Refunded" : os === "processed" ? "Processed" : (os || "—");
                                     return <Badge className={cls}>{osLabel}</Badge>;
                                   })()}
                                 </TableCell>
