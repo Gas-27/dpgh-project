@@ -142,7 +142,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       network,
       enabled: setting?.enabled ?? true,
       statusColor: setting?.status_color || "green",
-      source: setting?.source || "orders",
       message: setting?.message || `${network} orders are being processed.`,
       estimatedDelivery: {
         minMinutes: Number(setting?.min_minutes || 30),
