@@ -91,4 +91,33 @@ describe("orders column guard", () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it("(d) helper calls with 'orders' as first argument never pass * or sensitive columns", () => {
+    const offenders: string[] = [];
+    for (const { rel, full } of files) {
+      const text = readFileSync(full, "utf8");
+      for (const m of text.matchAll(/\w+\s*(?:<[^>()]*>)?\(\s*(['"])orders\1\s*[,)]/g)) {
+        if (/^from\s*\(/.test(m[0])) continue;
+        const open = m.index! + m[0].indexOf("(");
+        let depth = 0;
+        let quote: string | null = null;
+        let j = open;
+        for (; j < text.length; j++) {
+          const c = text[j];
+          if (quote) {
+            if (c === "\\") j++;
+            else if (c === quote) quote = null;
+          } else if (c === '"' || c === "'" || c === "`") quote = c;
+          else if (c === "(") depth++;
+          else if (c === ")" && --depth === 0) break;
+        }
+        const afterFirst = text.slice(open, j).replace(/^\(\s*(['"])orders\1/, "");
+        const strings = [...afterFirst.matchAll(/(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((s) => s[2]);
+        if (strings.some((s) => s.includes("*") || hasSensitive(s))) {
+          offenders.push(`${rel}: ${m[0].trim()}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
 });
