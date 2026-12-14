@@ -29,6 +29,7 @@ import AFAPackagesDisplay from "@/components/AFAPackagesDisplay";
 import AFARegistrationSuccess from "@/components/AFARegistrationSuccess";
 import AFARegistrationTracker from "@/components/AFARegistrationTracker";
 import { ComplaintNotesThread } from "@/components/ComplaintNotesThread";
+import { DeliveryEvidence } from "@/components/DeliveryEvidence";
 import DraggableFAB from "@/components/DraggableFAB";
 import NetworkIndicator from "@/components/NetworkIndicator";
 import PackageStatusIndicator, { PackageStatus } from "@/components/PackageStatusIndicator";
@@ -198,6 +199,7 @@ const OrderTrackingCard = ({ order, toast, onReportClick }: { order: Order; toas
   const isReportedOrder = isReported(order.id);
   const [complaintStatus, setComplaintStatus] = useState<string | null>(null);
   const [complaintId, setComplaintId] = useState<string | null>(null);
+  const [complaintEvidence, setComplaintEvidence] = useState<unknown>(null);
   const [pendingNotes, setPendingNotes] = useState(0);
   const [totalNotes, setTotalNotes] = useState(0);
 
@@ -207,7 +209,7 @@ const OrderTrackingCard = ({ order, toast, onReportClick }: { order: Order; toas
       try {
         const { data, error } = await supabase
           .from("complaints")
-          .select("id, status")
+          .select("id, status, evidence")
           .eq("order_id", order.id)
           .order("created_at", { ascending: false })
           .limit(1)
@@ -216,6 +218,7 @@ const OrderTrackingCard = ({ order, toast, onReportClick }: { order: Order; toas
         if (!error && data) {
           setComplaintStatus(data.status);
           setComplaintId(data.id);
+          setComplaintEvidence((data as any).evidence ?? null);
         }
       } catch (e) {
         // No complaint found, that's okay
@@ -394,6 +397,7 @@ Please investigate and assist. Thank you.`;
               />
             </div>
           )}
+          <DeliveryEvidence evidence={complaintEvidence} />
         </div>
       )}
 
@@ -419,6 +423,7 @@ Please investigate and assist. Thank you.`;
               />
             </div>
           )}
+          <DeliveryEvidence evidence={complaintEvidence} />
         </div>
       )}
     </div>

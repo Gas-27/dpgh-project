@@ -32,6 +32,7 @@ import { useReportedOrders } from "@/hooks/useReportedOrders";
 import AlreadyReportedButton from "@/components/AlreadyReportedButton";
 const ReportComplaintDialog = lazy(() => import("@/components/ReportComplaintDialog"));
 import { ComplaintNotesThread } from "@/components/ComplaintNotesThread";
+import { DeliveryEvidence } from "@/components/DeliveryEvidence";
 const ClaimFreeDataDialog = lazy(() => import("@/components/ClaimFreeDataDialog"));
 import AFAPackagesDisplay from "@/components/AFAPackagesDisplay";
 import AFARegistrationTracker from "@/components/AFARegistrationTracker";
@@ -255,6 +256,7 @@ const OrderTrackingCard = ({
   const isReportedOrder = isReported(order.id);
   const [complaintStatus, setComplaintStatus] = useState<string | null>(null);
   const [complaintId, setComplaintId] = useState<string | null>(null);
+  const [complaintEvidence, setComplaintEvidence] = useState<unknown>(null);
   const [pendingNotes, setPendingNotes] = useState(0);
   const [totalNotes, setTotalNotes] = useState(0);
 
@@ -264,7 +266,7 @@ const OrderTrackingCard = ({
       try {
         const { data, error } = await supabase
           .from("complaints")
-          .select("id, status")
+          .select("id, status, evidence")
           .eq("order_id", order.id)
           .order("created_at", { ascending: false })
           .limit(1)
@@ -273,6 +275,7 @@ const OrderTrackingCard = ({
         if (!error && data) {
           setComplaintStatus(data.status);
           setComplaintId(data.id);
+          setComplaintEvidence((data as any).evidence ?? null);
         }
       } catch (e) {
         // No complaint found, that's okay
@@ -442,6 +445,7 @@ statusMessage = "Your number is new on our portal.";
                 />
               </div>
             )}
+            <DeliveryEvidence evidence={complaintEvidence} />
           </div>
         )}
 
@@ -462,6 +466,7 @@ statusMessage = "Your number is new on our portal.";
                 />
               </div>
             )}
+            <DeliveryEvidence evidence={complaintEvidence} />
           </div>
         )}
       </div>

@@ -26,6 +26,23 @@ const EXAMPLE_BODY = `{
   }
 }`;
 
+const EVIDENCE_EXAMPLE = `"evidence": [
+  {
+    "type": "image",
+    "url": "https://uloaiqmknsrknqikbmtb.supabase.co/storage/v1/object/public/complaint-evidence/complaint/6f1d.../a1b2c3.png",
+    "added_at": "2026-12-13T14:43:13Z"
+  }
+]`;
+
+const EVIDENCE_EVENT_EXAMPLE = `{
+  "event": "complaint.updated",
+  "data": {
+    "complaint_id": "6f1d...",
+    "change": "evidence",
+    "evidence_count": 1
+  }
+}`;
+
 const NODE_CODE = `const crypto = require("crypto");
 app.post("/webhooks/dataplug", express.raw({ type: "application/json" }), (req, res) => {
   const ts = req.get("X-Webhook-Timestamp");
@@ -166,6 +183,24 @@ export default function WebhookDocs({ hasApiKey }: WebhookDocsProps) {
               </span>
             ))}
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Delivery evidence</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm text-muted-foreground">
+          <p>
+            When support confirms delivery, proof images are added to <Mono>evidence</Mono> (most recent last). Show them to your
+            customer. The links are permanent and public; store the URL or proxy it.
+          </p>
+          <CodeBlock code={EVIDENCE_EXAMPLE} />
+          <p>
+            Complaint events can now carry <Mono>change</Mono> = <Mono>&quot;evidence&quot;</Mono> (new proof added), alongside the
+            existing <Mono>change</Mono> values, and the payload includes <Mono>evidence_count</Mono>.
+          </p>
+          <CodeBlock code={EVIDENCE_EVENT_EXAMPLE} />
         </CardContent>
       </Card>
 

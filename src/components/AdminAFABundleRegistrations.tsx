@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { retryAFARegistration } from '@/services/afa-service';
+import { DeliveryEvidence } from '@/components/DeliveryEvidence';
 
 interface AFAReport {
   id: string;
@@ -20,6 +21,7 @@ interface AFAReport {
   dialed_1848: boolean;
   notes?: string;
   screenshot_url?: string;
+  evidence?: unknown;
   status: 'pending' | 'resolved';
   created_at: string;
   afa_registrations?: { customer_name: string; customer_phone: string; registration_status: string };
@@ -416,6 +418,7 @@ export default function AdminAFABundleRegistrations() {
                             View Image
                           </a>
                         ) : '—'}
+                        <DeliveryEvidence evidence={r.evidence} variant="icon" className="mt-1" />
                       </TableCell>
                       <TableCell>
                         {r.status === 'resolved'

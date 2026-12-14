@@ -18,6 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { ComplaintNotesThread } from "@/components/ComplaintNotesThread";
+import { DeliveryEvidence } from "@/components/DeliveryEvidence";
 import { getNetworkLabel, getOrderPackageName, isSpecialNetwork } from "@/lib/networkConfig";
 import { SUBAGENT_PUBLIC_COLUMNS } from "@/lib/storePrivateDetails";
 
@@ -32,6 +33,7 @@ interface Complaint {
   complaint_details: string;
   screenshot_url?: string;
   sms_screenshot_url?: string;
+  evidence?: unknown;
   owing_airtime?: boolean;
   owing_bundle?: boolean;
   owing_momo?: boolean;
@@ -126,7 +128,7 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
       // Tier 3: base columns only (always works)
       // Keep the complaints query flat. The previous nested PostgREST joins could
       // fail the entire request when an optional relationship/column was missing.
-      const TIER1 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, screenshot_url, sms_screenshot_url, owing_airtime, owing_bundle, owing_momo, status, created_at";
+      const TIER1 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, screenshot_url, sms_screenshot_url, owing_airtime, owing_bundle, owing_momo, status, created_at, evidence";
       const TIER2 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, screenshot_url, owing_airtime, owing_bundle, owing_momo, status, created_at";
       const TIER3 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, screenshot_url, status, created_at";
       const TIER4 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, status, created_at";
@@ -757,6 +759,7 @@ function ComplaintDetailDialog({ complaint, onClose, onPreviewImage, updateCompl
             complaintId={complaint.id}
             isAdmin={true}
           />
+          <DeliveryEvidence evidence={complaint.evidence} />
 
           {/* Actions — hidden for read-only viewers (e.g. sub-admins) */}
           {!readOnly && complaint.status !== "resolved" && (
