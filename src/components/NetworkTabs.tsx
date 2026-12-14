@@ -35,7 +35,7 @@ export default function NetworkTabs({ value, onChange, className = "", packages 
 
   return (
     <div className="w-full">
-      <div className={`network-tabs flex w-full items-center justify-center gap-1 overflow-hidden ${className}`} role="tablist" aria-label="Mobile network">
+      <div className={`network-tabs flex w-full flex-wrap items-center justify-center gap-1.5 ${className}`} role="tablist" aria-label="Mobile network">
         {visibleTabs.map((network) => {
           const selected = family === network.key;
           return (
@@ -45,7 +45,7 @@ export default function NetworkTabs({ value, onChange, className = "", packages 
               role="tab"
               aria-selected={selected}
               onClick={() => onChange(network.key)}
-              className={`network-tab h-10 min-w-0 flex-1 whitespace-nowrap rounded-full border px-1 text-[10px] font-bold shadow-none transition-colors sm:h-11 sm:flex-none sm:px-5 sm:text-base ${selected ? `network-tab-active network-tab-${network.key}` : "network-tab-inactive"}`}
+              className={`network-tab h-10 flex-auto whitespace-nowrap rounded-full border px-3 text-xs font-bold shadow-none transition-colors sm:h-11 sm:flex-none sm:px-5 sm:text-base ${selected ? `network-tab-active network-tab-${network.key}` : "network-tab-inactive"}`}
               style={selected ? activeColors(network.key) : undefined}
             >
               {network.label}

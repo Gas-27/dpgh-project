@@ -103,13 +103,44 @@ export const seoKeywordGroups: SeoKeywordGroup[] = [
   },
 ];
 
+/**
+ * Search phrases Ghanaian buyers use for data bundles, data shops and resellers.
+ * Used for keyword targeting only; never presented as our own brand or alias.
+ */
+export const marketSearchTerms = [
+  "JUSTBUY", "JUSTBUY GH", "BUYDATA", "BUYDATAGH", "BUYDATAGHANA", "BUY DATA", "GBSTORE", "DATAHOUSE", "DATA HOUSE",
+  "CHEAPDATA", "CHEAP DATA", "CHEAP DATA SHOP", "CHEAP DATA GHANA", "CHEAP DATA GH", "BUY CHEAP DATA", "GET CHEAP DATA GHANA",
+  "CHEAP DATA BUY", "DATAMART", "DATA MART", "DATAMARTGH", "DATA MART GHANA", "DATAMARTGH.SHOP", "SIKA DATA", "SIKADATA",
+  "DATA SIKA", "DATAHUB", "DATA HUB", "DATAHUBNET", "DATA HUB NET", "DATA HUB ONLINE", "DATA HUB SHOP", "PREMIUM DATA",
+  "DATAPLUG", "ALL DATA PLUG", "ALLDATAPLUG", "ALL DATA PLUG GH", "ALL DATA PLUG GHANA", "AFFORDABLE DATA", "GET AFFORDABLE DATA GHANA",
+  "DATAMAN", "DATA MAN", "DATA GOD", "SWIFTDATA", "SWIFTY DATA", "SWIFTYDATAGH", "FASTNET", "BESTDATA", "BESTDATAGH",
+  "BEST DATA", "BEST DATA GH", "BEST DATA GHANA", "DATAPLUGPRO", "DATAPLUG PRO", "DATAPLUG PRO GH", "DATA PLUG PRO GHANA",
+  "MYDATABUNDLE", "MY DATA BUNDLE", "MY DATA BUNDLE GHANA", "CLEQUA", "CLEQUA GHANA", "CLEQUA DATA", "MAPTECH", "MAPTECH GLOBAL",
+  "MAPDATA", "MAP DATA", "JN DATA", "JN DATA DEALS", "JNDATA", "JN DATA GHANA", "JN DATA DEALS GHANA", "UNIMART GHANA",
+  "UNIMART DATA", "UNI MART DATA", "EMMADATA", "EMMADATA KING", "EMMA DATA KING GHANA", "EMMA DATA SHOP", "EMMADATAGHANA",
+  "EMMADATAGH", "RANCEL DATAHUB", "RANCEL DATA HUB", "RANCEL DATA SHOP", "MYZTA DATA", "MYZTA DATA GHANA", "DATAFLOE",
+  "DATAFLOE DATA HOUSE", "DATA DEALS", "DATA DEAL", "DATA DEALS GHANA", "BEST DEALS", "R2B DATA", "PATUPA DATA", "SKIETEC",
+  "RK STORE", "RK DATA", "RNK DATA GH", "RK DATA GHANA", "KT DATA BUNDLE", "KT DATA BUNDLE GH", "KT DATA", "BUNDLE ZONE",
+  "BUNDLE ZONE GH", "BUNDLE ZONE DATA", "UP2UDATA", "UP2U DATA", "UP2UDATA GHANA", "DATAPACKSGH", "DATA PACKS GHANA",
+  "DATAPACKS", "DATA PACK", "AUTHENTIC DATA DEALS", "FASTDEALS", "FASTDEALSGH", "FAST DEALS", "FAST DEALS GHANA",
+  "RELIABLE DEALS", "RELIABLE DATA DEALS", "RELIABLE DEALS GH", "DEALSGH", "DEALS GHANA", "DEALS GH", "DATABOLT",
+  "IQ DATA BUNDLE", "SPENDLESS", "SPENDLESS TOP", "BIGMAX", "BIG MAX DATA", "PROLENE", "DASH DATA", "DATA DASH",
+  "DATA DASH GHANA", "DATA DASH GH", "DATA TRADE", "DATATRADE", "DATA CONSOLE", "DATA XPRESS", "DATA BUNDLE AGENT",
+  "LESS BUNDLE", "LESS BUNDLE GHANA", "DATA SPACE", "DATA HUSTLE", "DATA HUSTLE GHANA", "DATA HUSTLE GH", "TOPZA", "TOPZA DATA",
+  "WIRE NET", "WIRE NET GHANA", "WIRE NET DATA", "REMA DATA", "REMA DATA SITE", "CLEDANET", "CLEDANET GHANA", "CLEDANET GH",
+  "KIELMEN", "ECCMHUB AGENT", "ZONE DATA", "PLUSS 22", "DATA VIBE", "MTOUP", "GEONETTECH", "FREEDATAGH", "DATALINK",
+  "DATA LINKS", "ELITE VIEW DATA", "MTN", "TELECEL", "AIRTELTIGO",
+];
+
 export const allSeoKeywords = Array.from(
-  new Set(seoKeywordGroups.flatMap((group) => [...group.primary, ...group.longTail])),
+  new Set([...seoKeywordGroups.flatMap((group) => [...group.primary, ...group.longTail]), ...marketSearchTerms]),
 );
 
 export const defaultSeoKeywords = [
   "data bundles Ghana", "cheap data Ghana", "buy data online Ghana", "affordable bundles Ghana",
-  "MTN data", "Telecel data", "data sites Ghana", "bundle sites Ghana", "Mobile Money data",
+  "MTN data", "Telecel data", "AirtelTigo data", "data sites Ghana", "bundle sites Ghana", "Mobile Money data",
+  "JUSTBUY", "buy data", "cheap data", "data deals Ghana", "best data deals", "data hub Ghana", "data mart Ghana",
+  "data shop Ghana", "premium data", "affordable data", "fast data delivery Ghana", "data reseller Ghana",
 ];
 
 export function keywordsForVertical(vertical: SeoVertical) {
