@@ -1421,14 +1421,14 @@ const searchOrders = useCallback(async (input?: string) => {
           {/* USSD Info Banner */}
           {SHOW_USSD && store?.show_ussd_on_storefront !== false && store?.topup_reference && (
             <div className="container pb-4">
-              <a href="tel:*365*778%23" className="block rounded-xl border border-[#064e5f] bg-[#071316] p-4 text-foreground shadow-sm hover:bg-[#071316] transition-colors">
+              <a href={`tel:*800*29*${store.topup_reference}%23`} className="block rounded-xl border border-[#064e5f] bg-[#071316] p-4 text-foreground shadow-sm hover:bg-[#071316] transition-colors">
                 <div className="flex items-center justify-center gap-3 text-center">
                   <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
                     <Phone className="h-5 w-5" style={{ color: primaryColor }} />
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground">Buy data via USSD - No internet needed!</p>
-<p className="text-xl font-bold font-mono" style={{ color: primaryColor }}>*365*778#</p>
+<p className="text-xl font-bold font-mono" style={{ color: primaryColor }}>*800*29*{store.topup_reference}#</p>
   <p className="text-sm font-semibold text-foreground">Access code: <span className="font-mono" style={{ color: primaryColor }}>{store.topup_reference}</span></p>
   <p className="text-xs text-muted-foreground">Tap to dial, then enter the access code when asked</p>
                   </div>
