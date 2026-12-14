@@ -12,7 +12,6 @@ import { useToast } from "@/hooks/use-toast";
 import { DOMAINS } from "@/config/domains";
 import { getNetworkLabel, getOrderPackageName, isSpecialNetwork } from "@/lib/networkConfig";
 
-import { ORDER_PUBLIC_COLUMNS } from "@/lib/orderColumns";
 interface SubagentStore {
   id: string;
   store_name: string;

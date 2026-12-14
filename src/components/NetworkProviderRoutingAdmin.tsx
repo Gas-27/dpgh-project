@@ -100,7 +100,7 @@ const tskFirstNetworks = [
 const applyToOptions: { value: ApplyTo; label: string }[] = [
   { value: "api", label: "API orders only" },
   { value: "site", label: "Site orders only" },
-  { value: "both", label: "Both" },
+  { value: "both", label: "API + site orders" },
 ];
 const NORMAL_ROUTE = "__normal__";
 
@@ -179,15 +179,15 @@ function TskFirstCard() {
                     <td className="p-3">TSK Connect</td>
                     <td className="p-3">
                       <Select value={row.apply_to} onValueChange={(value) => void save(network, { apply_to: value as ApplyTo })} disabled={busy}>
-                        <SelectTrigger className="min-w-44"><SelectValue /></SelectTrigger>
+                        <SelectTrigger className="min-w-44" aria-label={`${network.label} applies to`}><SelectValue /></SelectTrigger>
                         <SelectContent>{applyToOptions.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
                       </Select>
                     </td>
                     <td className="p-3">
                       <Select value={row.fallback_provider_key ?? NORMAL_ROUTE} onValueChange={(value) => void save(network, { fallback_provider_key: value === NORMAL_ROUTE ? null : value })} disabled={busy}>
-                        <SelectTrigger className="min-w-48"><SelectValue /></SelectTrigger>
+                        <SelectTrigger className="min-w-48" aria-label={`${network.label} fallback provider`}><SelectValue /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value={NORMAL_ROUTE}>Network&apos;s normal route</SelectItem>
+                          <SelectItem value={NORMAL_ROUTE}>Normal route for this network</SelectItem>
                           {fallbackOptions.map((o) => <SelectItem key={o.key} value={o.key}>{o.label}</SelectItem>)}
                         </SelectContent>
                       </Select>

@@ -123,7 +123,6 @@ import { SHOW_USSD } from "@/lib/ussdVisibility";
 import { scrubProviderNames } from "@/lib/scrubProviderNames";
 import { USSD_CODES, ussdDial } from "@/lib/ussdCodes";
 
-import { ORDER_PUBLIC_COLUMNS } from "@/lib/orderColumns";
 // Helper function to get current order stage from all status columns.
 function getOrderStatusLabel(status: string): string {
   switch ((status || "").toLowerCase().trim()) {

@@ -66,7 +66,7 @@ describe("Network routing - TSK first card and provider catalog", () => {
     expect(screen.getByLabelText("Telecel TSK first enabled")).not.toBeChecked();
 
     expect(screen.getByRole("combobox", { name: "MTN fallback provider" })).toHaveTextContent("Dakazina");
-    expect(screen.getByRole("combobox", { name: "MTN Express fallback provider" })).toHaveTextContent("GHDataConnect");
+    expect(screen.getByRole("combobox", { name: "MTN Express fallback provider" })).toHaveTextContent("GH Data Connect");
     expect(screen.getByRole("combobox", { name: "Telecel fallback provider" })).toHaveTextContent("Normal route for this network");
 
     expect(screen.getByRole("combobox", { name: "MTN applies to" })).toHaveTextContent("API orders only");

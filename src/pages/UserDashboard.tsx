@@ -93,7 +93,6 @@ import { USSD_CODES, ussdTelHref } from "@/lib/ussdCodes";
 import { getNetworkLabel, getPackageDisplayName, getOrderPackageName, isSpecialNetwork, packageMatchesNetwork } from "@/lib/networkConfig";
 import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
-import { ORDER_PUBLIC_COLUMNS } from "@/lib/orderColumns";
 interface DataPackage {
   id: string;
   network: string;

@@ -80,7 +80,6 @@ import { isUssdOrder } from "@/lib/orderSource";
 import { withStorePrivateDetail, fetchWalletBalance } from "@/lib/storePrivateDetails";
 import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
-import { ORDER_PUBLIC_COLUMNS } from "@/lib/orderColumns";
 // Helper function to get current order stage
 function getOrderStatusLabel(status: string): string {
   switch ((status || "").toLowerCase().trim()) {
