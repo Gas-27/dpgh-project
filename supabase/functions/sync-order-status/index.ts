@@ -6,7 +6,8 @@ const corsHeaders = {
 };
 
 // Statuses that are terminal — never re-check these
-const TERMINAL_STATUSES = new Set(["delivered", "refunded", "failed"]);
+// "processed" is an admin-set final state (delivered on another portal): never overwrite it.
+const TERMINAL_STATUSES = new Set(["delivered", "refunded", "failed", "processed"]);
 
 // Networks fulfilled by Dakazina
 const DAKAZINA_NETWORKS = new Set(["mtn", "telecel", "airteltigo", "mtn_mashup"]);
@@ -176,7 +177,9 @@ Deno.serve(async (req: Request) => {
       .select("id, customer_number, provider_reference, order_status, network, created_at")
       .gte("created_at", sevenDaysAgo)
       .not("provider_reference", "is", null)
-      .not("order_status", "in", '("delivered","refunded","failed")')
+      .not("order_status", "in", '("delivered","refunded","failed","processed")')
+      .not("fulfillment_status", "in", '("processed")')
+      .not("status", "in", '("processed")')
       .order("created_at", { ascending: true })
       .range(batchOffset, batchOffset + BATCH_SIZE - 1);
 
@@ -256,7 +259,8 @@ Deno.serve(async (req: Request) => {
           const { error: upErr } = await supabase
             .from("orders")
             .update(updatePayload)
-            .eq("id", order.id);
+            .eq("id", order.id)
+            .neq("order_status", "processed");
 
           if (upErr) {
             console.error(`[sync] Update failed ${order.id}: ${upErr.message}`);
@@ -298,7 +302,8 @@ Deno.serve(async (req: Request) => {
           const { error: upErr } = await supabase
             .from("orders")
             .update({ order_status: mappedStatus, updated_at: new Date().toISOString() })
-            .eq("id", order.id);
+            .eq("id", order.id)
+            .neq("order_status", "processed");
 
           if (upErr) {
             console.error(`[sync] Orisjay update failed ${order.id}: ${upErr.message}`);

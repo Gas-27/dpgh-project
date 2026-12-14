@@ -31,5 +31,5 @@ export function isDeliveredChatOrder(order: ChatOrderStatusSource): boolean {
 }
 
 export function canReportChatOrder(order: { status: string; refunded?: boolean; can_report?: boolean }): boolean {
-  return normalize(order.status) === 'delivered' && !order.refunded && order.can_report === true;
+  return ['delivered', 'processed'].includes(normalize(order.status)) && !order.refunded && order.can_report === true;
 }

@@ -7,6 +7,7 @@ export const FULFILLMENT_STATUS_OPTIONS: Array<{ value: string; label: string }>
   { value: "pending", label: "Pending" },
   { value: "completed", label: "Completed" },
   { value: "delivered", label: "Delivered" },
+  { value: "processed", label: "Processed" },
   { value: "refunded", label: "Refunded" },
 ];
 
@@ -17,6 +18,7 @@ export const FULFILLMENT_STATUS_VALUES: Record<string, string[]> = {
   pending: ["pending"],
   completed: ["completed"],
   delivered: ["delivered"],
+  processed: ["processed"],
   refunded: ["refunded"],
 };
 

@@ -228,6 +228,17 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  // "processed" is a final admin-set state: provider callbacks must never overwrite it.
+  const isProcessed = [order.order_status, order.fulfillment_status, order.status]
+    .some((value) => String(value ?? "").trim().toLowerCase() === "processed");
+  if (isProcessed) {
+    console.log(`[dakazina-webhook] SKIPPED order ${order.id}: already processed`);
+    return new Response(
+      JSON.stringify({ success: true, skipped: true, message: "Order already processed", order_id: order.id }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  }
+
   // ─── Update order status ───────────────────────────────────────────────────
   // Step 1: minimal update — only core status fields that definitely exist
   const { error: updateErr } = await supabase
@@ -237,7 +248,8 @@ Deno.serve(async (req: Request) => {
       fulfillment_status: mappedFulfillment,
       status:             mappedFulfillment,
     })
-    .eq("id", order.id);
+    .eq("id", order.id)
+    .neq("order_status", "processed");
 
   if (updateErr) {
     console.log(`[dakazina-webhook] DB UPDATE FAILED for order ${order.id}: ${updateErr.message}`);

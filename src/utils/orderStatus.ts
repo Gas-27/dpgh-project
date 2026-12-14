@@ -67,6 +67,15 @@ export function normalizeOrderStatus(order: OrderStatusSource): string {
   return "pending";
 }
 
+/**
+ * "processed" is a final, non-retryable state: the order was delivered on an
+ * alternative portal. Checks every status column, not only the normalized one.
+ */
+export function isProcessedOrder(order?: OrderStatusSource | null): boolean {
+  if (!order) return false;
+  return [order.status, order.order_status, order.fulfillment_status].some((value) => normalize(value) === "processed");
+}
+
 export function isOrderDelivered(order?: OrderStatusSource | null): boolean {
   return !!order && normalizeOrderStatus(order) === "delivered";
 }

@@ -17,7 +17,8 @@ const corsHeaders = {
 };
 
 // ── Status mapping ────────────────────────────────────────────────────────────
-const TERMINAL_STATUSES = new Set(["delivered", "failed", "refunded"]);
+// "processed" is an admin-set final state (delivered on another portal): never overwrite it.
+const TERMINAL_STATUSES = new Set(["delivered", "failed", "refunded", "processed"]);
 
 function mapDakazinaStatus(raw: string): string {
   switch ((raw ?? "").toUpperCase().trim()) {
@@ -134,7 +135,9 @@ Deno.serve(async (req: Request) => {
       .select("id, customer_number, provider_reference, order_status, network, created_at")
       .gte("created_at", sevenDaysAgo)
       .like("provider_reference", "107%")
-      .not("order_status", "in", '("delivered","failed","refunded")')
+      .not("order_status", "in", '("delivered","failed","refunded","processed")')
+      .not("fulfillment_status", "in", '("processed")')
+      .not("status", "in", '("processed")')
       .order("created_at", { ascending: true })
       .range(batchOffset, batchOffset + BATCH_SIZE - 1);
 
@@ -233,7 +236,8 @@ Deno.serve(async (req: Request) => {
         const { error: upErr } = await supabase
           .from("orders")
           .update(updatePayload)
-          .eq("id", order.id);
+          .eq("id", order.id)
+          .neq("order_status", "processed");
 
         if (upErr) {
           console.error(

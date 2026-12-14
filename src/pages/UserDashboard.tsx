@@ -134,6 +134,7 @@ const getOrderStatusLabel = (status: string): string => {
     case "failed":     return "Failed";
     case "refunded":   return "Refunded";
     case "completed":  return "Delivered";
+    case "processed":  return "Processed";
     default:           return status || "Pending";
   }
 };
@@ -145,6 +146,7 @@ const deliveryStatusClass = (status: string) =>
   status === "waiting" ? "bg-purple-600/20 text-purple-400 border-purple-600/30" :
   status === "failed" ? "bg-red-600/20 text-red-400 border-red-600/30" :
   status === "refunded" ? "bg-amber-500/20 text-amber-400 border-amber-500/30" :
+  status === "processed" ? "bg-indigo-600/20 text-indigo-400 border-indigo-600/30" :
   "bg-slate-600/20 text-slate-400 border-slate-600/30";
 
 const UserDashboard = () => {
@@ -1577,7 +1579,7 @@ case "api-key":
                         )}
                       </TableCell>
                       <TableCell>
-  {normalizeOrderStatus(order) === "delivered" ? (
+  {["delivered", "processed"].includes(normalizeOrderStatus(order)) ? (
   (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>)
   ) : <span className="text-xs text-muted-foreground">—</span>}
                       </TableCell>
@@ -2548,6 +2550,7 @@ const renderApiDocs = () => (
                   <option value="pending">Pending</option>
                   <option value="processing">Processing</option>
                   <option value="failed">Failed</option>
+                  <option value="processed">Processed</option>
                   <option value="refunded">Refunded</option>
                 </select>
               </div>
@@ -2597,7 +2600,7 @@ const renderApiDocs = () => (
   <OrderStatusBadge status={fs} network={order.network} />
   </td>
   <td className="px-3 py-2 text-xs">
-  {fs === "delivered" ? (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>) : <span className="text-muted-foreground">—</span>}
+  {(fs === "delivered" || fs === "processed") ? (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>) : <span className="text-muted-foreground">—</span>}
   </td>
   </tr>
                         );

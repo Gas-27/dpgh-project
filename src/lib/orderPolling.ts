@@ -8,6 +8,7 @@ export const FINAL_ORDER_STATUSES = new Set([
   "failed",
   "failure",
   "refunded",
+  "processed",
   "cancelled",
   "canceled",
 ]);
