@@ -5,6 +5,9 @@ export type OrderStatusSource = {
   network?: string | null;
 };
 
+export const PROCESSED_ORDER_MESSAGE =
+  "Your order was processed on an alternative portal. Sometimes data gets delivered without an SMS being sent, so please always check your balance to confirm.";
+
 const normalize = (value?: string | null) => String(value || "").trim().toLowerCase().replace(/[\s_]+/g, "-");
 
 /**
@@ -23,6 +26,7 @@ function normalizeSupplierTrackedStatus(order: OrderStatusSource): string {
 
   if (orderStatus === "refunded" || paymentStatus === "refunded") return "refunded";
   if (orderStatus === "delivered") return "delivered";
+  if (orderStatus === "processed") return "processed";
   if (orderStatus === "failed" || orderStatus === "failure" || orderStatus === "cancelled" || orderStatus === "canceled") return "failed";
   if (paymentStatus === "failed") return "failed";
   if (orderStatus === "processing") return "processing";
@@ -36,7 +40,7 @@ export function normalizeOrderStatus(order: OrderStatusSource): string {
   const orderStatus = normalize(order.order_status);
   const fulfillmentStatus = normalize(order.fulfillment_status);
   const paymentStatus = normalize(order.status);
-  const validDeliveryStatuses = new Set(["refunded", "failed", "delivered", "completed", "in-queue", "queued", "queue", "processing", "waiting", "pending", "placed"]);
+  const validDeliveryStatuses = new Set(["refunded", "failed", "delivered", "completed", "in-queue", "queued", "queue", "processing", "processed", "waiting", "pending", "placed"]);
 
   // order_status is the canonical status used by Package tracking. Only fall back
   // to fulfillment_status when order_status is absent or unusable, preventing a
@@ -49,6 +53,7 @@ export function normalizeOrderStatus(order: OrderStatusSource): string {
 
   if (deliveryStatus === "refunded" || paymentStatus === "refunded") return "refunded";
   if (deliveryStatus === "failed" || paymentStatus === "failed") return "failed";
+  if (deliveryStatus === "processed") return "processed";
   if (deliveryStatus === "delivered" || deliveryStatus === "completed") return "delivered";
   if (deliveryStatus === "in-queue" || deliveryStatus === "queued" || deliveryStatus === "queue") return "in-queue";
   if (deliveryStatus === "processing") return "processing";

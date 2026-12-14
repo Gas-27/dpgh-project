@@ -52,6 +52,7 @@ import AdminSocialBoostOrders from "@/components/AdminSocialBoostOrders";
 import AdminKorbaPurchases from "@/components/AdminKorbaPurchases";
 import { Link } from "react-router-dom";
 import ComplaintsManager from "@/components/ComplaintsManager";
+import BulkStatusUpdate from "@/components/BulkStatusUpdate";
 import ReportCenter from "@/components/ReportCenter";
 import AdminDigitalServicesManager from "@/components/AdminDigitalServicesManager";
 import AdminPrivateShareManager from "@/components/AdminPrivateShareManager";
@@ -145,7 +146,7 @@ interface SpinSegment {
   label: string;
   weight: number;
 }
-type Section = "prices" | "orders" | "agents" | "subagents" | "sub_subagents" | "topup" | "withdrawals" | "users" | "customers" | "notifications" | "push" | "spinwheel" | "afa" | "afa_bundles" | "complaints" | "api_errors" | "delivery_status" | "delivery_automation" | "digital_services" | "network_routing" | "sms" | "public_products" | "products" | "reported_posts" | "settings" | "subscriptions" | "price_reduction_requests";
+type Section = "prices" | "orders" | "agents" | "subagents" | "sub_subagents" | "topup" | "withdrawals" | "users" | "customers" | "notifications" | "push" | "spinwheel" | "afa" | "afa_bundles" | "complaints" | "bulk_status" | "api_errors" | "delivery_status" | "delivery_automation" | "digital_services" | "network_routing" | "sms" | "public_products" | "products" | "reported_posts" | "settings" | "subscriptions" | "price_reduction_requests";
 
 const AdminDashboard = () => {
   const { signOut, user: currentUser } = useAuth();
@@ -1253,7 +1254,7 @@ const AdminDashboard = () => {
 
   // ======================== Admin permissions ========================
   const fetchCurrentUserPermissions = async (userId: string) => {
-    const allSections: Section[] = ["prices", "orders", "agents", "subagents", "sub_subagents", "topup", "withdrawals", "users", "customers", "notifications", "push", "spinwheel", "afa", "afa_bundles", "complaints", "delivery_status", "delivery_automation", "digital_services", "network_routing", "sms", "public_products", "products", "reported_posts", "settings"];
+    const allSections: Section[] = ["prices", "orders", "agents", "subagents", "sub_subagents", "topup", "withdrawals", "users", "customers", "notifications", "push", "spinwheel", "afa", "afa_bundles", "complaints", "bulk_status", "delivery_status", "delivery_automation", "digital_services", "network_routing", "sms", "public_products", "products", "reported_posts", "settings"];
     
     const { data, error } = await supabase
       .from("admin_permissions")
@@ -3109,6 +3110,7 @@ const AdminDashboard = () => {
             <TabsTrigger value="afa" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Zap className="h-3 w-3 md:h-4 md:w-4" /> AFA</TabsTrigger>
             <TabsTrigger value="afa_bundles" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Package className="h-3 w-3 md:h-4 md:w-4" /> AFA Bundles</TabsTrigger>
             <TabsTrigger value="complaints" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><AlertCircle className="h-3 w-3 md:h-4 md:w-4" /> Complaints</TabsTrigger>
+            {canSee("bulk_status") && <TabsTrigger value="bulk_status" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap">Bulk Status Update</TabsTrigger>}
   <TabsTrigger value="reports" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><MessageCircle className="h-3 w-3 md:h-4 md:w-4" /> Reports</TabsTrigger>
             <TabsTrigger value="delivery_status" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Check className="h-3 w-3 md:h-4 md:w-4" /> Delivery progress</TabsTrigger>
   <TabsTrigger value="delivery_automation" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Play className="h-3 w-3 md:h-4 md:w-4" /> Delivery automation</TabsTrigger>
@@ -5161,6 +5163,11 @@ const AdminDashboard = () => {
   {canSee("complaints") && (
   <TabsContent value="complaints" className="space-y-6">
   <ComplaintsManager />
+  </TabsContent>
+  )}
+  {canSee("bulk_status") && (
+  <TabsContent value="bulk_status" className="space-y-6">
+  <BulkStatusUpdate />
   </TabsContent>
   )}
   {canSee("complaints") && (
