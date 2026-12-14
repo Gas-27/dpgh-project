@@ -7,7 +7,7 @@ import { Download, Loader2, Share2, Image, QrCode, ExternalLink } from "lucide-r
 import { useToast } from "@/hooks/use-toast";
 import { toPng } from "html-to-image";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
-import { USSD_CODES } from "@/lib/ussdCodes";
+import { USSD_CODES, ussdDial } from "@/lib/ussdCodes";
 
 interface DataPackage {
   id: string;
@@ -51,7 +51,7 @@ const MashupFlyerGenerator = ({
   const [shareText, setShareText] = useState("");
 
   useEffect(() => {
-    const ussdText = !SHOW_USSD ? "" : `\n\n📲 USSD: ${USSD_CODES.tertiary}${topupReference && topupReference !== "0" ? `\n🔑 Access Code: ${topupReference}` : ""}`;
+    const ussdText = !SHOW_USSD ? "" : `\n\n📲 USSD: ${ussdDial("tertiary", topupReference)}`;
     setShareText(`🎉 Special MTN Mashup Data from ${storeName}!\n\n⚡ Express Data Delivery\n💨 Instant • Affordable • Reliable${ussdText}\n\nVisit: ${storeUrl}\nWhatsApp: ${whatsappNumber}`);
   }, [storeName, storeUrl, whatsappNumber, topupReference]);
 

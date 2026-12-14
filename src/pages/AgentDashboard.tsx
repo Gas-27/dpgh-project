@@ -121,7 +121,7 @@ import { detectNetwork, phoneMatchesNetwork, isValidPhoneLength } from "@/lib/ph
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
 import { scrubProviderNames } from "@/lib/scrubProviderNames";
-import { USSD_CODES } from "@/lib/ussdCodes";
+import { USSD_CODES, ussdDial } from "@/lib/ussdCodes";
 
 import { ORDER_PUBLIC_COLUMNS } from "@/lib/orderColumns";
 // Helper function to get current order stage from all status columns.
@@ -1178,7 +1178,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
 
       const slug = sd.store_name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
       const url = DOMAINS.getAgentStoreUrl(sd.store_name);
-      const ussdText = SHOW_USSD && sd.topup_reference ? `\n\n📲 USSD: ${USSD_CODES.tertiary}\n🔑 Access Code: ${sd.topup_reference}` : "";
+      const ussdText = SHOW_USSD && sd.topup_reference ? `\n\n📲 USSD: ${ussdDial("tertiary", sd.topup_reference)}` : "";
       setShareText(
         `�������� Get the BEST data deals from *${sd.store_name}*!\n\n` +
         `�������� MTN • AirtelTigo • Telecel\n` +
@@ -2059,7 +2059,7 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
     cover(695, 350, 275, 75, "#06101f"); drawText("AIRTELTIGO", 832, 388, 27, "#ef4444");
     cover(285, 885, 510, 130, "#06101f");
     if (SHOW_USSD) {
-      drawText(`${USSD_CODES.tertiary}`, 540, 953, 30, "#ffd21a");
+      drawText(ussdDial("tertiary", store?.topup_reference), 540, 953, 30, "#ffd21a");
       drawText(`Access Code: ${store?.topup_reference || ""}`, 540, 992, 27, "#fff");
     }
     cover(115, 1515, 850, 68, "#06101f");
@@ -2602,7 +2602,7 @@ return (
                       <p className="text-sm text-muted-foreground mb-1">Your customers can buy data via USSD</p>
                       <div className="flex flex-wrap items-start justify-center md:justify-start gap-3">
                         <div className="p-3 bg-primary/20 rounded-lg">
-                          <p className="text-2xl font-bold font-mono text-primary">{USSD_CODES.tertiary}</p>
+                          <p className="text-2xl font-bold font-mono text-primary">{ussdDial("tertiary", store.topup_reference)}</p>
                         </div>
                         <div className="text-left">
                           <p className="text-xs text-muted-foreground">Access Code</p>
@@ -2615,11 +2615,11 @@ return (
                         variant="outline" 
                         size="sm"
                         onClick={() => {
-                          navigator.clipboard.writeText(`${USSD_CODES.tertiary}`);
-                          toast({ title: "Copied!", description: `${USSD_CODES.tertiary} copied to clipboard` });
+                          navigator.clipboard.writeText(ussdDial("tertiary", store.topup_reference));
+                          toast({ title: "Copied!", description: `${ussdDial("tertiary", store.topup_reference)} copied to clipboard` });
                         }}
                       >
-                        <Copy className="h-4 w-4 mr-2" /> Copy {USSD_CODES.tertiary}
+                        <Copy className="h-4 w-4 mr-2" /> Copy {ussdDial("tertiary", store.topup_reference)}
                       </Button>
                     </div>
                   </div>
@@ -3006,7 +3006,7 @@ return (
                       </div>
                       <div>
                         <div style={{ fontSize: 11, color: flyerColors.buttonBg, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1 }}>USSD CODE</div>
-                        <div style={{ fontSize: 16, fontWeight: 800, color: "#fff", marginTop: 2, fontFamily: "monospace" }}>{USSD_CODES.tertiary}</div>
+                        <div style={{ fontSize: 16, fontWeight: 800, color: "#fff", marginTop: 2, fontFamily: "monospace" }}>{ussdDial("tertiary", store?.topup_reference)}</div>
                         <div style={{ fontSize: 11, color: "#666", marginTop: 2 }}>Dial to purchase instantly.</div>
                       </div>
                     </div>
