@@ -380,7 +380,7 @@ function BulkSmsPricing() {
   return (
     <Section id="pd-pricing" title="Pricing">
       <p>
-        Prices are set by JUSTBUY and charged from your API wallet for every message you send. One page is 160 characters. Longer messages use more pages.
+        Prices are set by JUSTBUY and charged from your API wallet for every message you send. Pricing is per recipient plus per page. One page is 160 characters; after that each page holds 153 characters. Messages over 160 characters cost more.
       </p>
       {isLoading && <p className="text-xs">Loading current prices...</p>}
       {isError && <p className="text-xs text-destructive">The live prices could not be loaded. Call the info endpoint below to read them.</p>}
@@ -439,7 +439,7 @@ function BulkSmsDocs() {
 
         <Section id="pd-sender" title="2. Submit a sender ID for approval">
           <p>
-            A sender ID is the name recipients see (3 to 11 letters, numbers or spaces, not only digits). Submit it from your site, then wait for approval. It shows up in the JUSTBUY admin SMS section where it is reviewed. You can only send with approved sender IDs.
+            A sender ID is the name recipients see (<Mono>sender_id</Mono> must be 3-10 characters: letters, numbers or spaces, not only digits). It must not be only a person&apos;s name (networks reject personal names to prevent scams); use a business or brand name. Submit it from your site, then wait for approval. It shows up in the JUSTBUY admin SMS section where it is reviewed. You can only send with approved sender IDs.
           </p>
           <Code>{`POST ${SMS_ENDPOINT}\n{\n  "action": "submit_sender",\n  "sender_id": "MYSHOP",\n  "phone_number": "0241234567"   // optional contact number\n}`}</Code>
           <Code>{`201 { "success": true, "sender": { "id": "...", "sender_id": "MYSHOP", "status": "pending" } }\n409 { "success": false, "error": "This sender ID already exists and must be unique" }`}</Code>
@@ -457,7 +457,16 @@ function BulkSmsDocs() {
             Send up to 1000 Ghana numbers per request. Numbers can be written as <Mono>0241234567</Mono> or <Mono>233241234567</Mono>, and duplicates are removed automatically.
           </p>
           <Code>{`POST ${SMS_ENDPOINT}\nidempotency-key: order-10045\n{\n  "action": "send",\n  "sender_id": "MYSHOP",\n  "recipients": ["0241234567", "0551234567"],\n  "message": "Your order has been shipped."\n}`}</Code>
-          <Code>{`200 {\n  "success": true,\n  "id": "MESSAGE_RECORD_ID",\n  "status": "sent",             // sent | partial\n  "sent": 2,\n  "failed": [],\n  "pages": 1,\n  "charge": 0.0,\n  "refunded": 0,\n  "balance": 24.5,\n  "message_ids": [ { "to": "0241234567", "message_id": "..." } ]\n}`}</Code>
+          <Code>{`200 {\n  "success": true,\n  "id": "MESSAGE_RECORD_ID",\n  "status": "sent",             // sent | partial\n  "sent": 2,\n  "failed": [],\n  "characters": 30,\n  "pages": 1,\n  "warning": null,              // text when the message is over 160 characters\n  "charge": 0.0,\n  "refunded": 0,\n  "balance": 24.5,\n  "message_ids": [ { "to": "0241234567", "message_id": "..." } ]\n}`}</Code>
+          <p>
+            Plain text only. Emojis and special characters are rejected with <Mono>400</Mono> and a <Mono>blocked_characters</Mono> array. Curly quotes, long dashes and the cedi sign are converted automatically (to straight quotes, "-" and "GHS"). The maximum length is 1600 characters; the characters [ ] {"{"} {"}"} \ ^ | ~ count as 2 each.
+          </p>
+          <Code>{`400 {\n  "success": false,\n  "error": "Emojis and special characters are not allowed in SMS",\n  "blocked_characters": ["😀"]\n}`}</Code>
+        </Section>
+
+        <Section id="pd-quote" title="Quote a message (no charge, nothing is sent)">
+          <Code>{`POST ${SMS_ENDPOINT}\n{\n  "action": "quote",\n  "message": "Your order has been shipped.",\n  "recipient_count": 100\n}`}</Code>
+          <Code>{`200 {\n  "message": "Your order has been shipped.",   // cleaned text\n  "characters": 28,\n  "pages": 1,\n  "max_single_page": 160,\n  "allowed": true,\n  "blocked_characters": [],\n  "error": null,\n  "recipient_count": 100,\n  "charge": 0.0,\n  "one_page_charge": 0.0,\n  "extra_cost": 0.0,\n  "warning": null\n}`}</Code>
         </Section>
 
         <Section id="pd-status" title="5. Check a message">

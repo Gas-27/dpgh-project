@@ -7,6 +7,7 @@ import { Percent, Save } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { getNetworkLabel, getPackageDisplayName, isSpecialNetwork, getLockedDownstreamMarkups, roundMoney, getLockedPriceMessage, getLockedProfitDescription, isLockedPricingNetwork } from "@/lib/networkConfig";
+import { useMtnBmiEnabled, isMtnBmiNetwork } from "@/lib/mtnBmi";
 
 interface SubagentPricesManagerProps {
   agentStoreId: string;
@@ -16,6 +17,7 @@ interface SubagentPricesManagerProps {
 }
 
 export default function SubagentPricesManager({ agentStoreId, packages, agentPrices, onPricesSaved }: SubagentPricesManagerProps) {
+  const bmiEnabled = useMtnBmiEnabled();
   const [networkFilter, setNetworkFilter] = useState("mtn");
   const [markupPercent, setMarkupPercent] = useState("");
   const [editedPrices, setEditedPrices] = useState<Record<string, number | string>>({});
@@ -259,9 +261,10 @@ export default function SubagentPricesManager({ agentStoreId, packages, agentPri
             { key: "airteltigo", label: "AirtelTigo" },
             { key: "telecel", label: "Telecel" },
             { key: "mtn_special", label: "MTN Special" },
+{ key: "mtn_bmi", label: "MTN BMI" },
             { key: "telecel_special", label: "Telecel Special" },
             { key: "mashup", label: "MTN MashUp" },
-          ].filter(({ key }) => !isSpecialNetwork(key) || packages.some(p => String(p.network ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_") === key)).map(({ key, label }) => (
+          ].filter(({ key }) => (bmiEnabled || !isMtnBmiNetwork(key)) && (!isSpecialNetwork(key) || packages.some(p => String(p.network ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_") === key))).map(({ key, label }) => (
             <Button
               key={key}
               variant={networkFilter === key ? "hero" : "outline"}

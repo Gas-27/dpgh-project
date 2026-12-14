@@ -16,6 +16,7 @@ import PaymentDialog from "@/components/PaymentDialog";
 import PaymentVerifier from "@/components/PaymentVerifier";
 import WhatsAppFloatingButton from "@/components/WhatsAppFloatingButton";
 import WhatsAppChannelPopup from "@/components/WhatsAppChannelPopup";
+import WhatsAppChannelBanner from "@/components/WhatsAppChannelBanner";
 import FreeDataPromoButton from "@/components/FreeDataPromoButton";
 import DigitalServicesCatalog, { Service } from "@/components/DigitalServicesCatalog";
 import ServicePurchaseDialog from "@/components/ServicePurchaseDialog";
@@ -36,6 +37,7 @@ import PackageStatusIndicator, { PackageStatus } from "@/components/PackageStatu
 import DeliveryProgressCard from "@/components/DeliveryProgressCard";
 import ActiveTabMaintenance from "@/components/ActiveTabMaintenance";
 import NetworkTabs from "@/components/NetworkTabs";
+import { useMtnBmiEnabled, filterMtnBmi } from "@/lib/mtnBmi";
 import TrackOrderDropdown from "@/components/TrackOrderDropdown";
 import { SpinToWinCard } from "@/components/SpinToWinCard";
 import SmsComposer from "@/components/SmsComposer";
@@ -60,7 +62,7 @@ import { filterVisiblePackages, getNetworkFamily, getNetworkLabel, getPackageDis
 import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
 // ──────────────────────────────────────────────────────────── Types ─────
-type Network = "mtn" | "mtn_express" | "airteltigo" | "telecel" | "mtn_special" | "telecel_special" | "mashup" | "mtn_express_special";
+type Network = "mtn" | "mtn_express" | "airteltigo" | "telecel" | "mtn_special" | "mtn_bmi" | "telecel_special" | "mashup" | "mtn_express_special";
 
 interface DataPackage {
   id: string;
@@ -93,7 +95,6 @@ interface Order {
   fulfillment_status: string;
   order_status: string;
   created_at: string;
-  provider_reference?: string | null;
   agent_store_id?: string | null;
   subagent_store_id?: string | null;
   sub_subagent_store_id?: string | null;
@@ -118,6 +119,7 @@ const networkConfig: Record<Network, { label: string; color: string }> = {
   airteltigo: { label: "AirtelTigo", color: "text-blue-400" },
   telecel: { label: "Telecel", color: "text-red-400" },
   mtn_special: { label: "MTN Special", color: "text-yellow-400" },
+  mtn_bmi: { label: "MTN BMI", color: "text-yellow-400" },
   telecel_special: { label: "Telecel Special", color: "text-red-400" },
   mashup: { label: "MTN MashUp", color: "text-orange-400" },
   mtn_express_special: { label: "MTN Special", color: "text-yellow-400" },
@@ -355,9 +357,9 @@ Please investigate and assist. Thank you.`;
           {note && <p className="text-xs text-muted-foreground mt-2 pt-2 border-t border-green-600/20">{note}</p>}
         </div>
       )}
-      {/* Report button shows for every order except refunded ones */}
-      {orderStatus !== "refunded" && !complaintStatus && isReportedOrder && <AlreadyReportedButton full />}
-      {orderStatus !== "refunded" && !complaintStatus && !isReportedOrder && (
+      {/* Report is only allowed for delivered orders */}
+      {orderStatus === "delivered" && !complaintStatus && isReportedOrder && <AlreadyReportedButton full />}
+      {orderStatus === "delivered" && !complaintStatus && !isReportedOrder && (
         <Button 
           variant="outline" 
           size="sm" 
@@ -1225,12 +1227,14 @@ const Packages = () => {
 
   const [packages, setPackages] = useState<DataPackage[]>([]);
   const [catalogNames, setCatalogNames] = useState<Record<string, string>>({});
+  const bmiEnabled = useMtnBmiEnabled();
   const [showApiPrice, setShowApiPrice] = useState(true);
   const [showAgentPrice, setShowAgentPrice] = useState(true);
   const [selectedNetwork, setSelectedNetwork] = useState<Network>(() => {
     const n = searchParams.get("network");
-    return n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special" ? n : "mtn";
+    return n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "mtn_bmi" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special" ? n : "mtn";
   });
+  const [telecelPackageTab, setTelecelPackageTab] = useState<"cheap" | "special">("cheap");
   const [loading, setLoading] = useState(true);
   const [paymentPkg, setPaymentPkg] = useState<DataPackage | null>(null);
   const [selectedService, setSelectedService] = useState<Service | null>(null);
@@ -1439,10 +1443,14 @@ const Packages = () => {
   // Fetch Special MTN Mashup pricing
   useEffect(() => {
     const n = searchParams.get("network");
-    if (n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special") setSelectedNetwork(n as Network);
+    if (n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "mtn_bmi" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special") setSelectedNetwork(n as Network);
   }, [searchParams]);
 
-  const filtered = useMemo(() => packages.filter((pkg) => packageMatchesNetwork(pkg.network, selectedNetwork)), [packages, selectedNetwork]);
+  useEffect(() => {
+    if (!bmiEnabled && selectedNetwork === "mtn_bmi") setSelectedNetwork("mtn");
+  }, [bmiEnabled, selectedNetwork]);
+
+  const filtered = useMemo(() => filterMtnBmi(packages, bmiEnabled).filter((pkg) => packageMatchesNetwork(pkg.network, selectedNetwork)), [packages, selectedNetwork, bmiEnabled]);
 
 const searchOrders = async (input?: string) => {
   const searchTerm = input ?? searchQuery;
@@ -1461,10 +1469,8 @@ const searchOrders = async (input?: string) => {
     if (existingStatuses.some((status) => ["delivered", "completed", "failed", "failure", "cancelled", "canceled"].includes(status))) return order;
     const network = String(order.network ?? "").toLowerCase();
     if (network !== "mtn_express" && network !== "atbigtime") return order;
-      const reference = order.provider_reference ?? order.provider_order_id;
-      if (!reference) return order;
       const { data: checked, error: checkError } = await supabase.functions.invoke("check-order", {
-        body: { order_id: order.id, reference },
+        body: { order_id: order.id },
       });
       if (checkError) console.error("[v0] Order status check failed:", checkError);
       return checked?.order_status ? { ...order, order_status: checked.order_status, fulfillment_status: checked.order_status, status: checked.order_status } : order;
@@ -1513,6 +1519,7 @@ const searchOrders = async (input?: string) => {
     <div className="storefront-readable min-h-screen bg-background">
       <NotificationPopup surface="packages" />
       <Navbar />
+      <WhatsAppChannelBanner className="mt-16" />
       <div className="container pt-24 pb-16">
         <h2 className="font-display text-3xl md:text-4xl font-bold text-center mb-2">Our <span className="text-primary">Products</span></h2>
         <p className="text-muted-foreground text-center mb-4">Choose a category and get connected instantly</p>

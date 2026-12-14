@@ -140,7 +140,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       network,
       enabled: setting?.enabled ?? true,
       statusColor: setting?.status_color || "green",
-      source: setting?.source || "orders",
       message: setting?.message || `${network} orders are being processed.`,
       estimatedDelivery: {
         minMinutes: Number(setting?.min_minutes || 30),

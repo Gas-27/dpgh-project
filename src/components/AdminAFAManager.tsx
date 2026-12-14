@@ -62,8 +62,8 @@ export default function AdminAFAManager() {
   const loadRegistrations = async () => {
     try {
       setFetching(true);
-      const { data, error } = await supabase
-        .from('afa_registrations')
+      const { data, error } = await (supabase as any)
+        .from('admin_afa_registrations')
         .select('*')
         .order('created_at', { ascending: false });
 

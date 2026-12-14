@@ -59,7 +59,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ...(data.agent_store_id ? { agent_store_id: data.agent_store_id } : storeType === 'agent' ? { agent_store_id: storeId } : {}),
       ...(data.subagent_store_id ? { subagent_store_id: data.subagent_store_id } : storeType === 'subagent' ? { subagent_store_id: storeId } : {}),
       ...(data.subsubagent_store_id ? { subsubagent_store_id: data.subsubagent_store_id } : storeType === 'subsubagent' ? { subsubagent_store_id: storeId } : {}),
-    }).select().single();
+    }).select('id, customer_name, customer_phone, registration_status, created_at').single();
     if (error) return res.status(500).json({ success: false, message: 'Registration was accepted but could not be saved' });
     return res.status(200).json({ success: true, ref_id: providerData.ref_id, message: 'Registration submitted successfully. Awaiting verification.', data: registration });
   } catch {

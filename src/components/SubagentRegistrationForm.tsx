@@ -14,6 +14,14 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { DOMAINS } from "@/config/domains";
 import { Loader2, Eye, EyeOff, AlertCircle } from "lucide-react";
+import { EmailProblemNotice } from "@/components/EmailProblemNotice";
+import {
+  applySuggestedDomain,
+  getEmailProblem,
+  INVALID_EMAIL_SIGNUP_MESSAGE,
+  isInvalidEmailSignupError,
+  normalizeEmail,
+} from "@/lib/emailCheck";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface SubagentRegistrationFormProps {
@@ -35,6 +43,7 @@ export default function SubagentRegistrationForm({
 
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [emailProblem, setEmailProblem] = useState<string | null>(null);
   const [storeNameError, setStoreNameError] = useState("");
   const [checkingStoreName, setCheckingStoreName] = useState(false);
   const [agentStore, setAgentStore] = useState<any>(null);
@@ -141,6 +150,13 @@ export default function SubagentRegistrationForm({
       return false;
     }
 
+    const problem = await getEmailProblem(normalizeEmail(formData.email));
+    if (problem) {
+      setEmailProblem(problem);
+      return false;
+    }
+    setEmailProblem(null);
+
     if (formData.password.length < 6) {
       toast({
         title: "Error",
@@ -179,7 +195,7 @@ export default function SubagentRegistrationForm({
   // create the approved store and land on the dashboard of the current origin.
   const registerWithoutFee = async () => {
     const { data: authData, error: authError } = await signUpWithoutVerification({
-      email: formData.email,
+      email: normalizeEmail(formData.email),
       password: formData.password,
       data: {
         role: "subagent",
@@ -233,7 +249,7 @@ export default function SubagentRegistrationForm({
     await assertNumbersNotBlocked([formData.whatsappNumber, formData.supportNumber, formData.momoNumber]);
     const { data, error } = await supabase.functions.invoke("start-subagent-registration", {
       body: {
-        email: formData.email,
+        email: normalizeEmail(formData.email),
         password: formData.password,
         agent_store_id: agentStoreId,
         store_name: formData.storeName,
@@ -254,7 +270,7 @@ export default function SubagentRegistrationForm({
     if (!data?.authorization_url) throw new Error("Failed to get payment URL");
 
     savePendingSubagentLogin({
-      email: formData.email,
+      email: normalizeEmail(formData.email),
       password: formData.password,
       reference: data.reference,
       createdAt: Date.now(),
@@ -284,9 +300,11 @@ export default function SubagentRegistrationForm({
       await registerWithoutFee();
     } catch (error: any) {
       console.error("[v0] Registration error:", error);
+      const invalidEmail = isInvalidEmailSignupError(error?.message);
+      if (invalidEmail) setEmailProblem(INVALID_EMAIL_SIGNUP_MESSAGE);
       toast({
         title: "Registration Failed",
-        description: error.message || "Failed to create agent account",
+        description: invalidEmail ? INVALID_EMAIL_SIGNUP_MESSAGE : error.message || "Failed to create agent account",
         variant: "destructive",
       });
     } finally {
@@ -321,8 +339,21 @@ export default function SubagentRegistrationForm({
               placeholder="your@email.com"
               className="bg-background border-border"
               value={formData.email}
-              onChange={handleInputChange}
+              onChange={(e) => {
+                setEmailProblem(null);
+                handleInputChange(e);
+              }}
+              aria-invalid={emailProblem ? true : undefined}
+              aria-describedby={emailProblem ? "email-problem" : undefined}
               disabled={loading || fetchingStore}
+            />
+            <EmailProblemNotice
+              id="email-problem"
+              message={emailProblem}
+              onUseSuggestion={(domain) => {
+                setFormData((prev) => ({ ...prev, email: applySuggestedDomain(prev.email, domain) }));
+                setEmailProblem(null);
+              }}
             />
           </div>
 

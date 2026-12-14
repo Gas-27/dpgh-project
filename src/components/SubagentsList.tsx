@@ -1,3 +1,4 @@
+import { ORDER_PUBLIC_COLUMNS } from "../lib/publicColumns";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { getOrderProfit } from "@/lib/orderProfit";
@@ -11,7 +12,6 @@ import { useToast } from "@/hooks/use-toast";
 import { DOMAINS } from "@/config/domains";
 import { getNetworkLabel, getOrderPackageName, isSpecialNetwork } from "@/lib/networkConfig";
 
-import { ORDER_PUBLIC_COLUMNS } from "@/lib/orderColumns";
 interface SubagentStore {
   id: string;
   store_name: string;
