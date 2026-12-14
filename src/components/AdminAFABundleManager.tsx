@@ -62,8 +62,8 @@ export default function AdminAFABundleManager() {
       setLoading(true);
       // Fetch AFA registrations
       // Use select('*') to avoid FK join failures when relations aren't defined
-      const { data: regsData, error: regsError } = await supabase
-        .from('afa_registrations')
+      const { data: regsData, error: regsError } = await (supabase as any)
+        .from('admin_afa_registrations')
         .select('*')
         .order('created_at', { ascending: false });
 

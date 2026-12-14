@@ -5,7 +5,7 @@ export const MASHUP_MTN_ONLY_MESSAGE = "MashUp bundles are for MTN numbers only"
 export const MASHUP_BUNDLE_IDS: readonly number[] = [42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53];
 
 /** Networks that have their own packages named by size_gb_text (special bundles and MashUp). */
-export const SPECIAL_NETWORK_KEYS = ["mtn_special", "telecel_special", MASHUP_NETWORK_KEY] as const;
+export const SPECIAL_NETWORK_KEYS = ["mtn_special", "mtn_bmi", "telecel_special", MASHUP_NETWORK_KEY] as const;
 export type SpecialNetworkKey = (typeof SPECIAL_NETWORK_KEYS)[number];
 
 export const NETWORK_LABELS: Record<string, string> = {
@@ -14,6 +14,7 @@ export const NETWORK_LABELS: Record<string, string> = {
   airteltigo: "AirtelTigo",
   telecel: "Telecel",
   mtn_special: "MTN Special",
+  mtn_bmi: "MTN BMI",
   telecel_special: "Telecel Special",
   mashup: "MTN MashUp",
   mtn_mashup: "MTN MashUp",
@@ -153,7 +154,7 @@ export const getNetworkLabel = (value?: string | null): string => {
 /** The main tab a network key belongs to (special networks live inside MTN / Telecel). */
 export const getNetworkFamily = (value?: string | null): string => {
   const key = normalizeKey(value);
-  if (key === "mtn_special") return "mtn";
+  if (key === "mtn_special" || key === "mtn_bmi") return "mtn";
   if (key === "mtn_express_special") return "mtn_express";
   if (key === "mtn_mashup") return MASHUP_NETWORK_KEY;
   if (key === "telecel_special") return "telecel";

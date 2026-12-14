@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import AdminProfitChart from "@/components/AdminProfitChart";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -128,15 +128,6 @@ export default function AdminProfitOverview() {
     const [from, to] = customFrom <= customTo ? [customFrom, customTo] : [customTo, customFrom];
     setAppliedRange({ from: startOfDayIso(from), to: endOfDayIso(to) });
   };
-
-  const chartData = useMemo(
-    () =>
-      (data?.data_daily ?? []).map((row) => ({
-        day: new Date(row.day).toLocaleDateString(undefined, { day: "numeric", month: "short" }),
-        profit: num(row.revenue) - num(row.cost),
-      })),
-    [data],
-  );
 
   const missingPackages = data?.data_packages_missing_cost ?? [];
   const utilityTypes = data?.utilities?.by_type ?? [];
@@ -518,43 +509,7 @@ export default function AdminProfitOverview() {
 
           <AdminProfitExtras period={period} from={appliedRange.from} to={appliedRange.to} />
 
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">Data profit per day</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {chartData.length === 0 ? (
-                <p className="py-8 text-center text-sm text-muted-foreground">No data sales in this period.</p>
-              ) : (
-                <div className="h-64 w-full" role="img" aria-label="Bar chart of data profit per day">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                      <XAxis dataKey="day" tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" />
-                      <YAxis tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" width={48} />
-                      <Tooltip
-                        formatter={(value: number) => [formatMoney(value), "Profit"]}
-                        contentStyle={{
-                          background: "hsl(var(--card))",
-                          border: "1px solid hsl(var(--border))",
-                          borderRadius: 8,
-                          color: "hsl(var(--foreground))",
-                        }}
-                      />
-                      <Bar dataKey="profit" radius={[4, 4, 0, 0]}>
-                        {chartData.map((entry) => (
-                          <Cell
-                            key={entry.day}
-                            fill={entry.profit >= 0 ? "hsl(var(--primary))" : "hsl(var(--destructive))"}
-                          />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+          <AdminProfitChart report={data} />
         </>
       )}
     </div>

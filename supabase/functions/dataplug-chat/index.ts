@@ -416,30 +416,9 @@ async function submit_order_report(args: {
     };
   }
 
-  const { data, error } = await getDB()
-    .from("order_complaints")
-    .insert({
-      order_id: args.order_id ?? null,
-      phone_number: args.phone_number,
-      notes: args.notes ?? "Submitted via support chat",
-      status: "open",
-      created_at: new Date().toISOString(),
-    })
-    .select("id")
-    .single();
-
-  if (error) {
-    console.error("[dataplug-chat] submit_order_report error:", error.message);
-    // Fallback: direct to dashboard Report button
-    return {
-      success: false,
-      message: "I could not submit the report directly — please go to Order History in your dashboard, find the order showing Delivered, and tap the Report button there.",
-    };
-  }
   return {
-    success: true,
-    complaint_id: data.id,
-    message: `Report submitted (ref: **${data.id}**). The team will review it shortly. You will be contacted via your registered details once it is processed.`,
+    success: false,
+    message: "Please track the order in this chat or your dashboard and use the Report button on the order only if it shows Delivered. Waiting and number-verifying orders cannot be reported yet.",
   };
 }
 

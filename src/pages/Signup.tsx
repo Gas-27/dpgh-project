@@ -7,6 +7,14 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Zap, Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { EmailProblemNotice } from "@/components/EmailProblemNotice";
+import {
+  applySuggestedDomain,
+  getEmailProblem,
+  INVALID_EMAIL_SIGNUP_MESSAGE,
+  isInvalidEmailSignupError,
+  normalizeEmail,
+} from "@/lib/emailCheck";
 
 const GoogleIcon = () => (
   <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
@@ -28,6 +36,7 @@ const Signup = () => {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
   const [resending, setResending] = useState(false);
+  const [emailProblem, setEmailProblem] = useState<string | null>(null);
   const navigate = useNavigate();
   const { toast } = useToast();
 
@@ -76,10 +85,19 @@ const Signup = () => {
       return;
     }
     
+    const cleanEmail = normalizeEmail(email);
     setLoading(true);
+    const problem = await getEmailProblem(cleanEmail);
+    if (problem) {
+      setEmailProblem(problem);
+      setLoading(false);
+      return;
+    }
+    setEmailProblem(null);
+
     // All new signups are created as "customer" (user) by default
     const { data, error } = await supabase.auth.signUp({
-      email,
+      email: cleanEmail,
       password,
       options: {
         emailRedirectTo: `${window.location.origin}/auth/callback`,
@@ -88,11 +106,16 @@ const Signup = () => {
     });
     setLoading(false);
     if (error) {
-      toast({ title: "Signup failed", description: error.message, variant: "destructive" });
+      if (isInvalidEmailSignupError(error.message)) {
+        setEmailProblem(INVALID_EMAIL_SIGNUP_MESSAGE);
+        toast({ title: "Signup failed", description: INVALID_EMAIL_SIGNUP_MESSAGE, variant: "destructive" });
+      } else {
+        toast({ title: "Signup failed", description: error.message, variant: "destructive" });
+      }
     } else if (!data.session || !data.user?.email_confirmed_at) {
       // The account cannot be used until the email link is opened.
       if (data.session) await supabase.auth.signOut();
-      setPendingVerificationEmail(email.trim());
+      setPendingVerificationEmail(cleanEmail);
     } else {
       // Safety check: verify new user is not an admin
       if (data.user?.id) {
@@ -172,7 +195,27 @@ const Signup = () => {
             </div>
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
-              <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" required />
+              <Input
+                id="email"
+                type="email"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setEmailProblem(null);
+                }}
+                placeholder="you@example.com"
+                aria-invalid={emailProblem ? true : undefined}
+                aria-describedby={emailProblem ? "email-problem" : undefined}
+                required
+              />
+              <EmailProblemNotice
+                id="email-problem"
+                message={emailProblem}
+                onUseSuggestion={(domain) => {
+                  setEmail(applySuggestedDomain(email, domain));
+                  setEmailProblem(null);
+                }}
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="password">Password</Label>

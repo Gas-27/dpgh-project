@@ -2,9 +2,10 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { BLOCKED_MESSAGE, containsBlockedNumber } from "../_shared/blocklist.ts";
+import { authorizeApiKey } from "../_shared/api-authorize.ts";
 
 
-const corsHeaders = {
+const baseCorsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
@@ -190,6 +191,9 @@ const NETWORK_TO_PROVIDER: Record<string, string> = {
 };
 
 Deno.serve(async (req) => {
+  // Per-request copy: rate-limit headers are added after the key is authorized.
+  let corsHeaders: Record<string, string> = { ...baseCorsHeaders };
+
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -216,27 +220,30 @@ Deno.serve(async (req) => {
       { auth: { persistSession: false } }
     );
 
-    // Get API user
-    const { data: apiUser, error: userError } = await supabase
+    // Validate the key and enforce the per-key rate limit in one call.
+    const authorization = await authorizeApiKey(supabase, apiKey, "purchase", corsHeaders);
+    if (!authorization.ok) return authorization.response;
+    corsHeaders = { ...corsHeaders, ...authorization.rateHeaders };
+
+    const { data: walletRow, error: walletError } = await supabase
       .from("api_users")
-      .select("id, wallet, custom_price, active")
-      .eq("api_key", apiKey)
-      .single();
-
-    if (userError || !apiUser) {
-      console.error("[PURCHASE] Invalid API key:", userError);
+      .select("wallet")
+      .eq("id", authorization.auth.api_user_id)
+      .maybeSingle();
+    if (walletError || !walletRow) {
+      console.error("[PURCHASE] Wallet lookup failed:", walletError);
       return new Response(
-        JSON.stringify({ error: "Invalid API key" }),
-        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        JSON.stringify({ success: false, error: "service_unavailable", message: "Unable to load your wallet. Please retry." }),
+        { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    if (!apiUser.active) {
-      return new Response(
-        JSON.stringify({ error: "API key is inactive" }),
-        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
+    const apiUser = {
+      id: authorization.auth.api_user_id,
+      custom_price: authorization.auth.custom_price,
+      wallet: walletRow.wallet,
+    };
+
 
     console.log(`[PURCHASE] API User: ${apiUser.id}, Wallet: ${apiUser.wallet}`);
 

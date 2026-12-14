@@ -31,7 +31,7 @@ async function fetchProviders(): Promise<Provider[]> {
 
 async function fetchRoutingData(): Promise<RoutingData> {
   const [services, routes] = await Promise.all([
-    fetchAllRows(() => db.from("social_boost_service_pricing").select("service_id,service_name,category,provider").order("service_id")),
+    fetchAllRows(() => db.from("admin_social_boost_service_pricing").select("service_id,service_name,category,provider").order("service_id")),
     fetchAllRows(() => db.from("social_boost_service_routes").select("service_id,provider_id,provider_service_id").order("service_id")),
   ]);
   return { services: services ?? [], routes: routes ?? [] };

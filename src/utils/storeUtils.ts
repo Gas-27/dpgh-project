@@ -51,8 +51,8 @@ export const slugify = (name: string): string => {
 export const PUBLIC_SUB_SUBAGENT_STORE_COLUMNS =
   "id, subagent_store_id, agent_store_id, store_name, store_name_slug, url_slug, full_store_url, custom_domain, custom_domain_status, store_headline, theme_config, whatsapp_number, support_number, whatsapp_group, whatsapp_group_link, show_whatsapp_group_icon, approved, suspended, allow_registration, show_ussd_on_storefront, afa_bundle_price, created_at, user_id";
 
-const PUBLIC_AGENT_STORE_COLUMNS =
-  "id, user_id, store_name, store_name_slug, url_slug, full_store_url, approved, created_at, parent_agent_id, theme_config, store_headline, tutorial_video_url, whatsapp_number, whatsapp_group, support_number, phone_number, topup_reference, show_whatsapp_group_icon, show_ussd_on_storefront, allow_registration, allow_subagent_registration, subagent_commission_rate, subagent_fee_enabled, subagent_fee_amount, afa_bundle_price, afa_profit, afa_subagent_base_price, custom_domain, custom_domain_status";
+export const PUBLIC_AGENT_STORE_COLUMNS =
+  "id, user_id, store_name, store_name_slug, url_slug, full_store_url, approved, created_at, parent_agent_id, theme_config, store_headline, tutorial_video_url, whatsapp_number, whatsapp_group, support_number, topup_reference, show_whatsapp_group_icon, show_ussd_on_storefront, allow_registration, allow_subagent_registration, subagent_fee_enabled, subagent_fee_amount, afa_bundle_price, afa_subagent_base_price, custom_domain, custom_domain_status";
 
 const PUBLIC_COLUMNS_BY_STORE_TABLE: Record<string, string> = {
   agent_stores: PUBLIC_AGENT_STORE_COLUMNS,
