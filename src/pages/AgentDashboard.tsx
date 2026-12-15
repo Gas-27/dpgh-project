@@ -121,7 +121,8 @@ import { detectNetwork, phoneMatchesNetwork, isValidPhoneLength } from "@/lib/ph
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
 import { scrubProviderNames } from "@/lib/scrubProviderNames";
-import { USSD_CODES, ussdDial } from "@/lib/ussdCodes";
+import { UssdCodesBlock } from "@/components/UssdCodesBlock";
+import { usePrimaryUssd } from "@/hooks/useUssdCodes";
 
 // Helper function to get current order stage from all status columns.
 function getOrderStatusLabel(status: string): string {
@@ -387,6 +388,7 @@ Before bringing a report from a customer to the admin, make sure to ask them the
 
 // ==================== MAIN COMPONENT ====================
 const AgentDashboard = () => {
+  const { dial: ussdDial } = usePrimaryUssd();
   const bmiEnabled = useMtnBmiEnabled();
   const { user, isAdmin, loading: authLoading, signOut } = useAuth();
   const { toast } = useToast();
@@ -1177,7 +1179,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
 
       const slug = sd.store_name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
       const url = DOMAINS.getAgentStoreUrl(sd.store_name);
-      const ussdText = SHOW_USSD && sd.topup_reference ? `\n\n📲 USSD: ${ussdDial("tertiary", sd.topup_reference)}` : "";
+      const ussdText = SHOW_USSD && sd.topup_reference ? `\n\n📲 USSD: ${ussdDial(sd.topup_reference)}` : "";
       setShareText(
         `�������� Get the BEST data deals from *${sd.store_name}*!\n\n` +
         `�������� MTN • AirtelTigo • Telecel\n` +
@@ -2058,7 +2060,7 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
     cover(695, 350, 275, 75, "#06101f"); drawText("AIRTELTIGO", 832, 388, 27, "#ef4444");
     cover(285, 885, 510, 130, "#06101f");
     if (SHOW_USSD) {
-      drawText(ussdDial("tertiary", store?.topup_reference), 540, 953, 30, "#ffd21a");
+      drawText(ussdDial(store?.topup_reference), 540, 953, 30, "#ffd21a");
       drawText(`Access Code: ${store?.topup_reference || ""}`, 540, 992, 27, "#fff");
     }
     cover(115, 1515, 850, 68, "#06101f");
@@ -2593,38 +2595,7 @@ return (
             </div>
             
             {/* USSD Access Code Card */}
-            {SHOW_USSD && store?.topup_reference && (
-              <Card className="border-primary/30 bg-gradient-to-r from-primary/10 to-primary/5">
-                <CardContent className="p-6">
-                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                    <div className="text-center md:text-left">
-                      <p className="text-sm text-muted-foreground mb-1">Your customers can buy data via USSD</p>
-                      <div className="flex flex-wrap items-start justify-center md:justify-start gap-3">
-                        <div className="p-3 bg-primary/20 rounded-lg">
-                          <p className="text-2xl font-bold font-mono text-primary">{ussdDial("tertiary", store.topup_reference)}</p>
-                        </div>
-                        <div className="text-left">
-                          <p className="text-xs text-muted-foreground">Access Code</p>
-                          <p className="text-3xl font-bold font-mono text-foreground">{store.topup_reference}</p>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2">
-                      <Button 
-                        variant="outline" 
-                        size="sm"
-                        onClick={() => {
-                          navigator.clipboard.writeText(ussdDial("tertiary", store.topup_reference));
-                          toast({ title: "Copied!", description: `${ussdDial("tertiary", store.topup_reference)} copied to clipboard` });
-                        }}
-                      >
-                        <Copy className="h-4 w-4 mr-2" /> Copy {ussdDial("tertiary", store.topup_reference)}
-                      </Button>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
+            {store?.topup_reference && <UssdCodesBlock pageKey="agent_dashboard" accessCode={store.topup_reference} />}
 
             {/* Refunds Received card — total from DB, not just visible page */}
             {allRefundedOrders.length > 0 && (
@@ -3005,7 +2976,7 @@ return (
                       </div>
                       <div>
                         <div style={{ fontSize: 11, color: flyerColors.buttonBg, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1 }}>USSD CODE</div>
-                        <div style={{ fontSize: 16, fontWeight: 800, color: "#fff", marginTop: 2, fontFamily: "monospace" }}>{ussdDial("tertiary", store?.topup_reference)}</div>
+                        <div style={{ fontSize: 16, fontWeight: 800, color: "#fff", marginTop: 2, fontFamily: "monospace" }}>{ussdDial(store?.topup_reference)}</div>
                         <div style={{ fontSize: 11, color: "#666", marginTop: 2 }}>Dial to purchase instantly.</div>
                       </div>
                     </div>
@@ -4830,7 +4801,7 @@ handleMobileNumberChange(digits);
           {/* ============================= SETTINGS ============================= */}
           <TabsContent value="settings" className="mt-0 space-y-6">
   <DomainDashboardPanel walletBalance={Number(store?.wallet_balance ?? 0)} walletLabel="Wallet" agentStoreId={store?.id ?? null} storeKind="agent" />
-            <Card className="border-border"><CardHeader className="flex flex-row items-center justify-between"><CardTitle className="font-display">Store Information</CardTitle>{!editingStore && <Button variant="outline" size="sm" onClick={() => setEditingStore(true)}><Edit2 className="h-4 w-4 mr-1" />Edit</Button>}</CardHeader><CardContent className="space-y-4">{editingStore ? (<><div className="grid grid-cols-1 md:grid-cols-2 gap-4"><div className="space-y-2"><Label>Store Name</Label><Input value={storeForm.store_name} onChange={e => setStoreForm({ ...storeForm, store_name: e.target.value })} /></div><div className="space-y-2"><Label>WhatsApp Number</Label><Input value={storeForm.whatsapp_number} onChange={e => setStoreForm({ ...storeForm, whatsapp_number: e.target.value })} /></div><div className="space-y-2"><Label>Support Number <span className="text-xs text-primary font-normal">(shown on flyer footer)</span></Label><Input value={storeForm.support_number} onChange={e => setStoreForm({ ...storeForm, support_number: e.target.value })} /></div><div className="space-y-2 md:col-span-2"><div className="flex items-center justify-between gap-4 flex-wrap"><Label>WhatsApp Group / Channel Link</Label><div className="flex items-center gap-2"><Label htmlFor="show-group-icon" className="text-sm text-muted-foreground cursor-pointer">Show join icon on storefront</Label><Switch id="show-group-icon" checked={storeForm.show_whatsapp_group_icon} onCheckedChange={c => setStoreForm({ ...storeForm, show_whatsapp_group_icon: c })} /></div></div><Input value={storeForm.whatsapp_group} onChange={e => setStoreForm({ ...storeForm, whatsapp_group: e.target.value })} placeholder="Paste the WhatsApp link here" /><p className="text-xs text-muted-foreground">{storeForm.show_whatsapp_group_icon ? "The WhatsApp join icon will appear on your storefront." : "The join icon will be hidden."}</p></div><div className="space-y-2 md:col-span-2"><div className="flex items-center justify-between gap-4 flex-wrap"><Label>USSD Access Code</Label><div className="flex items-center gap-2"><Label htmlFor="show-ussd" className="text-sm text-muted-foreground cursor-pointer">Show USSD on storefront</Label><Switch id="show-ussd" checked={storeForm.show_ussd_on_storefront} onCheckedChange={c => setStoreForm({ ...storeForm, show_ussd_on_storefront: c })} /></div></div><p className="text-xs text-muted-foreground">{storeForm.show_ussd_on_storefront ? `The USSD codes (${USSD_CODES.tertiary}) and your access code will be displayed on your storefront.` : "USSD information will be hidden from your storefront."}</p></div><div className="space-y-2"><Label>MoMo Name</Label><Input value={storeForm.momo_name} onChange={e => setStoreForm({ ...storeForm, momo_name: e.target.value })} /></div><div className="space-y-2"><Label>MoMo Number</Label><Input value={storeForm.momo_number} onChange={e => setStoreForm({ ...storeForm, momo_number: e.target.value })} /></div><div className="space-y-2"><Label>MoMo Network</Label><Input value={storeForm.momo_network} onChange={e => setStoreForm({ ...storeForm, momo_network: e.target.value })} placeholder="mtn / airteltigo / telecel" /></div></div><div className="flex gap-2 pt-2"><Button variant="hero" size="sm" onClick={saveStoreInfo} disabled={savingStore}><Save className="h-4 w-4 mr-1" />{savingStore ? "Saving..." : "Save Changes"}</Button><Button variant="outline" size="sm" onClick={() => setEditingStore(false)}>Cancel</Button></div></>) : (<div className="grid grid-cols-2 gap-4 text-sm"><div><p className="text-muted-foreground">Store Name</p><p className="font-semibold">{store?.store_name}</p></div><div><p className="text-muted-foreground">WhatsApp</p><p className="font-semibold">{store?.whatsapp_number}</p></div><div><p className="text-muted-foreground">Support Number</p><p className="font-semibold">{store?.support_number}</p></div><div><p className="text-muted-foreground">WhatsApp Group</p><p className="font-semibold">{store?.whatsapp_group || "Not set"}</p></div><div><p className="text-muted-foreground">Show Group Icon</p><p className="font-semibold">{store?.show_whatsapp_group_icon !== false ? "Yes (default)" : "No"}</p></div><div><p className="text-muted-foreground">MoMo Name</p><p className="font-semibold">{store?.momo_name}</p></div><div><p className="text-muted-foreground">MoMo Number</p><p className="font-semibold">{store?.momo_number}</p></div><div><p className="text-muted-foreground">MoMo Network</p><p className="font-semibold">{store?.momo_network?.toUpperCase()}</p></div><div className="col-span-2"><p className="text-muted-foreground">Topup Reference</p><p className="font-display text-xl font-bold text-primary">{store?.topup_reference}</p></div></div>)}</CardContent></Card>
+            <Card className="border-border"><CardHeader className="flex flex-row items-center justify-between"><CardTitle className="font-display">Store Information</CardTitle>{!editingStore && <Button variant="outline" size="sm" onClick={() => setEditingStore(true)}><Edit2 className="h-4 w-4 mr-1" />Edit</Button>}</CardHeader><CardContent className="space-y-4">{editingStore ? (<><div className="grid grid-cols-1 md:grid-cols-2 gap-4"><div className="space-y-2"><Label>Store Name</Label><Input value={storeForm.store_name} onChange={e => setStoreForm({ ...storeForm, store_name: e.target.value })} /></div><div className="space-y-2"><Label>WhatsApp Number</Label><Input value={storeForm.whatsapp_number} onChange={e => setStoreForm({ ...storeForm, whatsapp_number: e.target.value })} /></div><div className="space-y-2"><Label>Support Number <span className="text-xs text-primary font-normal">(shown on flyer footer)</span></Label><Input value={storeForm.support_number} onChange={e => setStoreForm({ ...storeForm, support_number: e.target.value })} /></div><div className="space-y-2 md:col-span-2"><div className="flex items-center justify-between gap-4 flex-wrap"><Label>WhatsApp Group / Channel Link</Label><div className="flex items-center gap-2"><Label htmlFor="show-group-icon" className="text-sm text-muted-foreground cursor-pointer">Show join icon on storefront</Label><Switch id="show-group-icon" checked={storeForm.show_whatsapp_group_icon} onCheckedChange={c => setStoreForm({ ...storeForm, show_whatsapp_group_icon: c })} /></div></div><Input value={storeForm.whatsapp_group} onChange={e => setStoreForm({ ...storeForm, whatsapp_group: e.target.value })} placeholder="Paste the WhatsApp link here" /><p className="text-xs text-muted-foreground">{storeForm.show_whatsapp_group_icon ? "The WhatsApp join icon will appear on your storefront." : "The join icon will be hidden."}</p></div><div className="space-y-2 md:col-span-2"><div className="flex items-center justify-between gap-4 flex-wrap"><Label>USSD Access Code</Label><div className="flex items-center gap-2"><Label htmlFor="show-ussd" className="text-sm text-muted-foreground cursor-pointer">Show USSD on storefront</Label><Switch id="show-ussd" checked={storeForm.show_ussd_on_storefront} onCheckedChange={c => setStoreForm({ ...storeForm, show_ussd_on_storefront: c })} /></div></div><p className="text-xs text-muted-foreground">{storeForm.show_ussd_on_storefront ? `The USSD codes and your access code will be displayed on your storefront.` : "USSD information will be hidden from your storefront."}</p></div><div className="space-y-2"><Label>MoMo Name</Label><Input value={storeForm.momo_name} onChange={e => setStoreForm({ ...storeForm, momo_name: e.target.value })} /></div><div className="space-y-2"><Label>MoMo Number</Label><Input value={storeForm.momo_number} onChange={e => setStoreForm({ ...storeForm, momo_number: e.target.value })} /></div><div className="space-y-2"><Label>MoMo Network</Label><Input value={storeForm.momo_network} onChange={e => setStoreForm({ ...storeForm, momo_network: e.target.value })} placeholder="mtn / airteltigo / telecel" /></div></div><div className="flex gap-2 pt-2"><Button variant="hero" size="sm" onClick={saveStoreInfo} disabled={savingStore}><Save className="h-4 w-4 mr-1" />{savingStore ? "Saving..." : "Save Changes"}</Button><Button variant="outline" size="sm" onClick={() => setEditingStore(false)}>Cancel</Button></div></>) : (<div className="grid grid-cols-2 gap-4 text-sm"><div><p className="text-muted-foreground">Store Name</p><p className="font-semibold">{store?.store_name}</p></div><div><p className="text-muted-foreground">WhatsApp</p><p className="font-semibold">{store?.whatsapp_number}</p></div><div><p className="text-muted-foreground">Support Number</p><p className="font-semibold">{store?.support_number}</p></div><div><p className="text-muted-foreground">WhatsApp Group</p><p className="font-semibold">{store?.whatsapp_group || "Not set"}</p></div><div><p className="text-muted-foreground">Show Group Icon</p><p className="font-semibold">{store?.show_whatsapp_group_icon !== false ? "Yes (default)" : "No"}</p></div><div><p className="text-muted-foreground">MoMo Name</p><p className="font-semibold">{store?.momo_name}</p></div><div><p className="text-muted-foreground">MoMo Number</p><p className="font-semibold">{store?.momo_number}</p></div><div><p className="text-muted-foreground">MoMo Network</p><p className="font-semibold">{store?.momo_network?.toUpperCase()}</p></div><div className="col-span-2"><p className="text-muted-foreground">Topup Reference</p><p className="font-display text-xl font-bold text-primary">{store?.topup_reference}</p></div></div>)}</CardContent></Card>
           </TabsContent>
         </Tabs>
       </div>

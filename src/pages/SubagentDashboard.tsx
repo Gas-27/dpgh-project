@@ -81,7 +81,8 @@ import ScheduleDataPurchase from "@/components/ScheduleDataPurchase";
 import NotificationPopup from "@/components/NotificationPopup";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
-import { USSD_CODES } from "@/lib/ussdCodes";
+import { UssdCodesBlock } from "@/components/UssdCodesBlock";
+import { usePrimaryUssd } from "@/hooks/useUssdCodes";
 import { withStorePrivateDetail, withStorePrivateDetails, fetchWalletBalance, SUB_SUBAGENT_PUBLIC_COLUMNS } from "@/lib/storePrivateDetails";
 import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
@@ -2514,29 +2515,8 @@ return (
                   </div>
                   <ArrowDownToLine className="h-8 w-8 text-yellow-400 opacity-50" />
                 </div>
-                {SHOW_USSD && subagentStore?.topup_reference && (
-                  <div className="mt-4 pt-4 border-t border-yellow-500/20">
-                    <div className="text-center space-y-3">
-                      <p className="text-xs text-muted-foreground">Your customers can buy data via USSD</p>
-                      <div className="p-4 bg-primary/10 rounded-lg border border-primary/30">
-                        <p className="text-2xl font-bold font-mono text-primary mt-1">{USSD_CODES.tertiary}</p>
-                        <p className="text-sm text-muted-foreground mt-2">Access Code:</p>
-                        <p className="text-3xl font-bold font-mono text-foreground">{subagentStore.topup_reference}</p>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            navigator.clipboard.writeText(`${USSD_CODES.tertiary}`);
-                            toast({ title: "Copied!", description: `${USSD_CODES.tertiary} copied to clipboard` });
-                          }}
-                        >
-                          <Copy className="h-4 w-4 mr-2" /> Copy {USSD_CODES.tertiary}
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
+                {subagentStore?.topup_reference && (
+                  <UssdCodesBlock pageKey="subagent_dashboard" accessCode={subagentStore.topup_reference} className="mt-4 pt-4 border-t border-yellow-500/20" />
                 )}
               </CardContent>
             </Card>
@@ -4361,7 +4341,7 @@ handleMobileNumberChange(digits);
                         </div>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {storeForm.show_ussd_on_storefront !== false ? `The USSD codes (${USSD_CODES.tertiary}) and your access code will be displayed on your storefront.` : "USSD information will be hidden from your storefront."}
+                        {storeForm.show_ussd_on_storefront !== false ? `The USSD codes and your access code will be displayed on your storefront.` : "USSD information will be hidden from your storefront."}
                       </p>
                     </div>
                     <div className="border-t border-border pt-4 mt-4">

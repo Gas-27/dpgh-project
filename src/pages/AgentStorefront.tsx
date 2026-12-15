@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import { useParams, useNavigate } from "react-router-dom";
 import { useProvideGameHubStore } from "@/lib/gameHubStoreContext";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
-import { ussdDial, ussdTelHref } from "@/lib/ussdCodes";
+import { UssdCodesBlock } from "@/components/UssdCodesBlock";
 import { publicSupabase as supabase } from "@/integrations/supabase/public-client";
 import { cachedQuery } from "@/lib/cachedQuery";
 import { startVisiblePolling } from "@/lib/visiblePolling";
@@ -1429,24 +1429,8 @@ const searchOrders = useCallback(async (input?: string) => {
           </div>
 
           {/* USSD Info Banner */}
-          {SHOW_USSD && store?.show_ussd_on_storefront !== false && store?.topup_reference && (
-            <div className="container pb-4">
-              <div className="block rounded-xl border border-[#064e5f] bg-[#071316] p-4 text-foreground shadow-sm">
-                <div className="flex items-center justify-center gap-3 text-center">
-                  <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
-                    <Phone className="h-5 w-5" style={{ color: primaryColor }} />
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Buy data via USSD - No internet needed!</p>
-                    <p className="text-lg sm:text-xl font-bold font-mono" style={{ color: primaryColor }}>
-                      <a href={ussdTelHref("tertiary", store.topup_reference)} className="hover:underline">{ussdDial("tertiary", store.topup_reference)}</a>
-                    </p>
-                    <p className="text-sm font-semibold text-foreground">Access code: <span className="font-mono" style={{ color: primaryColor }}>{store.topup_reference}</span></p>
-                    <p className="text-xs text-muted-foreground">Tap a code to dial, then enter the access code when asked</p>
-                  </div>
-                </div>
-              </div>
-            </div>
+          {store?.show_ussd_on_storefront !== false && store?.topup_reference && (
+            <div className="container pb-4"><UssdCodesBlock pageKey="agent_storefront" accessCode={store.topup_reference} /></div>
           )}
 
           {/* Packages grid */}

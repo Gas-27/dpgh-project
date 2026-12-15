@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Download, Share2, SlidersHorizontal, Copy, QrCode, ExternalLink } from "lucide-react";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
-import { USSD_CODES } from "@/lib/ussdCodes";
+import { usePrimaryUssd } from "@/hooks/useUssdCodes";
 
 export type FlyerPackage = { size_gb: number; price: number };
 export type FlyerPackages = { mtn: FlyerPackage[]; telecel: FlyerPackage[]; airteltigo: FlyerPackage[] };
@@ -61,11 +61,11 @@ function drawStoreName(ctx: CanvasRenderingContext2D, value: string, region: Reg
 // The template artwork has the old USSD code baked in, so it is covered and redrawn with the current code.
 const USSD_COVER: Region = { x: 266, y: 574, width: 228, height: 36 };
 
-function drawUssdCode(ctx: CanvasRenderingContext2D) {
+function drawUssdCode(ctx: CanvasRenderingContext2D, ussdCode: string) {
   ctx.save();
   ctx.fillStyle = "#0a0f2c";
   ctx.fillRect(USSD_COVER.x, USSD_COVER.y, USSD_COVER.width, USSD_COVER.height);
-  if (!SHOW_USSD) { ctx.restore(); return; }
+  if (!SHOW_USSD || !ussdCode) { ctx.restore(); return; }
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.shadowColor = "#ffe600";
@@ -74,7 +74,7 @@ function drawUssdCode(ctx: CanvasRenderingContext2D) {
   const centerX = USSD_COVER.x + USSD_COVER.width / 2;
   ctx.font = "900 italic 25px Montserrat, Arial, sans-serif";
     ctx.font = "900 italic 17px Montserrat, Arial, sans-serif";
-  ctx.fillText(`${USSD_CODES.tertiary}`, centerX, USSD_COVER.y + 28);
+  ctx.fillText(ussdCode, centerX, USSD_COVER.y + 28);
   ctx.restore();
 }
 
@@ -98,9 +98,10 @@ function drawRows(ctx: CanvasRenderingContext2D, list: FlyerPackage[], region: R
 }
 
 export function DynamicFlyer({ storeName, bannerText = "DATA PLUG", accessCode, storeUrl, contactNumber = "", packages }: { storeName: string; bannerText?: string; accessCode: string; storeUrl: string; contactNumber?: string; packages: FlyerPackages }) {
+  const { code: ussdCode } = usePrimaryUssd();
   const shareMessage = `Get the BEST data deals from ${storeName || "our store"}! 🔥
 MTN • AirtelTigo • Telecel ⚡ Instant Delivery • 24/7 Support
-${SHOW_USSD ? `📲 USSD: ${USSD_CODES.tertiary} 🔑 Access Code: ${accessCode || "—"}\n` : ""}🛒 Shop: ${storeUrl || "—"}
+${SHOW_USSD && ussdCode ? `📲 USSD: ${ussdCode} 🔑 Access Code: ${accessCode || "—"}\n` : ""}🛒 Shop: ${storeUrl || "—"}
 🔥 More services available: 📶 Data Bundles • Airtime ⚡ ECG Prepaid • AFA Registration 📺 DSTV • GOtv • StarTimes 💧 Water Bill Payments 📱 Social Media Boosting 🎬 Netflix • Canva • Spotify • ChatGPT & more 🎮 Game Hub • Bulk SMS • Marketplace
 💰 Buy • Sell • Earn — All in One Place!
 📞 Contact: ${contactNumber || "—"}`;
@@ -121,7 +122,7 @@ ${SHOW_USSD ? `📲 USSD: ${USSD_CODES.tertiary} 🔑 Access Code: ${accessCode 
     ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
     if (!image) return;
     ctx.drawImage(image, 0, 0, WIDTH, HEIGHT);
-    drawUssdCode(ctx);
+    drawUssdCode(ctx, ussdCode);
     const values = sample ? { name: "DEMO DATA STORE", code: "123456", url: "https://store.example.com", data: { mtn: [{ size_gb: 1, price: 5.5 }, { size_gb: 5, price: 20 }], telecel: [{ size_gb: 2, price: 10 }], airteltigo: [{ size_gb: 3, price: 14 }] } } : { name: storeName, code: accessCode, url: storeUrl, data: packages };
     const nameRegion = px(activeRegions.storeName);
     drawStoreName(ctx, values.name, nameRegion);
@@ -131,7 +132,7 @@ ${SHOW_USSD ? `📲 USSD: ${USSD_CODES.tertiary} 🔑 Access Code: ${accessCode 
     ctx.save(); ctx.textAlign = "left"; ctx.textBaseline = "middle"; let url = values.url || ""; let urlSize = fit(ctx, url, urlRegion.width, 16, 9, "600 SIZEpx Arial, sans-serif"); if (ctx.measureText(url).width > urlRegion.width) { url = url.replace(/^https?:\/\//, ""); urlSize = fit(ctx, url, urlRegion.width, 16, 9, "600 SIZEpx Arial, sans-serif"); } ctx.font = `600 ${urlSize}px Arial, sans-serif`; ctx.fillStyle = "#fff"; ctx.fillText(url, urlRegion.x, urlRegion.y + urlRegion.height / 2); ctx.restore();
     drawRows(ctx, values.data.mtn, px(activeRegions.mtnTable), "#ffe600"); drawRows(ctx, values.data.telecel, px(activeRegions.telecelTable), "#fff"); drawRows(ctx, values.data.airteltigo, px(activeRegions.airteltigoTable), "#fff");
     if (calibrate) { ctx.save(); ctx.lineWidth = 2; Object.entries(activeRegions).forEach(([key, raw], index) => { const r = px(raw); ctx.strokeStyle = ["#ff00cc", "#00ffcc", "#ffff00", "#ff6600", "#66aaff", "#ffffff"][index] || "#fff"; ctx.strokeRect(r.x, r.y, r.width, r.height); ctx.fillStyle = ctx.strokeStyle; ctx.font = "12px monospace"; ctx.fillText(key, r.x, r.y - 3); }); ctx.restore(); }
-  }, [accessCode, activeRegions, calibrate, image, packages, sample, storeName, storeUrl]);
+  }, [accessCode, activeRegions, calibrate, image, packages, sample, storeName, storeUrl, ussdCode]);
   useEffect(() => { const img = new Image(); img.crossOrigin = "anonymous"; img.onload = () => setImage(img); img.src = "/flyer-template.png"; }, []);
   useEffect(() => { void document.fonts?.ready.then(draw); }, [draw]);
   const download = () => { const canvas = canvasRef.current; if (!canvas) return; const link = document.createElement("a"); link.download = `${(storeName || "store").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-flyer.png`; link.href = canvas.toDataURL("image/png"); link.click(); };

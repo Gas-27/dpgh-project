@@ -10,7 +10,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { toPng } from "html-to-image";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
-import { USSD_CODES, ussdDial } from "@/lib/ussdCodes";
+import { usePrimaryUssd } from "@/hooks/useUssdCodes";
 
 interface DataPackage {
     id: string;
@@ -54,6 +54,7 @@ const FlyerGenerator = ({
     basePrices,
     topupReference,
 }: FlyerGeneratorProps) => {
+  const { dial: ussdDial, code: primaryUssd } = usePrimaryUssd();
     const { toast } = useToast();
     const flyerRef = useRef<HTMLDivElement>(null);
     const flyerContainerRef = useRef<HTMLDivElement>(null);
@@ -66,9 +67,9 @@ const FlyerGenerator = ({
     const [shareText, setShareText] = useState("");
 
     useEffect(() => {
-        const ussdText = !SHOW_USSD ? "" : `\n\n📲 USSD: ${ussdDial("tertiary", topupReference)}`;
+        const ussdText = !SHOW_USSD ? "" : `\n\n📲 USSD: ${ussdDial(topupReference)}`;
         setShareText(`🎉 Get the best data deals from ${storeName}!\n\n📱 MTN • AirtelTigo • Telecel\n💨 Instant delivery • 24/7 Support${ussdText}\n\nVisit: ${storeUrl}\nWhatsApp: ${whatsappNumber}`);
-    }, [storeName, storeUrl, whatsappNumber, topupReference]);
+    }, [storeName, storeUrl, whatsappNumber, topupReference, ussdDial]);
 
     // Calculate scale to fit container
     useEffect(() => {
@@ -439,7 +440,7 @@ const FlyerGenerator = ({
                             </div>
                             <div>
                                 <div style={{ fontSize: 11, color: flyerColors.buttonBg, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1 }}>USSD CODE</div>
-                                <div style={{ fontSize: 16, fontWeight: 800, color: "#fff", marginTop: 2, fontFamily: "monospace" }}>{USSD_CODES.tertiary}</div>
+                                <div style={{ fontSize: 16, fontWeight: 800, color: "#fff", marginTop: 2, fontFamily: "monospace" }}>{primaryUssd}</div>
                                 <div style={{ fontSize: 11, color: "#666", marginTop: 2 }}>Dial to purchase instantly.</div>
                             </div>
                         </div>

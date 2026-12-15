@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Check, Crown, Gift, Globe, Headphones, Search, ShieldCheck, ShoppingCart, Star, Tv, Zap } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { usePrimaryUssd } from "@/hooks/useUssdCodes";
 import { FlyerFrame, slug, ussdMessageLines, useQrDataUrl, type StoreInfo } from "@/components/FlyerShared";
 import whatsapp from "@/assets/brands/whatsapp.svg";
 import netflix from "@/assets/brands/netflix.svg";
@@ -74,6 +75,7 @@ const flagBand = (style: CSSProperties): CSSProperties => ({
 });
 
 export function SubscriptionFlyer({ storeName, storeUrl, supportNumber, storeId, accessCode }: StoreInfo) {
+  const { code: ussdCode } = usePrimaryUssd();
   const qr = useQrDataUrl(storeUrl);
   const [rows, setRows] = useState<SubscriptionRow[]>([]);
 
@@ -109,7 +111,7 @@ export function SubscriptionFlyer({ storeName, storeUrl, supportNumber, storeId,
   }, [rows]);
   const name = storeName || "Your Store";
   const nameSize = Math.max(36, Math.min(84, 540 / (name.length * 0.8)));
-  const message = useMemo(() => `${name} - your all-in-one subscription hub! Get your favourite subscriptions and gift cards at the best prices in Ghana. Subscribe more, pay less.\nBrowse and buy: ${storeUrl || "-"}\nContact: ${supportNumber || "-"}\n${ussdMessageLines(accessCode).join("\n")}`, [name, storeUrl, supportNumber, accessCode]);
+  const message = useMemo(() => `${name} - your all-in-one subscription hub! Get your favourite subscriptions and gift cards at the best prices in Ghana. Subscribe more, pay less.\nBrowse and buy: ${storeUrl || "-"}\nContact: ${supportNumber || "-"}\n${ussdMessageLines(ussdCode, accessCode).join("\n")}`, [name, storeUrl, supportNumber, accessCode, ussdCode]);
 
   return (
     <FlyerFrame width={1200} height={1312} fileName={`${slug(name)}-subscription-flyer`} message={message}>

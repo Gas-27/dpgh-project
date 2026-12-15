@@ -1,8 +1,9 @@
 import { useMemo, type ReactNode } from "react";
 import { Check, Phone, ShoppingCart, Zap, Search, Gamepad2, MessageSquare } from "lucide-react";
-import { FlyerFrame, slug, ussdMessageLines, USSD_CODE, type StoreInfo } from "@/components/FlyerShared";
+import { FlyerFrame, slug, ussdMessageLines, type StoreInfo } from "@/components/FlyerShared";
 import type { FlyerPackage, FlyerPackages } from "@/components/DynamicFlyer";
 import woman from "@/assets/flyer/blue-flyer-woman.png";
+import { usePrimaryUssd } from "@/hooks/useUssdCodes";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
 
 const FONT = "Montserrat, 'Arial Black', 'Helvetica Neue', Arial, sans-serif";
@@ -60,6 +61,7 @@ const SUBSCRIPTIONS = [
 ];
 
 export function BlueStoreFlyer({ storeName, storeUrl, supportNumber, accessCode, packages }: BlueStoreFlyerProps) {
+  const { code: ussdCode } = usePrimaryUssd();
   const name = storeName || "Your Store";
   const host = hostOf(storeUrl) || "your-store-link";
   const nameSize = Math.max(44, Math.min(116, 500 / (name.length * 0.62)));
@@ -67,8 +69,8 @@ export function BlueStoreFlyer({ storeName, storeUrl, supportNumber, accessCode,
   const buttonSize = Math.max(24, Math.min(44, 440 / (name.length * 0.62 + 10)));
 
   const message = useMemo(
-    () => `${name} - get everything you want, all in one place!\nData bundles, AFA registration, airtime, social boost and subscriptions.\nShop here: ${storeUrl || "-"}\nContact: ${supportNumber || "-"}${ussdMessageLines(accessCode).length ? `\n${ussdMessageLines(accessCode).join("\n")}` : ""}`,
-    [name, storeUrl, supportNumber, accessCode],
+    () => `${name} - get everything you want, all in one place!\nData bundles, AFA registration, airtime, social boost and subscriptions.\nShop here: ${storeUrl || "-"}\nContact: ${supportNumber || "-"}${ussdMessageLines(ussdCode, accessCode).length ? `\n${ussdMessageLines(ussdCode, accessCode).join("\n")}` : ""}`,
+    [name, storeUrl, supportNumber, accessCode, ussdCode],
   );
 
   return (
@@ -95,7 +97,7 @@ export function BlueStoreFlyer({ storeName, storeUrl, supportNumber, accessCode,
             <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 26, fontWeight: 900 }}>
               <Phone size={36} color={YELLOW} fill={YELLOW} />USE THIS SITE USSD
             </div>
-            <div style={{ background: YELLOW, color: "#111", borderRadius: 30, padding: "4px 28px", fontSize: 50, fontWeight: 900, fontFamily: "monospace" }}>{USSD_CODE}</div>
+            <div style={{ background: YELLOW, color: "#111", borderRadius: 30, padding: "4px 28px", fontSize: 50, fontWeight: 900, fontFamily: "monospace" }}>{ussdCode}</div>
             <div style={{ textAlign: "center", lineHeight: 1 }}>
               <div style={{ fontSize: 20, fontWeight: 800, color: YELLOW }}>Access Code</div>
               <div style={{ fontSize: 50, fontWeight: 900, fontFamily: "monospace" }}>{accessCode || "-"}</div>
