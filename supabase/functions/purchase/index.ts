@@ -3,6 +3,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { BLOCKED_MESSAGE, containsBlockedNumber } from "../_shared/blocklist.ts";
 import { authorizeApiKey } from "../_shared/api-authorize.ts";
+import { mashupPhoneError } from "../_shared/mtnPhone.ts";
+import { isProviderSuccess } from "../_shared/providerResult.ts";
 
 
 const baseCorsHeaders = {
@@ -309,6 +311,14 @@ Deno.serve(async (req) => {
       );
     }
 
+    const mashupError = mashupPhoneError(network, cleanedPhone);
+    if (mashupError) {
+      return new Response(
+        JSON.stringify({ error: mashupError }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     // For mashup packages, validate size_gb_text
     if ((network === "mashup" || network === "mtn_mashup") && !size_gb_text) {
       return new Response(
@@ -586,7 +596,7 @@ Deno.serve(async (req) => {
     // ============================================
     // STEP 10: Determine Success
     // ============================================
-    const isSuccess = apiRes.ok && (parsedData?.success !== false);
+    const isSuccess = isProviderSuccess(apiRes.ok, parsedData);
     const providerReference = parsedData?.reference || parsedData?.data?.reference || parsedData?.data?.purchaseId || null;
 
     // The order and wallet reservation already exist. Only update the local

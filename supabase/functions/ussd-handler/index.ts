@@ -99,6 +99,7 @@ function getPhoneNetwork(phone: string): string | null {
 
 function networkMatchesPackage(phone: string, packageNetwork: string): boolean {
   const phoneNetwork = getPhoneNetwork(phone);
+  if (packageNetwork === "mashup" || packageNetwork === "mtn_mashup") return phoneNetwork === "mtn"; // Mashup: MTN numbers only
   if (!phoneNetwork) return true; // Unknown prefix — allow through
   if ((packageNetwork === "mtn" || packageNetwork === "mtn_express") && phoneNetwork !== "mtn") return false;
   if (packageNetwork === "telecel" && phoneNetwork !== "telecel") return false;
