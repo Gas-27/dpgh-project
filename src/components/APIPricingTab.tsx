@@ -4,8 +4,42 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { Loader2, Search, Save, User, Package, CheckCircle } from "lucide-react";
+import { Loader2, Search, Save, User, Package, CheckCircle, Lock } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+
+const PROVIDER_LABELS: Record<string, string> = {
+  tsk: "TSK Connect",
+  dakazina: "Dakazina",
+  ghdataconnect: "GHDataConnect",
+  maptech: "Maptech",
+};
+
+const LOCK_NETWORKS: { key: string; label: string; providers: string[] }[] = [
+  { key: "mtn", label: "MTN", providers: ["tsk", "dakazina", "ghdataconnect"] },
+  { key: "mtn_express", label: "MTN Express", providers: ["tsk", "dakazina", "ghdataconnect"] },
+  { key: "telecel", label: "Telecel", providers: ["tsk", "ghdataconnect", "maptech"] },
+  { key: "airteltigo", label: "AirtelTigo", providers: ["tsk", "ghdataconnect", "maptech"] },
+  { key: "atbigtime", label: "AT BigTime", providers: ["ghdataconnect"] },
+  { key: "mtn_special", label: "MTN Special", providers: ["maptech"] },
+  { key: "telecel_special", label: "Telecel Special", providers: ["maptech"] },
+];
+
+const UNEXPECTED_RESPONSE = "Server returned an unexpected response, please try again";
+
+async function readFunctionError(error: any): Promise<string> {
+  const ctx = error?.context;
+  if (ctx && typeof ctx.text === "function") {
+    try {
+      const text = await ctx.text();
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed.error === "string") return parsed.error;
+    } catch {
+      return UNEXPECTED_RESPONSE;
+    }
+    return UNEXPECTED_RESPONSE;
+  }
+  return typeof error?.message === "string" && error.message ? error.message : UNEXPECTED_RESPONSE;
+}
 
 interface DataPackage {
   id: string;
@@ -27,6 +61,7 @@ interface APIUser {
   active: boolean;
   custom_price: boolean;
   topup_reference?: string;
+  api_key?: string;
 }
 
 interface CustomPrice {
@@ -49,6 +84,9 @@ export function APIPricingTab({ supabase, packages }: APIPricingTabProps) {
   const [customPrices, setCustomPrices] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [loadingPrices, setLoadingPrices] = useState(false);
+  const [savedLocks, setSavedLocks] = useState<Record<string, string>>({});
+  const [lockChoices, setLockChoices] = useState<Record<string, string>>({});
+  const [savingLocks, setSavingLocks] = useState(false);
 
   // active field may be undefined if not in DB — default to showing all packages
   const activePackages = packages.filter((p) => p.active !== false);
@@ -92,7 +130,7 @@ export function APIPricingTab({ supabase, packages }: APIPricingTabProps) {
 
       const { data, error } = await supabase
         .from("api_users")
-        .select("id, full_name, user_email, email, store_name, wallet, active, custom_price, topup_reference, identity_id")
+        .select("id, full_name, user_email, email, store_name, wallet, active, custom_price, topup_reference, identity_id, api_key")
         .or(filters.join(","))
         .limit(20);
 
@@ -126,7 +164,23 @@ export function APIPricingTab({ supabase, packages }: APIPricingTabProps) {
     setSelectedUser(user);
     setLoadingPrices(true);
     setCustomPrices({});
+    setSavedLocks({});
+    setLockChoices({});
     try {
+      const { data: lockRows, error: lockErr } = await supabase
+        .from("api_user_provider_locks")
+        .select("network_key, provider_key, enabled")
+        .eq("api_user_id", user.id);
+      if (lockErr) {
+        toast({ title: "Failed to load provider locks", description: lockErr.message, variant: "destructive" });
+      } else {
+        const lockMap: Record<string, string> = {};
+        (lockRows || []).forEach((r: { network_key: string; provider_key: string; enabled: boolean }) => {
+          if (r.enabled) lockMap[r.network_key] = r.provider_key;
+        });
+        setSavedLocks(lockMap);
+        setLockChoices(lockMap);
+      }
       const { data, error } = await supabase
         .from("api_user_package_prices")
         .select("package_id, custom_price")
@@ -152,9 +206,21 @@ export function APIPricingTab({ supabase, packages }: APIPricingTabProps) {
 
   const saveCustomPrices = async () => {
     if (!selectedUser) return;
-    const entries = Object.entries(customPrices).filter(([, v]) => v !== "" && !isNaN(Number(v)));
+    const entries = Object.entries(customPrices).filter(([, v]) => {
+      if (v.trim() === "") return false;
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0;
+    });
     if (entries.length === 0) {
-      toast({ title: "No prices to save", description: "Enter at least one custom price." });
+      toast({ title: "Enter at least one price" });
+      return;
+    }
+    if (entries.length > 500) {
+      toast({ title: "Too many prices", description: "Maximum 500 prices per save.", variant: "destructive" });
+      return;
+    }
+    if (!selectedUser.api_key) {
+      toast({ title: "Save failed", description: "This API user has no api_key.", variant: "destructive" });
       return;
     }
     setSaving(true);
@@ -164,34 +230,71 @@ export function APIPricingTab({ supabase, packages }: APIPricingTabProps) {
         custom_price: Number(custom_price),
       }));
 
-      const { data: sessionData } = await supabase.auth.getSession();
-      const accessToken = sessionData?.session?.access_token;
-      const res = await fetch("/api/admin/set-custom-prices", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        },
-        body: JSON.stringify({
-          api_user_id: selectedUser.id,
-          custom_prices,
-        }),
+      const { data, error } = await supabase.functions.invoke("admin-set-custom-prices", {
+        body: { api_key: selectedUser.api_key, custom_prices },
       });
+      if (error) throw new Error(await readFunctionError(error));
 
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to save custom prices");
+      let result: any = data;
+      if (typeof data === "string") {
+        try {
+          result = JSON.parse(data);
+        } catch {
+          throw new Error(UNEXPECTED_RESPONSE);
+        }
+      }
+      if (!result || typeof result !== "object") throw new Error(UNEXPECTED_RESPONSE);
+      if (result.error) throw new Error(String(result.error));
 
-      toast({
-        title: "Custom prices saved",
-        description: `${json.custom_prices_set} price(s) updated for ${selectedUser.store_name || selectedUser.user_email || selectedUser.email}.`,
-      });
+      const name = selectedUser.store_name || selectedUser.user_email || selectedUser.email;
+      toast({ title: `Saved ${result.custom_prices_set ?? custom_prices.length} custom prices for ${name}` });
       await selectUser(selectedUser);
     } catch (err: any) {
-      toast({ title: "Save failed", description: err.message, variant: "destructive" });
+      toast({ title: "Save failed", description: err.message || UNEXPECTED_RESPONSE, variant: "destructive" });
     } finally {
       setSaving(false);
     }
   };
+
+  const saveProviderLocks = async () => {
+    if (!selectedUser) return;
+    setSavingLocks(true);
+    try {
+      for (const net of LOCK_NETWORKS) {
+        const choice = lockChoices[net.key] || "";
+        if (choice) {
+          const { error } = await supabase
+            .from("api_user_provider_locks")
+            .upsert(
+              { api_user_id: selectedUser.id, network_key: net.key, provider_key: choice, enabled: true },
+              { onConflict: "api_user_id,network_key" }
+            );
+          if (error) throw error;
+        } else {
+          const { error } = await supabase
+            .from("api_user_provider_locks")
+            .delete()
+            .eq("api_user_id", selectedUser.id)
+            .eq("network_key", net.key);
+          if (error) throw error;
+        }
+      }
+      const next: Record<string, string> = {};
+      Object.entries(lockChoices).forEach(([k, v]) => {
+        if (v) next[k] = v;
+      });
+      setSavedLocks(next);
+      toast({ title: "Provider lock saved" });
+    } catch (err: any) {
+      toast({ title: "Failed to save provider lock", description: err?.message || String(err), variant: "destructive" });
+    } finally {
+      setSavingLocks(false);
+    }
+  };
+
+  const activeLockBadges = LOCK_NETWORKS.filter((n) => savedLocks[n.key]).map(
+    (n) => `${n.label} → ${PROVIDER_LABELS[savedLocks[n.key]] || savedLocks[n.key]}`
+  );
 
   const groupedPackages = activePackages.reduce((acc, pkg) => {
     const key = pkg.network.toUpperCase();
@@ -280,6 +383,13 @@ export function APIPricingTab({ supabase, packages }: APIPricingTabProps) {
                 <div>
                   <div className="font-semibold">{selectedUser.store_name || selectedUser.full_name || selectedUser.user_email || selectedUser.email || "Unnamed"}</div>
                   <div className="text-xs text-muted-foreground">{selectedUser.full_name ? `${selectedUser.full_name} — ` : ""}{selectedUser.user_email || selectedUser.email} &bull; Balance: GHC {Number(selectedUser.wallet || 0).toFixed(2)}</div>
+                  {activeLockBadges.length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {activeLockBadges.map((b) => (
+                        <Badge key={b} className="text-xs bg-amber-500/20 text-amber-400 border-amber-500/30">Locked: {b}</Badge>
+                      ))}
+                    </div>
+                  )}
                   {selectedUser.topup_reference && (
                     <div className="flex items-center gap-1.5 mt-1">
                       <span className="text-xs text-muted-foreground">Top-up Ref:</span>
@@ -343,6 +453,43 @@ export function APIPricingTab({ supabase, packages }: APIPricingTabProps) {
                   </Button>
                 </div>
               )}
+
+              <div className="space-y-3 rounded-lg border border-border p-3 sm:p-4">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Lock className="h-4 w-4 text-amber-400" />
+                  <Label className="text-sm font-semibold">Provider lock</Label>
+                  {activeLockBadges.map((text) => (
+                    <Badge key={text} className="text-xs bg-amber-500/20 text-amber-400 border-amber-500/30">
+                      Locked: {text}
+                    </Badge>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {LOCK_NETWORKS.map((net) => (
+                    <div key={net.key} className="space-y-1">
+                      <Label htmlFor={`lock-${net.key}`} className="text-xs">{net.label}</Label>
+                      <select
+                        id={`lock-${net.key}`}
+                        value={lockChoices[net.key] || ""}
+                        onChange={(e) => setLockChoices((prev) => ({ ...prev, [net.key]: e.target.value }))}
+                        className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
+                      >
+                        <option value="">Normal routing (no lock)</option>
+                        {net.providers.map((p) => (
+                          <option key={p} value={p}>{PROVIDER_LABELS[p]}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+                <Button onClick={saveProviderLocks} disabled={savingLocks} className="w-full sm:w-auto">
+                  {savingLocks ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Save className="h-4 w-4 mr-2" />}
+                  Save provider lock
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  Locked networks send this API user&apos;s orders ONLY to the chosen provider. If that provider rejects the order or can&apos;t serve that bundle size, the order is refunded to the user&apos;s API wallet automatically and is not sent to any other provider. Normal routing uses the site&apos;s Network Routing settings.
+                </p>
+              </div>
             </div>
           )}
         </CardContent>
