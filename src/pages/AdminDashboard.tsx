@@ -97,7 +97,7 @@ import PriceReductionRequestsAdmin from "@/components/PriceReductionRequestsAdmi
 import SmsAdmin from "@/components/SmsAdmin";
 import { DOMAINS } from "@/config/domains";
 import { openStoreAsAdmin, type ImpersonateKind } from "@/lib/adminImpersonate";
-import { normalizeOrderStatus } from "@/utils/orderStatus";
+import { normalizeOrderStatus, isProcessedOrder } from "@/utils/orderStatus";
 import FailedOrderReasonCell from "@/components/FailedOrderReasonCell";
 import { FULFILLMENT_STATUS_OPTIONS, FULFILLMENT_STATUS_VALUES } from "@/lib/failedFulfillment";
 import {
@@ -1402,7 +1402,25 @@ const AdminDashboard = () => {
   }, { intervalMs: 30_000 });
 
   // Dashboard totals use estimated counts (planner statistics) so large tables are never scanned.
-  // Complaints is a small table, so it keeps an exact count.
+  // Complaints is a small table, so it keeps an exact count. Reports whose order is Processed are
+  // excluded here to match the ComplaintsManager filter; the report rows themselves are never changed.
+  const countComplaintsExcludingProcessed = async (): Promise<number> => {
+    const { data: rows, error } = await supabase.from("complaints").select("id, order_id").limit(5000);
+    if (error || !rows) return 0;
+    const orderIds = [...new Set(rows.map((row: any) => row.order_id).filter(Boolean))] as string[];
+    const processedIds = new Set<string>();
+    for (let i = 0; i < orderIds.length; i += 200) {
+      const { data: orderRows } = await (supabase as any)
+        .from("admin_orders")
+        .select("id, status, order_status, fulfillment_status")
+        .in("id", orderIds.slice(i, i + 200));
+      (orderRows || []).forEach((order: any) => {
+        if (isProcessedOrder(order)) processedIds.add(order.id);
+      });
+    }
+    return rows.filter((row: any) => !row.order_id || !processedIds.has(row.order_id)).length;
+  };
+
   useEffect(() => {
     const refreshCountsOnly = async () => {
       try {
@@ -1414,7 +1432,7 @@ const AdminDashboard = () => {
           supabase.from("profiles").select("id", { count: "estimated", head: true }),
           supabase.from("withdrawal_requests").select("id", { count: "estimated", head: true }),
           supabase.from("wallet_topups").select("id", { count: "estimated", head: true }),
-          supabase.from("complaints").select("id", { count: "estimated", head: true }),
+          countComplaintsExcludingProcessed(),
         ]);
 
         setTotalCounts({
@@ -1425,7 +1443,7 @@ const AdminDashboard = () => {
           users: usersCount.count ?? 0,
           withdrawals: withdrawalsCount.count ?? 0,
           topups: topupsCount.count ?? 0,
-          complaints: complaintsCount.count ?? 0,
+          complaints: complaintsCount,
         });
       } catch (error) {
         console.error("[v0] Error refreshing counts:", error);
@@ -1519,7 +1537,7 @@ const AdminDashboard = () => {
         updated.status === "refunded" ||
         updated.fulfillment_status === "refunded" ||
         Number(updated.refunded_amount) > 0;
-      if (newStatus === "failed" && oldStatus !== "failed" && !alreadyRefunded && !autoRefundQueuedRef.current.has(updated.id)) {
+      if (newStatus === "failed" && !isProcessedOrder(updated) && oldStatus !== "failed" && !alreadyRefunded && !autoRefundQueuedRef.current.has(updated.id)) {
         autoRefundQueuedRef.current.add(updated.id);
         pendingAutoRefundIds.current.add(updated.id);
         queued = true;
@@ -1868,6 +1886,10 @@ const AdminDashboard = () => {
   };
 
   const handleRetryClick = (order: Order) => {
+    if (isProcessedOrder(order)) {
+      toast({ title: "Order already processed", description: "Processed orders are final and cannot be retried.", variant: "destructive" });
+      return;
+    }
     if (getProviderMarker(order.api_response) === "NOT_CONFIRMED_BY_PROVIDER") {
       setConfirmRetryOrderId(order.id);
       return;
@@ -1906,6 +1928,7 @@ const AdminDashboard = () => {
   const stopRetryAllRef = useRef(false);
 
   const isRetryableFailedOrder = (o: Order) =>
+    !isProcessedOrder(o) &&
     o.fulfillment_status === "failed" &&
     !["UNCERTAIN_PROVIDER_RESULT", "CONFIRMED_RECEIVED"].includes(getProviderMarker(o.api_response) ?? "");
 
@@ -3522,6 +3545,7 @@ const AdminDashboard = () => {
                     <SelectItem value="processing">Processing</SelectItem>
                     <SelectItem value="completed">Completed</SelectItem>
                     <SelectItem value="delivered">Delivered</SelectItem>
+                    <SelectItem value="processed">Processed</SelectItem>
                     <SelectItem value="failed">Failed</SelectItem>
                     <SelectItem value="refunded">Refunded</SelectItem>
                   </SelectContent>
@@ -3799,9 +3823,10 @@ const AdminDashboard = () => {
                                       os === "processing"? "bg-blue-500/20 text-blue-400 border-blue-500/30" :
                                       os === "waiting"   ? "bg-purple-500/20 text-purple-400 border-purple-500/30" :
                                       os === "refunded"  ? "bg-amber-500/20 text-amber-400 border-amber-500/30" :
+                                      os === "processed" ? "bg-teal-500/20 text-teal-400 border-teal-500/30" :
                                       os === "failed"    ? "bg-red-500/20 text-red-400 border-red-500/30" :
                                                            "bg-slate-500/20 text-slate-400 border-slate-500/30";
-                                    const osLabel = os === "pending" ? "Waiting for Portal" : os === "processing" ? "Processing" : os === "waiting" ? "Waiting" : os === "delivered" ? "Delivered" : os === "failed" ? "Failed" : os === "refunded" ? "Refunded" : (os || "—");
+                                    const osLabel = os === "pending" ? "Waiting for Portal" : os === "processing" ? "Processing" : os === "waiting" ? "Waiting" : os === "delivered" ? "Delivered" : os === "failed" ? "Failed" : os === "refunded" ? "Refunded" : os === "processed" ? "Processed" : (os || "—");
                                     return <Badge className={cls}>{osLabel}</Badge>;
                                   })()}
                                 </TableCell>

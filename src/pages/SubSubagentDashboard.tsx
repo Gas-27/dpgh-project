@@ -88,6 +88,7 @@ function getOrderStatusLabel(status: string): string {
     case "waiting":    return "Waiting";
     case "in-queue":   return "In Queue";
     case "delivered":  return "Delivered";
+    case "processed":  return "Processed";
     case "failed":     return "Failed";
     case "refunded":   return "Refunded";
     default:           return status || "Pending";
@@ -2319,7 +2320,7 @@ onClick={handleBuyContinue}
                                 {new Date(order.created_at).toLocaleString()}
                               </TableCell>
                               <TableCell>
-                                {normalizeOrderStatus(order) === "delivered" ? (
+                                {["delivered", "processed"].includes(normalizeOrderStatus(order)) ? (
                                   (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setReportOrder(order)}>Report not received</Button>)
                                 ) : <span className="text-xs text-muted-foreground">—</span>}
                               </TableCell>

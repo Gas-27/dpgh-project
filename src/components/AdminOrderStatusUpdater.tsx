@@ -18,7 +18,7 @@ const networks = [
   ["telecel_special", "Telecel Special"],
   ["airteltigo", "AirtelTigo"],
 ] as const;
-const statuses = ["pending", "processing", "waiting", "in-queue", "completed", "delivered", "failed"];
+const statuses = ["pending", "processing", "waiting", "in-queue", "processed", "completed", "delivered", "failed"];
 const normalize = (value: string | null | undefined) => (value || "").trim().toLowerCase().replace(/[\s_]+/g, "-");
 const normalizeContact = (value: string) => value.replace(/\D/g, "").replace(/^233/, "0").replace(/^00233/, "0");
 const parseContacts = (value: string) => new Set(value.split(/[\n,;]+/).map(normalizeContact).filter(Boolean));

@@ -1,11 +1,18 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { hardenResponse, requireAdmin } from './_lib/auth';
 
-const ALLOWED_STATUSES = ['pending', 'processing', 'waiting', 'in-queue', 'processed', 'completed', 'delivered', 'failed'];
+// "failed" and "refunded" are deliberately not bulk targets: a manual move to failed triggers
+// storefront refunds, which this endpoint does not perform. Use the delivery status tool for those.
+const ALLOWED_STATUSES = ['pending', 'processing', 'waiting', 'in-queue', 'processed', 'completed', 'delivered'];
 const FINAL_STATUSES = ['completed', 'delivered', 'failed', 'refunded', 'processed'];
 const MAX_NUMBERS = 20000;
 const CHUNK = 200;
-const ORDER_COLUMNS = 'id,customer_number,network,order_status,fulfillment_status,created_at';
+const LOOKUP_CHUNK = 100;
+
+export const config = { maxDuration: 60 };
+const ORDER_COLUMNS = 'id,customer_number,network,order_status,fulfillment_status,status,refunded_amount,created_at';
+// Money-sensitive states are never rewritten by a bulk run, whatever the filter says.
+const PROTECTED_STATUSES = ['failed', 'refunded'];
 
 const NETWORK_ALIASES: Record<string, string[]> = {
   mtn: ['mtn', 'mtn_4g', 'mtn_data'],
@@ -67,8 +74,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const byPhone = new Map<string, { id: string; customer_number: string; network: string | null; status: string; created_at: string }[]>();
-    for (let i = 0; i < phones.length; i += CHUNK) {
-      const chunk = phones.slice(i, i + CHUNK);
+    for (let i = 0; i < phones.length; i += LOOKUP_CHUNK) {
+      const chunk = phones.slice(i, i + LOOKUP_CHUNK);
       let q = auth.admin.from('orders').select(ORDER_COLUMNS).in('customer_number', chunk.flatMap(phoneVariants)).order('created_at', { ascending: false }).limit(5000);
       if (networkValues) q = q.in('network', networkValues);
       if (fromDate) q = q.gte('created_at', fromDate.toISOString());
@@ -79,6 +86,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const phone = normalizePhone(o.customer_number);
         if (!phone) continue;
         const status = statusOf(o);
+        const paymentStatus = String(o.status || '').trim().toLowerCase();
+        const fulfillment = String(o.fulfillment_status || '').trim().toLowerCase();
+        if (
+          PROTECTED_STATUSES.includes(status) || PROTECTED_STATUSES.includes(fulfillment) ||
+          PROTECTED_STATUSES.includes(paymentStatus) || Number(o.refunded_amount || 0) > 0
+        ) continue;
         if (fromStatuses.length && !fromStatuses.includes(status)) continue;
         if (!fromStatuses.length && FINAL_STATUSES.includes(status)) continue;
         const list = byPhone.get(phone) || [];
@@ -139,7 +152,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const counts = { ...summary, updated, skipped, failed: failedIds.length };
-    await auth.admin.from('bulk_order_status_runs').insert({
+    const { error: auditError } = await auth.admin.from('bulk_order_status_runs').insert({
       admin_id: auth.user.id,
       admin_email: auth.user.email ?? null,
       target_status: targetStatus,
@@ -149,7 +162,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       order_ids: changedIds,
     });
 
-    return res.status(200).json({ success: true, summary: counts, notFound, invalid, failedIds });
+    if (auditError) console.error('[admin-bulk-order-status] audit insert failed:', auditError.message);
+
+    return res.status(200).json({ success: true, summary: counts, notFound, invalid, failedIds, auditLogged: !auditError });
   } catch (err: any) {
     console.error('[admin-bulk-order-status] error:', err?.message);
     return res.status(500).json({ error: 'Bulk update failed. Please try again.' });

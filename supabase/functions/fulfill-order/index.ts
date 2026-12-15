@@ -616,6 +616,19 @@ Deno.serve(async (req) => {
 
     console.log(`[FULFILL] Order found - Status: ${order.fulfillment_status}, Network: ${order.network}, Size: ${order.size_gb}GB`);
 
+    // "processed" means the order was already delivered on another portal: never re-send it.
+    const isProcessedOrder = [order.order_status, order.fulfillment_status, order.status]
+      .some((value) => String(value ?? "").trim().toLowerCase() === "processed");
+    if (isProcessedOrder) {
+      console.warn(`[FULFILL] Order ${order_id} is already processed. Skipping.`);
+      return new Response(JSON.stringify({
+        success: false,
+        message: "Order already processed on an alternative portal",
+      }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const authorization = await authorizeFulfillment(supabase, req, order, serviceRoleKey);
     if (!authorization.ok) {
       console.warn(`[FULFILL] BLOCKED order ${order_id} (payment_method=${order.payment_method}): ${authorization.error}`);

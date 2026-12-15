@@ -55,7 +55,7 @@ import NotificationPopup from "@/components/NotificationPopup";
 import AnnouncementTicker from "@/components/AnnouncementTicker";
 import SmsComposer from "@/components/SmsComposer";
 import ChatBot from "@/components/ChatBot";
-import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
+import { normalizeOrderStatus, orderStatusLabel, PROCESSED_ORDER_MESSAGE } from "@/utils/orderStatus";
 import { useOrderStatusRefresh } from "@/hooks/useOrderStatusRefresh";
 import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
@@ -306,6 +306,10 @@ const OrderTrackingCard = ({
       extraNote = "Please check your Telecel messages for delivery confirmation.";
     else
       extraNote = "Please check your messages for delivery confirmation.";
+  } else if (orderStatus === "processed") {
+    currentStep = 4;
+    statusMessage = "Your order was processed.";
+    extraNote = PROCESSED_ORDER_MESSAGE;
   } else if ((orderStatus === "waiting" || orderStatus === "in-queue")) {
     const net = (order.network || "").toLowerCase();
     const isNonMtn = net === "telecel" || net === "airteltigo" || net === "at-bigtime" || net === "at bigtime" || net === "atbigtime";
@@ -356,10 +360,11 @@ statusMessage = "Your number is new on our portal.";
   const showSupportButton = currentStep !== 4;
   
   // Report button: show only when order status is "delivered"
-  const showReportButton = orderStatus === "delivered";
+  const showReportButton = orderStatus === "delivered" || orderStatus === "processed";
 
   const isRefunded = orderStatus === "refunded";
-  const stepLabels = ["Order Placed", "Number Verifying", "Processing", isRefunded ? "Refunded" : "Delivered"];
+  const isProcessed = orderStatus === "processed";
+  const stepLabels = ["Order Placed", "Number Verifying", "Processing", isRefunded ? "Refunded" : isProcessed ? "Processed" : "Delivered"];
 
   // ─��� Delivered / Refunded state ──
   if (currentStep === 4) {
@@ -370,6 +375,10 @@ statusMessage = "Your number is new on our portal.";
           {isRefunded ? (
             <Badge className="bg-red-600/20 text-red-400 border-red-600/30 font-semibold tracking-wide">
               <CheckCircle className="h-3 w-3 mr-1" /> Refunded
+            </Badge>
+          ) : isProcessed ? (
+            <Badge className="bg-indigo-600/20 text-indigo-400 border-indigo-600/30">
+              <CheckCircle className="h-3 w-3 mr-1" /> Processed
             </Badge>
           ) : (
             <Badge className="bg-green-600/20 text-green-400 border-green-600/30">
@@ -1341,6 +1350,8 @@ const searchOrders = useCallback(async (input?: string) => {
                                         className={
                                           displayStatus === "refunded"
                                             ? "bg-amber-500/20 text-amber-400 border-amber-500/30"
+                                            : displayStatus === "processed"
+                                              ? "bg-indigo-600/20 text-indigo-400 border-indigo-600/30"
                                             : displayStatus === "delivered"
                                               ? "bg-green-600/20 text-green-400 border-green-600/30"
                                               : displayStatus === "pending" || displayStatus === "in-queue" || displayStatus === "waiting"
@@ -1389,7 +1400,7 @@ const searchOrders = useCallback(async (input?: string) => {
 
           <div className="container pb-6"><TrackOrderDropdown source="agent-storefront" storeId={store?.id} primaryColor={primaryColor} hasResults={searchPerformed} searching={searching} onCancel={clearSearch} onTrack={(value) => { void searchOrders(value); }} />
   <SpinToWinCard target="agent" /></div>
-          {(searching || searchPerformed) && <div className="container mt-6 space-y-4">{searching ? <div className="py-8 text-center"><div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" /><p className="text-muted-foreground">Searching for your order…</p></div> : orders.length > 0 ? <div><p className="mb-3 text-sm font-medium text-foreground">Found {orders.length} order(s):</p><div className="max-h-[500px] space-y-4 overflow-y-auto pr-2">{orders.map((order) => { const displayStatus = normalizeOrderStatus(order); return <div key={order.id} className="flex flex-col rounded-lg border border-border bg-background/50 p-4 transition-colors hover:bg-background"><div className="flex flex-col justify-between gap-2 border-b border-border/50 pb-3 sm:flex-row sm:items-center"><div className="space-y-1"><div className="flex flex-wrap items-center gap-2"><Badge variant="outline" className="font-mono text-xs">{order.id.slice(0, 8)}…</Badge><span className="text-sm font-medium text-foreground">{order.customer_number}</span></div><div className="flex items-center gap-3 text-sm"><span className="uppercase text-muted-foreground">{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</span><span className="font-bold">{(order as any).size_gb_text || (isSpecialNetwork(order.network) ? "" : `${order.size_gb}GB`)}</span><span className="text-primary">GHC {Number(order.amount).toFixed(2)}</span></div><p className="text-xs text-muted-foreground">{new Date(order.created_at).toLocaleString()}</p></div><div className="flex items-center gap-2">{getStatusIcon(displayStatus)}<Badge className={displayStatus === "refunded" ? "border-amber-500/30 bg-amber-500/20 text-amber-400" : displayStatus === "delivered" ? "border-green-600/30 bg-green-600/20 text-green-400" : displayStatus === "pending" || displayStatus === "in-queue" || displayStatus === "waiting" ? "border-yellow-600/30 bg-yellow-600/20 text-yellow-400" : "border-blue-600/30 bg-blue-600/20 text-blue-400"}>{displayStatus === "delivered" ? "Delivered" : orderStatusLabel(order)}</Badge>{checkingOrderIds.has(order.id) && <span className="whitespace-nowrap text-[11px] text-muted-foreground">checking latest status���</span>}</div></div><div className="pt-3"><OrderTrackingCard order={order} store={store} toast={toast} onReportClick={(o) => { setReportOrder(o); setReportDialogOpen(true); }} /></div></div>; })}</div></div> : <div className="rounded-lg border border-border bg-background/50 py-8 text-center"><Package className="mx-auto mb-2 h-10 w-10 text-muted-foreground" /><p className="text-muted-foreground">No orders found for &quot;{searchQuery}&quot;.</p><p className="mt-1 text-xs text-muted-foreground">Check the contact number, or check your order ID.</p></div>}</div>}
+          {(searching || searchPerformed) && <div className="container mt-6 space-y-4">{searching ? <div className="py-8 text-center"><div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" /><p className="text-muted-foreground">Searching for your order…</p></div> : orders.length > 0 ? <div><p className="mb-3 text-sm font-medium text-foreground">Found {orders.length} order(s):</p><div className="max-h-[500px] space-y-4 overflow-y-auto pr-2">{orders.map((order) => { const displayStatus = normalizeOrderStatus(order); return <div key={order.id} className="flex flex-col rounded-lg border border-border bg-background/50 p-4 transition-colors hover:bg-background"><div className="flex flex-col justify-between gap-2 border-b border-border/50 pb-3 sm:flex-row sm:items-center"><div className="space-y-1"><div className="flex flex-wrap items-center gap-2"><Badge variant="outline" className="font-mono text-xs">{order.id.slice(0, 8)}…</Badge><span className="text-sm font-medium text-foreground">{order.customer_number}</span></div><div className="flex items-center gap-3 text-sm"><span className="uppercase text-muted-foreground">{isSpecialNetwork(order.network) ? getNetworkLabel(order.network) : order.network}</span><span className="font-bold">{(order as any).size_gb_text || (isSpecialNetwork(order.network) ? "" : `${order.size_gb}GB`)}</span><span className="text-primary">GHC {Number(order.amount).toFixed(2)}</span></div><p className="text-xs text-muted-foreground">{new Date(order.created_at).toLocaleString()}</p></div><div className="flex items-center gap-2">{getStatusIcon(displayStatus)}<Badge className={displayStatus === "refunded" ? "border-amber-500/30 bg-amber-500/20 text-amber-400" : displayStatus === "processed" ? "border-indigo-600/30 bg-indigo-600/20 text-indigo-400" : displayStatus === "delivered" ? "border-green-600/30 bg-green-600/20 text-green-400" : displayStatus === "pending" || displayStatus === "in-queue" || displayStatus === "waiting" ? "border-yellow-600/30 bg-yellow-600/20 text-yellow-400" : "border-blue-600/30 bg-blue-600/20 text-blue-400"}>{displayStatus === "delivered" ? "Delivered" : orderStatusLabel(order)}</Badge>{checkingOrderIds.has(order.id) && <span className="whitespace-nowrap text-[11px] text-muted-foreground">checking latest status���</span>}</div></div><div className="pt-3"><OrderTrackingCard order={order} store={store} toast={toast} onReportClick={(o) => { setReportOrder(o); setReportDialogOpen(true); }} /></div></div>; })}</div></div> : <div className="rounded-lg border border-border bg-background/50 py-8 text-center"><Package className="mx-auto mb-2 h-10 w-10 text-muted-foreground" /><p className="text-muted-foreground">No orders found for &quot;{searchQuery}&quot;.</p><p className="mt-1 text-xs text-muted-foreground">Check the contact number, or check your order ID.</p></div>}</div>}
           <DeliveryProgressCard selectedNetwork={getNetworkFamily(networkFilter)} />
 
           {/* ── Network filter ── */}
