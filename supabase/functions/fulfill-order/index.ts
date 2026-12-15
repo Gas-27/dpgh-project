@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { mashupPhoneError } from "../_shared/mtnPhone.ts";
+import { isProviderSuccess, providerErrorMessage } from "../_shared/providerResult.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -739,6 +741,22 @@ Deno.serve(async (req) => {
 
     console.log(`[FULFILL] Cleaned phone: ${phone}, Size: ${order.size_gb}GB, Network: ${order.network}`);
 
+    const mashupError = mashupPhoneError(order.network, phone);
+    if (mashupError) {
+      console.warn(`[FULFILL] Order ${order_id} blocked before provider: ${mashupError}`);
+      await supabase
+        .from("orders")
+        .update({
+          fulfillment_status: "failed",
+          api_response: JSON.stringify({ success: false, error: "invalid_phone", message: mashupError }),
+        })
+        .eq("id", order_id);
+      await cascadeToDuplicates(supabase, order_id, "failed", null, mashupError);
+      return new Response(JSON.stringify({ success: false, message: mashupError }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const isFreeDataClaim = order.payment_method === "free_data_claim";
 
     if (isFreeDataClaim) {
@@ -858,7 +876,7 @@ Deno.serve(async (req) => {
         parsedData = null;
       }
 
-      const isSuccess = apiRes.ok && (parsedData?.success !== false);
+      const isSuccess = isProviderSuccess(apiRes.ok, parsedData);
 
       if (isSuccess) {
         console.log(`[FULFILL] FREE DATA CLAIM - SUCCESS`);
@@ -890,7 +908,7 @@ Deno.serve(async (req) => {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       } else {
-        const errorMsg = parsedData?.message || apiData;
+        const errorMsg = providerErrorMessage(parsedData, apiData);
         console.log(`[FULFILL] FREE DATA CLAIM - FAILED: ${errorMsg}`);
 
         const { error: updateErr } = await supabase
@@ -1144,7 +1162,7 @@ Deno.serve(async (req) => {
       parsedData = null;
     }
 
-    const isSuccess = apiRes.ok && (parsedData?.success !== false);
+    const isSuccess = isProviderSuccess(apiRes.ok, parsedData);
 
     if (isSuccess) {
       console.log(`[FULFILL] Order ${order_id} - SUCCESS`);
@@ -1189,7 +1207,7 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     } else {
-      const errorMsg = parsedData?.message || apiData;
+      const errorMsg = providerErrorMessage(parsedData, apiData);
       console.log(`[FULFILL] Order ${order_id} - FAILED: ${errorMsg}`);
 
       const isLowBalance = errorMsg.toLowerCase().includes("low balance") ||
