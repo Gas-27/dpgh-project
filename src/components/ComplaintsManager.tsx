@@ -239,11 +239,14 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
       const isRefundedOrder = (order: any) => [order?.status, order?.order_status, order?.fulfillment_status, order?.payment_status, order?.refund_status]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().replace(/[ _-]/g, "") === "refunded");
-      // Complaints are valid only for delivered orders; hide any whose order is waiting/processing/queued/pending.
+      const isProcessedOrder = (order: any) => [order?.status, order?.order_status, order?.fulfillment_status]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().trim() === "processed");
+      // Complaints are valid only for delivered orders; hide any whose order is waiting/processing/queued/pending/processed.
       const isNotDeliveredOrder = (order: any) => !!order && normalizeOrderStatus(order) !== "delivered";
       setComplaints(baseComplaints.filter((complaint) => {
         const order = orderById.get(complaint.order_id);
-        return !isRefundedOrder(order) && !isNotDeliveredOrder(order);
+        return !isRefundedOrder(order) && !isProcessedOrder(order) && !isNotDeliveredOrder(order);
       }).map((complaint) => ({
         ...complaint,
         orders: orderById.get(complaint.order_id),

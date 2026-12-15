@@ -3945,6 +3945,7 @@ handleMobileNumberChange(digits);
                       <option value="processing">Processing</option>
                       <option value="failed">Failed</option>
                       <option value="delivered">Delivered</option>
+                      <option value="processed">Processed</option>
                       <option value="refunded">Refunded</option>
                     </select>
                   </div>
@@ -3997,7 +3998,7 @@ handleMobileNumberChange(digits);
                               )}
                             </TableCell>
                             <TableCell className="text-xs">
-                              {fs === "delivered" ? (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>) : <span className="text-muted-foreground">—</span>}
+                              {(fs === "delivered" || fs === "processed") ? (isReported(order.id) ? <AlreadyReportedButton /> : <Button size="sm" variant="outline" onClick={() => setApiReportOrder(order)}>Report not received</Button>) : <span className="text-muted-foreground">—</span>}
                             </TableCell>
                           </TableRow>
                           );

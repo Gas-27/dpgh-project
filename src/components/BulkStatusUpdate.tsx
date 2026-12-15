@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 
 const STATUSES = ["pending", "processing", "waiting", "in-queue", "processed", "completed", "delivered", "failed"];
+const TARGET_STATUSES = STATUSES.filter((s) => s !== "failed");
 const NON_FINAL = ["pending", "processing", "waiting", "in-queue"];
 const NETWORKS = [
   ["all", "All networks"], ["mtn", "MTN"], ["mtn_express", "MTN Express"], ["telecel", "Telecel"],
@@ -77,6 +78,7 @@ export default function BulkStatusUpdate() {
 
   const onFile = async (file?: File) => {
     if (!file) return;
+    if (/\.xlsx?$/i.test(file.name)) { toast({ title: "Excel files are not supported", description: "Save the sheet as .csv, or paste the numbers into the box.", variant: "destructive" }); return; }
     if (!/\.(csv|txt)$/i.test(file.name)) { toast({ title: "Unsupported file", description: "Upload a .csv or .txt file.", variant: "destructive" }); return; }
     const content = await file.text();
     setText((prev) => `${prev}${prev ? "\n" : ""}${content}`);
@@ -106,7 +108,8 @@ export default function BulkStatusUpdate() {
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-2"><Label>New status</Label>
             <Select value={targetStatus} onValueChange={(v) => { setTargetStatus(v); setPreview(null); }}><SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>{STATUSES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent></Select></div>
+              <SelectContent>{TARGET_STATUSES.map((s) => <SelectItem key={s} value={s}>{s === "processed" ? "Processed" : s}</SelectItem>)}</SelectContent></Select>
+            <p className="text-xs text-muted-foreground">Failed/refunded are not available here because they trigger refunds; use Bulk order delivery status.</p></div>
           <div className="space-y-2"><Label>Network</Label>
             <Select value={network} onValueChange={(v) => { setNetwork(v); setPreview(null); }}><SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>{NETWORKS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent></Select></div>
@@ -124,7 +127,7 @@ export default function BulkStatusUpdate() {
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Only orders currently</legend>
           <div className="flex flex-wrap gap-2">
-            {STATUSES.concat("refunded").map((s) => (
+            {TARGET_STATUSES.map((s) => (
               <Button key={s} type="button" size="sm" variant={fromStatuses.includes(s) ? "default" : "outline"} aria-pressed={fromStatuses.includes(s)} onClick={() => { toggleStatus(s); setPreview(null); }}>{s}</Button>
             ))}
           </div>
