@@ -25,9 +25,31 @@ interface Row {
   append_access_code: boolean;
   show_on: string[];
   sort_order: number;
+  new_callers_eventwaves: boolean;
+  new_callers_ew_start: string | null;
+  new_callers_ew_end: string | null;
 }
 
 const db = supabase as any;
+
+const toHm = (v: unknown): string | null => (typeof v === "string" && v.length >= 5 ? v.slice(0, 5) : null);
+
+const minutesOf = (hm: string) => {
+  const [h, m] = hm.split(":").map(Number);
+  return h * 60 + m;
+};
+
+// Ghana time is UTC+0 year-round.
+function newCallerStatus(row: Row, now: Date): string {
+  if (!row.new_callers_eventwaves) return "Now: new callers see the data page";
+  const { new_callers_ew_start: start, new_callers_ew_end: end } = row;
+  if (!start || !end || start === end) return "Now: new callers see EventWaves";
+  const cur = now.getUTCHours() * 60 + now.getUTCMinutes();
+  const s = minutesOf(start);
+  const e = minutesOf(end);
+  const inWindow = s < e ? cur >= s && cur < e : cur >= s || cur < e;
+  return inWindow ? "Now: new callers see EventWaves" : "Now: new callers see the data page";
+}
 
 function fromDb(r: any): Row {
   return {
@@ -41,6 +63,9 @@ function fromDb(r: any): Row {
     append_access_code: !!r.append_access_code,
     show_on: r.show_on ?? [],
     sort_order: r.sort_order ?? 0,
+    new_callers_eventwaves: r.new_callers_eventwaves !== false,
+    new_callers_ew_start: toHm(r.new_callers_ew_start),
+    new_callers_ew_end: toHm(r.new_callers_ew_end),
   };
 }
 
@@ -88,6 +113,9 @@ export function AdminUssdControl() {
         append_access_code: false,
         show_on: [],
         sort_order: nextOrder,
+        new_callers_eventwaves: true,
+        new_callers_ew_start: null,
+        new_callers_ew_end: null,
       },
     ]);
   };
@@ -112,6 +140,9 @@ export function AdminUssdControl() {
       append_access_code: row.append_access_code,
       show_on: row.show_on,
       sort_order: row.sort_order,
+      new_callers_eventwaves: row.new_callers_eventwaves,
+      new_callers_ew_start: row.new_callers_eventwaves ? row.new_callers_ew_start || null : null,
+      new_callers_ew_end: row.new_callers_eventwaves ? row.new_callers_ew_end || null : null,
     };
     const { error } = row.isNew
       ? await db.from("ussd_codes").insert(payload)
@@ -244,6 +275,51 @@ export function AdminUssdControl() {
                     onChange={() => setRows((prev) => prev.map((r) => ({ ...r, is_primary: r.id === row.id })))}
                   />
                 </label>
+              </div>
+
+              <div className="space-y-3 rounded-md border border-border p-3">
+                <label className="flex items-center justify-between gap-3 text-sm font-medium">
+                  New callers see EventWaves
+                  <Switch checked={row.new_callers_eventwaves} onCheckedChange={(v) => patch(row.id, { new_callers_eventwaves: v })} />
+                </label>
+                <p className="text-xs text-muted-foreground">
+                  ON: numbers that have never bought from us get the EventWaves menu when they dial the code. OFF: they get the data page (Enter access code).
+                </p>
+                {row.new_callers_eventwaves && (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-end gap-3">
+                      <div className="space-y-1">
+                        <Label htmlFor={`ew-start-${row.id}`}>From</Label>
+                        <Input
+                          id={`ew-start-${row.id}`}
+                          type="time"
+                          value={row.new_callers_ew_start ?? ""}
+                          onChange={(e) => patch(row.id, { new_callers_ew_start: e.target.value || null })}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor={`ew-end-${row.id}`}>To</Label>
+                        <Input
+                          id={`ew-end-${row.id}`}
+                          type="time"
+                          value={row.new_callers_ew_end ?? ""}
+                          onChange={(e) => patch(row.id, { new_callers_ew_end: e.target.value || null })}
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => patch(row.id, { new_callers_ew_start: null, new_callers_ew_end: null })}
+                      >
+                        Clear (all day)
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Leave empty for all day. When set, EventWaves only shows to new callers between these times every day; outside them new callers get the data page. If To is earlier than From, it runs past midnight.
+                    </p>
+                  </div>
+                )}
+                <p className="text-sm font-medium text-foreground">{newCallerStatus(row, new Date())}</p>
               </div>
 
               <div className="space-y-2">

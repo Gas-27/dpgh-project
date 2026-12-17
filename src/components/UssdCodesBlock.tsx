@@ -26,11 +26,14 @@ export function UssdCodesBlock({ pageKey, accessCode, className = "", variant = 
     <div className={`space-y-3 ${className}`}>
       {codes.map((c) => {
         const dial = dialString(c, accessCode);
+        const accessText = accessCode === null || accessCode === undefined ? "" : String(accessCode).trim();
+        const showSeparateAccess = !c.append_access_code && accessText !== "" && accessText !== "0";
         if (variant === "inline") {
           return (
             <p key={c.id} className="text-sm">
               {c.label ? <span className="text-muted-foreground">{c.label}: </span> : null}
               <a href={telHref(dial)} className="font-mono font-semibold text-primary hover:underline">{dial}</a>
+              {showSeparateAccess && <span className="text-muted-foreground"> Access code: <span className="font-mono font-semibold text-foreground">{accessText}</span></span>}
             </p>
           );
         }
@@ -40,6 +43,11 @@ export function UssdCodesBlock({ pageKey, accessCode, className = "", variant = 
             <p className="mt-1 text-2xl font-bold font-mono text-primary">
               <a href={telHref(dial)} className="hover:underline">{dial}</a>
             </p>
+            {showSeparateAccess && (
+              <p className="mt-1 text-sm text-foreground">
+                Access code: <span className="font-mono font-bold">{accessText}</span>
+              </p>
+            )}
             {c.how_it_works && <p className="mt-2 whitespace-pre-line text-sm text-muted-foreground">{c.how_it_works}</p>}
             <div className="mt-3 flex flex-wrap gap-2">
               <a
