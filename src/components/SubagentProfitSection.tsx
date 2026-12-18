@@ -55,20 +55,6 @@ export function SubagentProfitSection({ storeId }: { storeId: string | undefined
             <div><p className="text-muted-foreground">This month</p><p className="font-bold text-foreground">{ghs(data.this_month)}</p></div>
             <div><p className="text-muted-foreground">Total</p><p className="font-bold text-foreground">{ghs(data.total)}</p></div>
           </div>
-          {data.recent.length > 0 && (
-            <ul className="mt-3 space-y-1">
-              {data.recent.map((r, i) => (
-                <li key={`${r.created_at}-${i}`} className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate text-muted-foreground">
-                    {new Date(r.created_at).toLocaleDateString()} - {walletEntryLabel(r.note)}
-                  </span>
-                  <span className={`shrink-0 font-semibold ${r.amount < 0 ? "text-red-400" : "text-green-400"}`}>
-                    {r.amount < 0 ? "-" : "+"}GHS {Math.abs(r.amount).toFixed(2)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
         </>
       )}
     </div>
