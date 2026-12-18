@@ -1,6 +1,6 @@
 import { Copy, Phone } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { telHref, useUssdCodes, type UssdPageKey } from "@/hooks/useUssdCodes";
+import { accessMode, telHref, useUssdCodes, type UssdPageKey } from "@/hooks/useUssdCodes";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
 
 interface UssdCodesBlockProps {
@@ -27,7 +27,7 @@ export function UssdCodesBlock({ pageKey, accessCode, className = "", variant = 
       {codes.map((c) => {
         const dial = dialString(c, accessCode);
         const accessText = accessCode === null || accessCode === undefined ? "" : String(accessCode).trim();
-        const showSeparateAccess = !c.append_access_code && accessText !== "" && accessText !== "0";
+        const showSeparateAccess = accessMode(c) === "separate" && accessText !== "" && accessText !== "0";
         if (variant === "inline") {
           return (
             <p key={c.id} className="text-sm">
@@ -63,6 +63,15 @@ export function UssdCodesBlock({ pageKey, accessCode, className = "", variant = 
               >
                 <Copy className="mr-2 h-4 w-4" /> Copy
               </button>
+              {showSeparateAccess && (
+                <button
+                  type="button"
+                  onClick={() => copy(accessText)}
+                  className="inline-flex items-center rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground"
+                >
+                  <Copy className="mr-1 h-3 w-3" /> Copy code
+                </button>
+              )}
             </div>
           </div>
         );

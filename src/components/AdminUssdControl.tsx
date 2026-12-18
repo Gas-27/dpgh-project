@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { USSD_CODES_QUERY_KEY, USSD_PAGE_KEYS, dialString } from "@/hooks/useUssdCodes";
+import { USSD_CODES_QUERY_KEY, USSD_PAGE_KEYS, accessMode, dialString, type AccessCodeDisplay } from "@/hooks/useUssdCodes";
 
 const CODE_PATTERN = /^\*[0-9*]+#$/;
 
@@ -23,6 +23,7 @@ interface Row {
   enabled: boolean;
   is_primary: boolean;
   append_access_code: boolean;
+  access_code_display: AccessCodeDisplay;
   show_on: string[];
   sort_order: number;
   new_callers_eventwaves: boolean;
@@ -61,6 +62,7 @@ function fromDb(r: any): Row {
     enabled: !!r.enabled,
     is_primary: !!r.is_primary,
     append_access_code: !!r.append_access_code,
+    access_code_display: accessMode({ append_access_code: !!r.append_access_code, access_code_display: r.access_code_display }),
     show_on: r.show_on ?? [],
     sort_order: r.sort_order ?? 0,
     new_callers_eventwaves: r.new_callers_eventwaves !== false,
@@ -111,6 +113,7 @@ export function AdminUssdControl() {
         enabled: false,
         is_primary: false,
         append_access_code: false,
+        access_code_display: "none",
         show_on: [],
         sort_order: nextOrder,
         new_callers_eventwaves: true,
@@ -137,7 +140,8 @@ export function AdminUssdControl() {
       how_it_works: row.how_it_works.trim() || null,
       enabled: row.enabled,
       is_primary: row.is_primary,
-      append_access_code: row.append_access_code,
+      access_code_display: row.access_code_display,
+      append_access_code: row.access_code_display === "inline",
       show_on: row.show_on,
       sort_order: row.sort_order,
       new_callers_eventwaves: row.new_callers_eventwaves,
@@ -261,10 +265,19 @@ export function AdminUssdControl() {
                   On / Off
                   <Switch checked={row.enabled} onCheckedChange={(v) => patch(row.id, { enabled: v })} />
                 </label>
-                <label className="flex items-center justify-between gap-3 rounded-md border border-border p-3 text-sm">
-                  Add store access code on store pages
-                  <Switch checked={row.append_access_code} onCheckedChange={(v) => patch(row.id, { append_access_code: v })} />
-                </label>
+                <div className="space-y-2 rounded-md border border-border p-3 text-sm">
+                  <Label htmlFor={`access-display-${row.id}`}>Access code display (store pages)</Label>
+                  <select
+                    id={`access-display-${row.id}`}
+                    value={row.access_code_display}
+                    onChange={(e) => patch(row.id, { access_code_display: e.target.value as AccessCodeDisplay })}
+                    className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground"
+                  >
+                    <option value="inline">Access code inside the code (*800*29*2407#)</option>
+                    <option value="separate">Access code shown separately (*426*49# then access code)</option>
+                    <option value="none">No access code</option>
+                  </select>
+                </div>
                 <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md border border-border p-3 text-sm">
                   Main code (used in SMS)
                   <input
@@ -353,9 +366,10 @@ export function AdminUssdControl() {
                 <p>
                   With access code:{" "}
                   <span className="font-mono font-semibold">
-                    {row.code ? dialString({ code: row.code, append_access_code: true }, "123") : "-"}
+                    {row.code ? dialString({ code: row.code, append_access_code: row.access_code_display === "inline", access_code_display: row.access_code_display }, "123") : "-"}
                   </span>
-                  {!row.append_access_code && <span className="text-muted-foreground"> (not used: access code is switched off)</span>}
+                  {row.access_code_display === "separate" && <span className="text-muted-foreground"> then "Access code: 123" shown separately</span>}
+                  {row.access_code_display === "none" && <span className="text-muted-foreground"> (access code is not shown)</span>}
                 </p>
               </div>
 

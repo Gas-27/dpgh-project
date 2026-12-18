@@ -27,19 +27,31 @@ export interface UssdCode {
   enabled: boolean;
   is_primary: boolean;
   append_access_code: boolean;
+  access_code_display?: AccessCodeDisplay | null;
   show_on: string[] | null;
   sort_order: number;
 }
 
+export type AccessCodeDisplay = "inline" | "separate" | "none";
+
 export const USSD_CODES_QUERY_KEY = ["ussd_codes", "enabled"] as const;
 
-/** *800*29# + 123 -> *800*29*123# (only when the code allows it and an access code is given). */
+/** Falls back to append_access_code when access_code_display is missing. */
+export function accessMode(
+  code: Pick<UssdCode, "append_access_code" | "access_code_display">,
+): AccessCodeDisplay {
+  const mode = code.access_code_display;
+  if (mode === "inline" || mode === "separate" || mode === "none") return mode;
+  return code.append_access_code ? "inline" : "none";
+}
+
+/** *800*29# + 123 -> *800*29*123# only in "inline" mode; "separate" and "none" dial the plain code. */
 export function dialString(
-  code: Pick<UssdCode, "code" | "append_access_code">,
+  code: Pick<UssdCode, "code" | "append_access_code" | "access_code_display">,
   accessCode?: string | number | null,
 ): string {
   const access = accessCode == null ? "" : String(accessCode).trim();
-  if (!code.append_access_code || !access || access === "0") return code.code;
+  if (accessMode(code) !== "inline" || !access || access === "0") return code.code;
   return `${code.code.replace(/#$/, "")}*${access}#`;
 }
 
@@ -79,7 +91,7 @@ function useAllEnabledUssdCodes() {
     queryFn: async (): Promise<UssdCode[]> => {
       const { data, error } = await (supabase as any)
         .from("ussd_codes")
-        .select("id, code, label, how_it_works, enabled, is_primary, append_access_code, show_on, sort_order")
+        .select("*")
         .eq("enabled", true)
         .order("sort_order", { ascending: true });
       if (error) throw error;

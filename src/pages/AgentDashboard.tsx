@@ -122,6 +122,7 @@ import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
 import { scrubProviderNames } from "@/lib/scrubProviderNames";
 import { UssdCodesBlock } from "@/components/UssdCodesBlock";
+import { SubagentProfitSection, useSubagentProfit } from "@/components/SubagentProfitSection";
 import { usePrimaryUssd } from "@/hooks/useUssdCodes";
 
 // Helper function to get current order stage from all status columns.
@@ -144,7 +145,7 @@ function getOrderStage(order: any): string {
 
 // ==================== INTERFACES ====================
 interface AgentStore {
-  id: string; user_id?: string; subagent_commission_balance?: number; store_name: string; whatsapp_number: string; support_number: string;
+  id: string; user_id?: string; store_name: string; whatsapp_number: string; support_number: string;
   whatsapp_group: string | null; show_whatsapp_group_icon: boolean; show_ussd_on_storefront: boolean;
   momo_number: string; momo_name: string; momo_network: string; approved: boolean;
   wallet_balance: number; topup_reference: string; store_headline: string;
@@ -420,7 +421,8 @@ const AgentDashboard = () => {
   const [loadingSubSubagentOrders, setLoadingSubSubagentOrders] = useState(false);
   const [editedPrices, setEditedPrices] = useState<Record<string, number | string>>({});
   const [totalOrderCount, setTotalOrderCount] = useState(0);
-  const [subagentProfitForAgent, setSubagentProfitForAgent] = useState(0);
+  const { data: subagentProfitData } = useSubagentProfit(store?.id);
+  const subagentProfitForAgent = subagentProfitData?.total ?? 0;
   const [loading, setLoading] = useState(true);
   const [networkFilter, setNetworkFilter] = useState("mtn");
  const [telecelPackageType, setTelecelPackageType] = useState<"cheap" | "special">("cheap");
@@ -554,7 +556,6 @@ const localNumber = number.replace(/\D/g, "");
   const [subagentBasePrices, setSubagentBasePrices] = useState<Record<string, number>>({});
 
   // Withdrawal source selection
-  const [withdrawSource, setWithdrawSource] = useState<"wallet" | "subagent_commission">("wallet");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   
@@ -703,14 +704,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
   const pendingWithdrawalAmount = withdrawals.filter(w => w.status === "pending").reduce((s, w) => s + Number(w.amount), 0);
   const effectiveBalance = Math.max(0, (store?.wallet_balance ?? 0) - pendingWithdrawalAmount);
   
-  // Calculate balance based on selected withdrawal source
-  const getWithdrawalBalance = () => {
-    if (withdrawSource === "subagent_commission") {
-      return Number(store?.subagent_commission_balance ?? 0);
-    }
-    return Math.max(0, Number(store?.wallet_balance ?? 0) - pendingWithdrawalAmount);
-  };
-  const withdrawalBalance = getWithdrawalBalance();
+  const withdrawalBalance = Math.max(0, Number(store?.wallet_balance ?? 0) - pendingWithdrawalAmount);
 
   // ─── flyer scale ─────────���──────────────────────────���──────�����������──────────────
   const recalcScale = useCallback(() => {
@@ -810,11 +804,6 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
       }
     }
     
-    // For subagent orders, we use the stored subagent_commission_balance from agent_stores
-    // This is the PERMANENT value that gets updated when subagent sales happen
-    // Don't calculate dynamically - just use what's in the database
-    const storedSubagentCommission = Number(store?.subagent_commission_balance ?? 0);
-    
     // Revenue from subagent orders - use stored values
     for (const order of subagentOrdersLocal) {
       // Add revenue from subagent orders using stored selling_price if available
@@ -825,8 +814,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     }
     
     const totalRevenue = directRevenue + subagentRevenue;
-    // Total profit = direct profit from own orders + stored subagent commission from database
-    const combinedProfit = directProfit + storedSubagentCommission;
+    const combinedProfit = directProfit;
     
     setProfitStats({
       totalRevenue,
@@ -834,9 +822,6 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
       totalProfit: combinedProfit,
       availableForWithdrawal: Number(store?.wallet_balance ?? 0), // Use stored wallet balance
     });
-    
-    // Also store the subagent profit separately for display (from database)
-    setSubagentProfitForAgent(storedSubagentCommission);
   };
 
   const refetchStoreData = async () => {
@@ -1886,9 +1871,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     const amt = parseFloat(withdrawAmount);
     if (!amt || amt < 20) { toast({ title: "Minimum withdrawal is GHC 20.00", variant: "destructive" }); return; }
     
-    const availableBalance = withdrawSource === "subagent_commission" 
-      ? Number(store.subagent_commission_balance ?? 0) 
-      : Number(store.wallet_balance ?? 0);
+    const availableBalance = Number(store.wallet_balance ?? 0);
     
     if (amt > availableBalance) { toast({ title: "Insufficient balance", variant: "destructive" }); return; }
     
@@ -1920,7 +1903,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
         amount: amt, // Server calculates the fee and sends only the net amount
         original_amount: amt, // Track original amount for records
         fee_percentage: feePercentage * 100, // Store fee percentage for records
-        withdrawal_source: withdrawSource === "subagent_commission" ? "subagent_commission_balance" : "wallet_balance",
+        withdrawal_source: "wallet_balance",
       };
 
       // If creating new recipient, include recipient details (only mobile money)
@@ -2559,7 +2542,7 @@ return (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <Card className="border-border"><CardContent className="p-6 text-center"><p className="text-muted-foreground text-sm">{dateFilter !== "all" ? "Orders (Filtered)" : "Total Orders"}</p><p className="font-display text-2xl font-bold mt-1 text-foreground">{dateFilter === "all" ? "~" : ""}{totalOrders}</p></CardContent></Card>
               <Card className="border-border"><CardContent className="p-6 text-center"><p className="text-muted-foreground text-sm">{dateFilter !== "all" ? "Revenue (Filtered)" : "Revenue"}</p><p className="font-display text-2xl font-bold mt-1 text-green-400">GHC {databaseFinancialTotals.totalRevenue.toFixed(2)}</p></CardContent></Card>
-              <Card className="border-green-500/30 bg-green-500/5"><CardContent className="p-6 text-center"><p className="text-muted-foreground text-sm">Profit</p><p className="font-display text-2xl font-bold mt-1 text-green-400">GHC {(databaseFinancialTotals.totalProfit + (dateFilter === "all" ? Number(store?.subagent_commission_balance ?? 0) : 0)).toFixed(2)}</p><p className="text-xs text-muted-foreground mt-1">{dateFilter !== "all" ? "Store profit based on filter" : "All-time profit"}</p>{dateFilter === "all" && <div className="mt-2 space-y-0.5 text-xs text-muted-foreground"><p>Store profit: GHC {databaseFinancialTotals.totalProfit.toFixed(2)}</p><p>Subagent profit: GHC {Number(store?.subagent_commission_balance ?? 0).toFixed(2)}</p></div>}<details className="mt-2 text-left text-sm"><summary className="cursor-pointer font-semibold text-green-400">What is this?</summary><p className="mt-2 rounded-md border border-green-500/40 bg-green-500/10 p-3 text-muted-foreground">This is your profit from store sales added to your profit from subagent sales. Store profit is already part of your wallet balance, while subagent profit is withdrawn separately in the Wallet tab.</p></details></CardContent></Card>
+              <Card className="border-green-500/30 bg-green-500/5"><CardContent className="p-6 text-center"><p className="text-muted-foreground text-sm">Profit</p><p className="font-display text-2xl font-bold mt-1 text-green-400">GHC {databaseFinancialTotals.totalProfit.toFixed(2)}</p><p className="text-xs text-muted-foreground mt-1">{dateFilter !== "all" ? "Store profit based on filter" : "All-time profit"}</p><details className="mt-2 text-left text-sm"><summary className="cursor-pointer font-semibold text-green-400">What is this?</summary><p className="mt-2 rounded-md border border-green-500/40 bg-green-500/10 p-3 text-muted-foreground">This is your profit from store sales. It is already part of your wallet balance. Profit from your subagents is added straight to My Wallet.</p></details></CardContent></Card>
   {apiKey && <Card className="border-cyan-500/30 bg-cyan-500/5"><CardContent className="p-6 text-center"><p className="text-sm text-muted-foreground">API Wallet</p><p className="font-display text-2xl font-bold text-cyan-400 mt-1">GHC {Number(wallet).toFixed(2)}</p></CardContent></Card>}
   <Card className="border-yellow-500/30 bg-yellow-500/5">
   <CardContent className="p-6">
@@ -2567,7 +2550,9 @@ return (
                     <div className="flex-1">
                       <p className="text-sm text-muted-foreground">My Wallet</p>
                       <p className="font-display text-2xl font-bold text-yellow-400 mt-1">GHC {Number(store?.wallet_balance ?? 0).toFixed(2)}</p>
+                      <p className="text-xs text-muted-foreground mt-1">Includes profit from your subagents</p>
                       {hasPendingWithdrawal && <p className="text-xs text-orange-400 mt-1">GHC {pendingWithdrawalAmount.toFixed(2)} pending withdrawal</p>}
+                      <SubagentProfitSection storeId={store?.id} />
                       <details className="mt-3 cursor-pointer group">
                         <summary className="text-xs text-yellow-300 font-semibold hover:text-yellow-200 transition-colors flex items-center gap-2 p-2 rounded hover:bg-yellow-500/10">
                           <span>How is my wallet calculated?</span>
@@ -2591,7 +2576,6 @@ return (
                   </div>
                 </CardContent>
               </Card>
-              <Card className="border-primary/30 bg-primary/5"><CardContent className="p-6"><div className="flex items-center justify-between"><div><p className="text-sm text-muted-foreground">Profit from Subagents</p><p className="font-display text-2xl font-bold text-primary mt-1">GHC {Number(store?.subagent_commission_balance ?? 0).toFixed(2)}</p><p className="text-xs text-muted-foreground mt-1">Withdraw separately in Wallet tab</p></div><Users className="h-8 w-8 text-primary opacity-50" /></div></CardContent></Card>
             </div>
             
             {/* USSD Access Code Card */}
@@ -3418,24 +3402,14 @@ return (
 
           {/* ============================= WITHDRAW ============================= */}
           <TabsContent value="withdraw" className="space-y-6 mt-0">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Card className={`cursor-pointer transition-all ${withdrawSource === "wallet" ? "border-yellow-500 bg-yellow-500/10" : "border-border"}`} onClick={() => setWithdrawSource("wallet")}>
-                <CardContent className="p-6 text-center space-y-2">
-                  <ArrowDownToLine className="h-10 w-10 text-yellow-400 mx-auto" />
-<p className="text-muted-foreground text-sm">My Wallet</p>
-  <p className="font-display text-3xl font-bold text-yellow-400">GHC {Number(store?.wallet_balance ?? 0).toFixed(2)}</p>
-                  {withdrawSource === "wallet" && <Badge className="bg-yellow-500 text-black">Selected</Badge>}
-                </CardContent>
-              </Card>
-              <Card className={`cursor-pointer transition-all ${withdrawSource === "subagent_commission" ? "border-primary bg-primary/10" : "border-border"}`} onClick={() => setWithdrawSource("subagent_commission")}>
-                <CardContent className="p-6 text-center space-y-2">
-                  <Users className="h-10 w-10 text-primary mx-auto" />
-                  <p className="text-muted-foreground text-sm">Profit from Subagents</p>
-                  <p className="font-display text-3xl font-bold text-primary">GHC {Number(store?.subagent_commission_balance ?? 0).toFixed(2)}</p>
-                  {withdrawSource === "subagent_commission" && <Badge className="bg-primary text-black">Selected</Badge>}
-                </CardContent>
-              </Card>
-            </div>
+            <Card className="border-yellow-500 bg-yellow-500/10">
+              <CardContent className="p-6 text-center space-y-2">
+                <ArrowDownToLine className="h-10 w-10 text-yellow-400 mx-auto" />
+                <p className="text-muted-foreground text-sm">My Wallet</p>
+                <p className="font-display text-3xl font-bold text-yellow-400">GHC {Number(store?.wallet_balance ?? 0).toFixed(2)}</p>
+                <p className="text-xs text-muted-foreground">Includes profit from your subagents</p>
+              </CardContent>
+            </Card>
             <Card className="border-border">
               <CardHeader>
                 <CardTitle className="font-display text-lg">Request Paystack Transfer</CardTitle>

@@ -3978,7 +3978,6 @@ const AdminDashboard = () => {
                               <p className="text-sm text-muted-foreground">Support: {agent.support_number}</p>
                               <p className="text-xs text-muted-foreground">MoMo: {agent.momo_name} �� {agent.momo_number} • {agent.momo_network.toUpperCase()}</p>
                               <p className="text-xs text-muted-foreground">Wallet: <span className="font-bold text-green-400">GHC {Number(agent.wallet_balance || 0).toFixed(2)}</span></p>
-                              <p className="text-xs text-muted-foreground">Subagent Profit: <span className="font-bold text-purple-400">GHC {Number(agent.subagent_commission_balance || 0).toFixed(2)}</span></p>
                               {agent.approved && <a href={DOMAINS.getAgentStoreUrl(agent.store_name)} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline flex items-center gap-1"><Eye className="h-3 w-3" /> View Store</a>}
                             </div>
                             <div className="flex flex-col gap-2">
@@ -4534,7 +4533,7 @@ const AdminDashboard = () => {
                               if (isSubagentWithdrawal) {
                                 walletBalance = store?.wallet_balance || 0;
                               } else {
-                                walletBalance = isSubagentProfit ? (store?.subagent_commission_balance || 0) : (store?.wallet_balance || 0);
+                                walletBalance = store?.wallet_balance || 0;
                               }
                               
                               return (
