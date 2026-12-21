@@ -21,6 +21,7 @@ import { ComplaintNotesThread } from "@/components/ComplaintNotesThread";
 import { DeliveryEvidence } from "@/components/DeliveryEvidence";
 import { getNetworkLabel, getOrderPackageName, isSpecialNetwork } from "@/lib/networkConfig";
 import { normalizeOrderStatus } from "@/utils/orderStatus";
+import { fetchComplaintIdsByProvider } from "@/components/AdminComplaintProviderIds";
 import { SUBAGENT_PUBLIC_COLUMNS } from "@/lib/storePrivateDetails";
 
 interface Complaint {
@@ -271,28 +272,14 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
       return;
     }
     let cancelled = false;
-    const slug = normalizeProvider(providerFilter).replace(/[\\%_]/g, (ch) => `\\${ch}`);
     (async () => {
-      const ids = new Set<string>();
-      const PROVIDER_PAGE = 1000;
-      for (let from = 0; ; from += PROVIDER_PAGE) {
-        const { data, error } = await (supabase as any)
-          .from("complaints")
-          .select("id, orders!complaints_order_id_fkey!inner(fulfillment_provider)")
-          .ilike("orders.fulfillment_provider", slug)
-          .order("created_at", { ascending: false })
-          .range(from, from + PROVIDER_PAGE - 1);
-        if (cancelled) return;
-        if (error) {
-          console.error("Error filtering complaints by provider:", error);
-          toast({ title: "Error", description: "Failed to filter complaints by provider", variant: "destructive" });
-          setProviderComplaintIds(new Set());
-          return;
-        }
-        (data || []).forEach((row: { id: string }) => ids.add(row.id));
-        if (!data || data.length < PROVIDER_PAGE) break;
+      const { ids, error } = await fetchComplaintIdsByProvider(normalizeProvider(providerFilter));
+      if (cancelled) return;
+      if (error) {
+        console.error("Error filtering complaints by provider:", error);
+        toast({ title: "Error", description: "Failed to filter complaints by provider", variant: "destructive" });
       }
-      if (!cancelled) setProviderComplaintIds(ids);
+      setProviderComplaintIds(ids);
     })();
     return () => {
       cancelled = true;
