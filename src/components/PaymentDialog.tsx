@@ -204,7 +204,7 @@ const PaymentDialog = ({
 
     // MashUp bundles only work on MTN numbers (024, 025, 053, 054, 055, 059)
     const selectedNetwork = network || packageInfo?.network || "";
-    if ((selectedNetwork === "mtn_mashup" || isMashupNetwork(selectedNetwork)) && detectedNetwork !== "mtn" && !isMtnNumber(phone)) {
+    if ((selectedNetwork === "mtn_mashup" || isMashupNetwork(selectedNetwork)) && !isMtnNumber(phone)) {
       toast({
         title: "MTN Only",
         description: MASHUP_MTN_ONLY_MESSAGE,

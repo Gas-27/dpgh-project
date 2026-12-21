@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.0";
 import { BLOCKED_MESSAGE, containsBlockedNumber } from "../_shared/blocklist.ts";
+import { mashupPhoneError } from "../_shared/mtnPhone.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -47,6 +48,22 @@ Deno.serve(async (req) => {
         };
     if (!isStorefrontPurchase && metadata?.type !== "social_boost" && metadata?.type !== "guest_product" && !sessionUserId) {
       return new Response(JSON.stringify({ error: "Please sign in again before starting this payment." }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    // MTN Mashup may only be bought for MTN numbers; reject before any payment is started.
+    {
+      const mashupNetwork = metadata?.network ?? metadata?.package_network;
+      const numbers: unknown[] = [phone, metadata?.customer_number, metadata?.customer_phone, metadata?.phone];
+      if (Array.isArray(metadata?.recipients)) {
+        for (const r of metadata.recipients) numbers.push(r?.phone);
+      }
+      for (const n of numbers) {
+        if (!n) continue;
+        const mashupError = mashupPhoneError(mashupNetwork, n);
+        if (mashupError) {
+          return new Response(JSON.stringify({ error: mashupError }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        }
+      }
     }
     console.log("[PAYMENT] Payment type:", metadata?.type, "storefront:", isStorefrontPurchase);
     const PAYSTACK_SECRET_KEY = Deno.env.get("PAYSTACK_SECRET_KEY");
