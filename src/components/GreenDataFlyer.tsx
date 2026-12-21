@@ -1,10 +1,10 @@
 import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { Bike, Check, Phone } from "lucide-react";
 import { FlyerFrame, slug, ussdMessageLines, type StoreInfo } from "@/components/FlyerShared";
-import { USSD_CODES } from "@/lib/ussdCodes";
 import type { FlyerPackage, FlyerPackages } from "@/components/DynamicFlyer";
 import whatsapp from "@/assets/brands/whatsapp.svg";
 import man from "@/assets/flyer/data-man.png";
+import { usePrimaryUssd } from "@/hooks/useUssdCodes";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
 
 const FONT = "Montserrat, 'Arial Black', 'Helvetica Neue', Arial, sans-serif";
@@ -45,9 +45,10 @@ function NetworkPanel({ left, width, background, border, header, textColor, line
 
 
 export function GreenDataFlyer({ storeName, storeUrl, supportNumber, packages, afaPrice, accessCode }: GreenDataFlyerProps) {
+  const { code: ussdCode } = usePrimaryUssd();
   const name = (storeName || "Your Store").toUpperCase();
   const nameSize = Math.max(34, Math.min(84, 640 / (name.length * 0.8)));
-  const message = useMemo(() => `${storeName || "Our store"} - fast and reliable data. Register for AFA today and enjoy the best data deals! Delivery within 5 to 10 mins after payment.\nBuy here: ${storeUrl || "-"}\nContact: ${supportNumber || "-"}\n${ussdMessageLines(accessCode).join("\n")}`, [storeName, storeUrl, supportNumber, accessCode]);
+  const message = useMemo(() => `${storeName || "Our store"} - fast and reliable data. Register for AFA today and enjoy the best data deals! Delivery within 5 to 10 mins after payment.\nBuy here: ${storeUrl || "-"}\nContact: ${supportNumber || "-"}\n${ussdMessageLines(ussdCode, accessCode).join("\n")}`, [storeName, storeUrl, supportNumber, accessCode, ussdCode]);
 
   return (
     <FlyerFrame width={1124} height={1530} fileName={`${slug(storeName)}-data-flyer`} message={message}>
@@ -59,7 +60,7 @@ export function GreenDataFlyer({ storeName, storeUrl, supportNumber, packages, a
           <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
             <div style={{ fontSize: 26, fontWeight: 800, fontStyle: "italic", color: GOLD, lineHeight: 1.05 }}>USSD<br />CODE</div>
             <div style={{ textAlign: "center" }}>
-              <div style={{ fontSize: 24, fontWeight: 800, fontFamily: "monospace", lineHeight: 1.1, marginTop: 4 }}>{USSD_CODES.tertiary}</div>
+              <div style={{ fontSize: 24, fontWeight: 800, fontFamily: "monospace", lineHeight: 1.1, marginTop: 4 }}>{ussdCode}</div>
             </div>
           </div>
           <div style={{ width: 3, height: 70, background: `${GOLD}99` }} />
@@ -133,7 +134,7 @@ export function GreenDataFlyer({ storeName, storeUrl, supportNumber, packages, a
         <div style={darkPill({ left: 14, top: 1388, width: 1096, height: 124, borderRadius: 62, display: "flex", alignItems: "center", justifyContent: "space-around", padding: "0 30px" })}>
           <div style={{ textAlign: "center", lineHeight: 1.1 }}>
             <div style={{ fontSize: 24, fontWeight: 800, fontStyle: "italic", color: GOLD }}>USSD CODE</div>
-            <div style={{ fontSize: 22, fontWeight: 800, fontFamily: "monospace" }}>{USSD_CODES.tertiary}</div>
+            <div style={{ fontSize: 22, fontWeight: 800, fontFamily: "monospace" }}>{ussdCode}</div>
           </div>
           <div style={{ width: 3, height: 84, background: `${GOLD}99` }} />
           <div style={{ textAlign: "center", lineHeight: 1.1 }}>

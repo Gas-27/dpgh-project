@@ -1,5 +1,5 @@
 export const MASHUP_NETWORK_KEY = "mashup" as const;
-export const MASHUP_MTN_ONLY_MESSAGE = "MashUp bundles are for MTN numbers only";
+export const MASHUP_MTN_ONLY_MESSAGE = "Mashup is only available for MTN numbers";
 
 /** Only these data_packages.bundle_id values are the current MashUp packages. Older mashup rows must never show. */
 export const MASHUP_BUNDLE_IDS: readonly number[] = [42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53];

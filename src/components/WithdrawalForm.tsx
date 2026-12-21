@@ -36,7 +36,7 @@ export default function WithdrawalForm({
   const [recipients, setRecipients] = useState<TransferRecipient[]>([]);
   const [selectedRecipient, setSelectedRecipient] = useState<string>("");
   const [amount, setAmount] = useState("");
-  const [withdrawalSource, setWithdrawalSource] = useState("wallet_balance");
+  const withdrawalSource = "wallet_balance";
   const [balance, setBalance] = useState<Balance | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -62,7 +62,6 @@ export default function WithdrawalForm({
           balanceData = await getAgentBalance(storeId);
         } else if (userRole === "subagent") {
           balanceData = await getSubagentBalance(storeId);
-          setWithdrawalSource("wallet_balance"); // Subagents only have wallet_balance
         } else {
           throw new Error("Invalid user role");
         }
@@ -96,9 +95,7 @@ export default function WithdrawalForm({
         throw new Error("Please enter a valid amount");
       }
 
-      const availableBalance = withdrawalSource === "wallet_balance"
-        ? balance?.wallet_balance || 0
-        : balance?.subagent_commission_balance || 0;
+      const availableBalance = balance?.wallet_balance || 0;
 
       if (amountNum > availableBalance) {
         throw new Error(`Insufficient balance. Available: GHS ${availableBalance.toFixed(2)}`);
@@ -155,9 +152,7 @@ export default function WithdrawalForm({
     );
   }
 
-  const availableBalance = withdrawalSource === "wallet_balance"
-    ? balance?.wallet_balance || 0
-    : balance?.subagent_commission_balance || 0;
+  const availableBalance = balance?.wallet_balance || 0;
 
   return (
     <Card>
@@ -166,51 +161,11 @@ export default function WithdrawalForm({
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Balance Selection for Agents */}
-          {userRole === "agent" && (
-            <div className="space-y-3">
-              <Label className="text-sm font-medium">Select Withdrawal Source</Label>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setWithdrawalSource("wallet_balance")}
-                  disabled={submitting}
-                  className={`p-4 rounded-lg border-2 transition-all ${
-                    withdrawalSource === "wallet_balance"
-                      ? "border-cyan-500 bg-cyan-50"
-                      : "border-slate-200 bg-slate-50 hover:border-slate-300"
-                  } disabled:opacity-50`}
-                >
-                  <p className="text-xs text-slate-600 mb-1">My Wallet</p>
-                  <p className="text-lg font-bold text-cyan-600">
-                    GHS {(balance?.wallet_balance || 0).toFixed(2)}
-                  </p>
-                  {withdrawalSource === "wallet_balance" && (
-                    <p className="text-xs text-cyan-600 mt-1">✓ Selected</p>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setWithdrawalSource("subagent_commission_balance")}
-                  disabled={submitting}
-                  className={`p-4 rounded-lg border-2 transition-all ${
-                    withdrawalSource === "subagent_commission_balance"
-                      ? "border-cyan-500 bg-cyan-50"
-                      : "border-slate-200 bg-slate-50 hover:border-slate-300"
-                  } disabled:opacity-50`}
-                >
-                  <p className="text-xs text-slate-600 mb-1">Profit from Subagents</p>
-                  <p className="text-lg font-bold text-cyan-600">
-                    GHS {(balance?.subagent_commission_balance || 0).toFixed(2)}
-                  </p>
-                  {withdrawalSource === "subagent_commission_balance" && (
-                    <p className="text-xs text-cyan-600 mt-1">✓ Selected</p>
-                  )}
-                </button>
-              </div>
-            </div>
-          )}
+          <div className="rounded-lg border-2 border-cyan-500 bg-cyan-50 p-4">
+            <p className="text-xs text-slate-600 mb-1">My Wallet</p>
+            <p className="text-lg font-bold text-cyan-600">GHS {(balance?.wallet_balance || 0).toFixed(2)}</p>
+            {userRole === "agent" && <p className="text-xs text-slate-600 mt-1">Includes profit from your subagents</p>}
+          </div>
 
           {/* Recipient Selection */}
           <div className="space-y-2">

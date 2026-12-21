@@ -1,3 +1,4 @@
+import { UssdCodesBlock } from "@/components/UssdCodesBlock";
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import NotificationPopup from "@/components/NotificationPopup";
@@ -53,6 +54,7 @@ const Index = () => {
           <PremiumSubscriptionBanner />
         </section>
         <AgentSection />
+        <div className="container max-w-5xl mx-auto px-4 py-4"><UssdCodesBlock pageKey="home" /></div>
       </main>
       <Footer />
 

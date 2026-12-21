@@ -89,7 +89,7 @@ import NotificationPopup from "@/components/NotificationPopup";
 import PrivateShareMySubscriptions from "@/components/PrivateShareMySubscriptions";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
-import { USSD_CODES, ussdTelHref } from "@/lib/ussdCodes";
+import { UssdCodesBlock } from "@/components/UssdCodesBlock";
 import { getNetworkLabel, getPackageDisplayName, getOrderPackageName, isSpecialNetwork, packageMatchesNetwork } from "@/lib/networkConfig";
 import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
@@ -1459,34 +1459,12 @@ case "api-key":
       })()}
 
       {/* Account Reference and Codes Card */}
-      <Card className={showUserUssd ? "border-primary/30 bg-gradient-to-r from-primary/10 to-primary/5" : "hidden"}>
-        <CardContent className="p-6">
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            <div className="text-center md:text-left">
-              <p className="text-sm text-muted-foreground mb-1">Buy with USSD when you do not have data to come online</p>
-  <p className="text-xs text-muted-foreground max-w-2xl">Orders made through USSD are guest orders and will not appear in this dashboard. Track them through USSD or the Track Order Status section on the main site.</p>
-              <div className="flex flex-wrap items-start justify-center md:justify-start gap-3">
-                <div className="p-3 bg-primary/20 rounded-lg">
-                  <p className="text-2xl font-bold font-mono text-primary">{USSD_CODES.tertiary}</p>
-                  <p className="text-sm font-semibold text-foreground">Access code: 1</p>
-                </div>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <Button
-                variant="default"
-                size="sm"
-                onClick={() => {
-                  window.location.href = ussdTelHref("tertiary");
-                }}
-                className="bg-green-600 hover:bg-green-700"
-              >
-                <Phone className="h-4 w-4 mr-2" /> Call {USSD_CODES.tertiary}
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      {showUserUssd && (
+        <div className="space-y-2">
+          <UssdCodesBlock pageKey="user_dashboard" />
+          <p className="text-xs text-muted-foreground max-w-2xl">Orders made through USSD are guest orders and will not appear in this dashboard. Track them through USSD or the Track Order Status section on the main site.</p>
+        </div>
+      )}
 
       {/* Orders Table with Search - Like Agent Dashboard */}
       <Card className="border-border">

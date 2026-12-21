@@ -76,20 +76,6 @@ export default function WithdrawalBalance({ userRole, storeId, refreshKey }: Wit
           <p className="text-xs text-slate-500 mt-1">Available for withdrawal</p>
         </CardContent>
       </Card>
-
-      {userRole === "agent" && balance?.subagent_commission_balance !== undefined && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium text-slate-600">Commission Balance</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-3xl font-bold text-slate-900">
-              GHS {(balance.subagent_commission_balance || 0).toFixed(2)}
-            </p>
-            <p className="text-xs text-slate-500 mt-1">From subagent sales</p>
-          </CardContent>
-        </Card>
-      )}
     </div>
   );
 }

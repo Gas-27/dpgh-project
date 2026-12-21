@@ -21,6 +21,7 @@ import { ComplaintNotesThread } from "@/components/ComplaintNotesThread";
 import { DeliveryEvidence } from "@/components/DeliveryEvidence";
 import { getNetworkLabel, getOrderPackageName, isSpecialNetwork } from "@/lib/networkConfig";
 import { normalizeOrderStatus } from "@/utils/orderStatus";
+import { fetchComplaintIdsByProvider } from "@/components/AdminComplaintProviderIds";
 import { SUBAGENT_PUBLIC_COLUMNS } from "@/lib/storePrivateDetails";
 
 interface Complaint {
@@ -261,7 +262,38 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
     }
   };
 
-  const filteredComplaints = complaints.filter((c) => {
+  // Provider lives on the linked order, so ask the database which complaints belong to the
+  // selected provider (inner join) instead of relying on order details loaded client side.
+  const [providerComplaintIds, setProviderComplaintIds] = useState<Set<string> | null>(null);
+
+  useEffect(() => {
+    if (isAgent || providerFilter === "all" || providerFilter === "unknown") {
+      setProviderComplaintIds(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      const { ids, error } = await fetchComplaintIdsByProvider(normalizeProvider(providerFilter));
+      if (cancelled) return;
+      if (error) {
+        console.error("Error filtering complaints by provider:", error);
+        toast({ title: "Error", description: "Failed to filter complaints by provider", variant: "destructive" });
+      }
+      setProviderComplaintIds(ids);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [providerFilter, isAgent]);
+
+  const providerScopedComplaints = complaints.filter((c) => {
+    if (providerFilter === "all") return true;
+    if (providerFilter === "unknown") return complaintProviders(c).length === 0;
+    if (providerComplaintIds) return providerComplaintIds.has(c.id);
+    return false;
+  });
+
+  const filteredComplaints = providerScopedComplaints.filter((c) => {
     const typeMatch = activeTab === "all" || c.complaint_type === activeTab;
     const networkMatch =
       networkFilter === "all" ||
@@ -274,13 +306,8 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
       (c.subagent_stores?.store_name || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
 
       (c.order_id || "").toLowerCase().includes(searchTerm.toLowerCase());
-    const providerMatch =
-      providerFilter === "all" ||
-      (providerFilter === "unknown"
-        ? complaintProviders(c).length === 0
-        : complaintProviders(c).includes(providerFilter));
     const deliveredMatch = !deliveredOnly || isDeliveredOrder(c.orders);
-    return typeMatch && networkMatch && providerMatch && deliveredMatch && searchMatch;
+    return typeMatch && networkMatch && deliveredMatch && searchMatch;
   });
 
   const providerOptions = [...new Set([...KNOWN_PROVIDERS.map((p) => p.key), ...complaints.flatMap(complaintProviders)])];
@@ -463,13 +490,13 @@ ALTER TYPE public.app_role ADD VALUE IF NOT EXISTS 'sub_admin';`}
           {!isAgent && (
             <Tabs value={activeTab} onValueChange={(v: any) => { setActiveTab(v); setPage(1); setSelectedComplaints(new Set()); }}>
               <TabsList className="flex flex-wrap gap-1 h-auto">
-                <TabsTrigger value="all">All ({complaints.length})</TabsTrigger>
-                <TabsTrigger value="storefront">Storefront ({complaints.filter(c => c.complaint_type === "storefront").length})</TabsTrigger>
-                <TabsTrigger value="agent">Agent ({complaints.filter(c => c.complaint_type === "agent").length})</TabsTrigger>
-                <TabsTrigger value="subagent">Subagent ({complaints.filter(c => c.complaint_type === "subagent").length})</TabsTrigger>
-                <TabsTrigger value="sub-subagent">Sub-Subagent ({complaints.filter(c => c.complaint_type === "sub-subagent").length})</TabsTrigger>
-              <TabsTrigger value="api_order">API Orders ({complaints.filter(c => c.complaint_type === "api_order").length})</TabsTrigger>
-              <TabsTrigger value="api_customer">API Customers ({complaints.filter(c => c.complaint_type === "api_customer").length})</TabsTrigger>
+                <TabsTrigger value="all">All ({providerScopedComplaints.length})</TabsTrigger>
+                <TabsTrigger value="storefront">Storefront ({providerScopedComplaints.filter(c => c.complaint_type === "storefront").length})</TabsTrigger>
+                <TabsTrigger value="agent">Agent ({providerScopedComplaints.filter(c => c.complaint_type === "agent").length})</TabsTrigger>
+                <TabsTrigger value="subagent">Subagent ({providerScopedComplaints.filter(c => c.complaint_type === "subagent").length})</TabsTrigger>
+                <TabsTrigger value="sub-subagent">Sub-Subagent ({providerScopedComplaints.filter(c => c.complaint_type === "sub-subagent").length})</TabsTrigger>
+              <TabsTrigger value="api_order">API Orders ({providerScopedComplaints.filter(c => c.complaint_type === "api_order").length})</TabsTrigger>
+              <TabsTrigger value="api_customer">API Customers ({providerScopedComplaints.filter(c => c.complaint_type === "api_customer").length})</TabsTrigger>
 
               </TabsList>
 
