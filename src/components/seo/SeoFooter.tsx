@@ -1,5 +1,6 @@
 import { Link, useLocation } from "react-router-dom";
 import { isJustBuyHost, shouldNoIndex } from "@/config/seoRoutes";
+import { UssdCodesBlock } from "@/components/UssdCodesBlock";
 import { GUIDES } from "@/data/seo/guides.mjs";
 
 const SERVICE_LINKS = [
@@ -40,8 +41,9 @@ export default function SeoFooter() {
           </ul>
         </nav>
       </div>
+      <UssdCodesBlock pageKey="footer" variant="inline" className="mx-auto mt-6 max-w-5xl" />
       <p className="mx-auto mt-8 max-w-5xl text-xs text-muted-foreground">
-        JustBuy GH - cheap data, airtime, subscriptions and bill payments in Ghana. Dial *800*29# to buy data without internet.
+        JustBuy GH - cheap data, airtime, subscriptions and bill payments in Ghana.
       </p>
     </footer>
   );

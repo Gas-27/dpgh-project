@@ -1,3 +1,4 @@
+import { UssdCodesBlock } from "@/components/UssdCodesBlock";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { publicSupabase as supabase } from "@/integrations/supabase/public-client";
@@ -103,6 +104,7 @@ export default function BecomeAgent() {
               />
             </CardContent>
           </Card>
+          <UssdCodesBlock pageKey="become_agent" className="mt-6" />
         </div>
       </main>
     </div>

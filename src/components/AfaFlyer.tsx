@@ -1,5 +1,6 @@
 import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { CalendarDays, Globe, Headset, MessageSquareText, Phone, Search, ShieldCheck, Smartphone, Users, Zap, Check } from "lucide-react";
+import { usePrimaryUssd } from "@/hooks/useUssdCodes";
 import { FlyerFrame, slug, ussdMessageLines, useQrDataUrl, type StoreInfo } from "@/components/FlyerShared";
 import woman from "@/assets/flyer/afa-woman.png";
 
@@ -37,6 +38,7 @@ function Stat({ icon, value, unit }: { icon: ReactNode; value: string; unit: str
 }
 
 export function AfaFlyer({ storeName, storeUrl, supportNumber, accessCode, afaPrice }: AfaFlyerProps) {
+  const { code: ussdCode } = usePrimaryUssd();
   const name = storeName || "Your Store";
   const nameSize = Math.max(26, Math.min(46, 460 / (name.length * 0.72)));
   const qr = useQrDataUrl(storeUrl);
@@ -50,9 +52,9 @@ export function AfaFlyer({ storeName, storeUrl, supportNumber, accessCode, afaPr
         `${name} - AFA Registration for MTN users only! Register once for just GHS ${priceLabel} and enjoy the convenience of buying your bundles by dialling *1848#.`,
         `Register here: ${storeUrl || "-"}`,
         `Contact: ${supportNumber || "-"}`,
-        ...ussdMessageLines(accessCode),
+        ...ussdMessageLines(ussdCode, accessCode),
       ].join("\n"),
-    [name, priceLabel, storeUrl, supportNumber, accessCode],
+    [name, priceLabel, storeUrl, supportNumber, accessCode, ussdCode],
   );
 
   return (

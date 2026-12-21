@@ -123,8 +123,9 @@ export async function createAgentPayoutRequest(
   agentStoreId: string,
   amount: number,
   recipientId: string,
-  withdrawalSource: "wallet" | "subagent_commission" = "wallet"
+  _withdrawalSource: "wallet" | "subagent_commission" = "wallet"
 ): Promise<PayoutRequest> {
+  const withdrawalSource = "wallet_balance";
   // Fetch recipient to get paystack code
   const { data: recipient, error: recipientError } = await supabase
     .from("transfer_recipients")

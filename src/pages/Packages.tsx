@@ -1,3 +1,4 @@
+import { UssdCodesBlock } from "@/components/UssdCodesBlock";
 import { useEffect, useMemo, useState, useRef, useCallback, lazy, Suspense } from "react";
 import { useSearchParams, Link, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -1543,6 +1544,7 @@ const searchOrders = async (input?: string) => {
           <>
             <div className="mx-auto mb-6 w-full max-w-5xl">
               <TrackOrderDropdown source="packages" hasResults={searchPerformed} searching={searching} onCancel={clearSearch} onTrack={(value) => { setSearchQuery(value); void searchOrders(value); }} />
+              <UssdCodesBlock pageKey="packages" className="mt-4" />
               <SpinToWinCard target="packages" />
             </div>
             <div className="max-w-4xl mx-auto mb-6">
