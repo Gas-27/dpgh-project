@@ -1191,9 +1191,6 @@ const searchOrders = useCallback(async (input?: string) => {
                           </div>
                           <p className="text-3xl sm:text-4xl md:text-5xl font-bold text-white">{pkg.size_gb_text}</p>
                           <p className="text-base font-medium text-white">GHC {Number(price).toFixed(2)} - Valid forever</p>
-                          <div className="space-y-2 text-sm text-white">
-                            <div className="flex items-center justify-center gap-2"><Check className="h-4 w-4" />No SMS is sent for data delivery. Check your balance before purchasing.</div>
-                          </div>
                           <Button variant="secondary" size="lg" className="w-full font-semibold bg-orange-700 hover:bg-orange-800 text-white border-0">Buy Now</Button>
                         </>
                       ) : (

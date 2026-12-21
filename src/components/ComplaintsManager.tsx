@@ -21,7 +21,6 @@ import { ComplaintNotesThread } from "@/components/ComplaintNotesThread";
 import { DeliveryEvidence } from "@/components/DeliveryEvidence";
 import { getNetworkLabel, getOrderPackageName, isSpecialNetwork } from "@/lib/networkConfig";
 import { normalizeOrderStatus } from "@/utils/orderStatus";
-import { fetchComplaintIdsByProvider } from "@/components/AdminComplaintProviderIds";
 import { SUBAGENT_PUBLIC_COLUMNS } from "@/lib/storePrivateDetails";
 
 interface Complaint {
@@ -262,35 +261,11 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
     }
   };
 
-  // Provider lives on the linked order, so ask the database which complaints belong to the
-  // selected provider (inner join) instead of relying on order details loaded client side.
-  const [providerComplaintIds, setProviderComplaintIds] = useState<Set<string> | null>(null);
-
-  useEffect(() => {
-    if (isAgent || providerFilter === "all" || providerFilter === "unknown") {
-      setProviderComplaintIds(null);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      const { ids, error } = await fetchComplaintIdsByProvider(normalizeProvider(providerFilter));
-      if (cancelled) return;
-      if (error) {
-        console.error("Error filtering complaints by provider:", error);
-        toast({ title: "Error", description: "Failed to filter complaints by provider", variant: "destructive" });
-      }
-      setProviderComplaintIds(ids);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [providerFilter, isAgent]);
-
   const providerScopedComplaints = complaints.filter((c) => {
     if (providerFilter === "all") return true;
-    if (providerFilter === "unknown") return complaintProviders(c).length === 0;
-    if (providerComplaintIds) return providerComplaintIds.has(c.id);
-    return false;
+    const providers = complaintProviders(c);
+    if (providerFilter === "unknown") return providers.length === 0;
+    return providers.includes(normalizeProvider(providerFilter));
   });
 
   const filteredComplaints = providerScopedComplaints.filter((c) => {

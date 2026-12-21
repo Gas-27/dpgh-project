@@ -784,7 +784,11 @@ const AdminDashboard = () => {
         const data = await fetchRecords("agent_stores", "id, user_id, store_name, whatsapp_number, support_number, whatsapp_group, momo_number, momo_name, momo_network, approved, created_at, wallet_balance, topup_reference, subagent_commission_balance", { column: "created_at", ascending: false }, 1000);
         setAgents(data ?? []);
       } else if (tabValue === "subagents") {
-        const { data: rows, error: rpcError } = await (supabase as any).rpc("get_subagent_stores_private");
+        let { data: rows, error: rpcError } = await (supabase as any).rpc("get_subagent_stores_private");
+        if (rpcError) {
+          // Retry once: a dropped connection on this large call is common.
+          ({ data: rows, error: rpcError } = await (supabase as any).rpc("get_subagent_stores_private"));
+        }
         if (rpcError) throw rpcError;
         const list = ((rows ?? []) as any[]).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 1000);
         const agentIds = Array.from(new Set(list.map((s) => s.agent_store_id).filter(Boolean)));
