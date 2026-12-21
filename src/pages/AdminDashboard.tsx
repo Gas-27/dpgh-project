@@ -92,6 +92,7 @@ import AdminWaitingOrders from "@/components/AdminWaitingOrders";
 import AdminBlockedContacts from "@/components/AdminBlockedContacts";
 import AdminKorbaBlock from "@/components/AdminKorbaBlock";
 import { AdminUssdControl } from "@/components/AdminUssdControl";
+import { AdminAirtimeDataProvider } from "@/components/AdminAirtimeDataProvider";
 import AdminBlockedNumbers from "@/components/AdminBlockedNumbers";
 import WeeklyOrderTargetAdmin from "@/components/WeeklyOrderTargetAdmin";
 import PriceReductionRequestsAdmin from "@/components/PriceReductionRequestsAdmin";
@@ -3142,6 +3143,7 @@ const AdminDashboard = () => {
             <TabsTrigger value="blocked_numbers" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><ShieldAlert className="h-3 w-3 md:h-4 md:w-4" /> Blocked Numbers</TabsTrigger>
             <TabsTrigger value="korba_block" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><ShieldAlert className="h-3 w-3 md:h-4 md:w-4" /> Korba Block</TabsTrigger>
             <TabsTrigger value="ussd_control" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Smartphone className="h-3 w-3 md:h-4 md:w-4" /> USSD Control</TabsTrigger>
+            <TabsTrigger value="topup_providers" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Route className="h-3 w-3 md:h-4 md:w-4" /> Airtime &amp; Instant Data Provider</TabsTrigger>
             <TabsTrigger value="waiting_numbers" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1"><Eye className="h-3 w-3 md:h-4 md:w-4" /> Waiting numbers</TabsTrigger>
 <TabsTrigger value="subscriptions" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap">Paid subscriptions</TabsTrigger>
 <TabsTrigger value="orders" className="text-xs md:text-sm px-2 md:px-3 py-1 md:py-2 whitespace-nowrap flex items-center gap-1">
@@ -3189,6 +3191,7 @@ const AdminDashboard = () => {
           <TabsContent value="blocked_numbers" className="space-y-6"><AdminBlockedNumbers /></TabsContent>
           <TabsContent value="korba_block" className="space-y-6"><AdminKorbaBlock /></TabsContent>
           <TabsContent value="ussd_control" className="space-y-6"><AdminUssdControl /></TabsContent>
+          <TabsContent value="topup_providers" className="space-y-6"><AdminAirtimeDataProvider /></TabsContent>
           <TabsContent value="waiting_numbers" className="space-y-6"><AdminWaitingOrders orders={orders as any[]} onRefresh={() => { setLoadedTabs((current) => { const next = new Set(current); next.delete("orders"); return next; }); setActiveTab("orders"); }} /></TabsContent>
           <TabsContent value="domain_purchases" className="space-y-6"><AdminDomainPurchasesPanel /></TabsContent>
   <TabsContent value="domain_renewals" className="space-y-6"><AdminDomainRenewalsPanel /></TabsContent>
