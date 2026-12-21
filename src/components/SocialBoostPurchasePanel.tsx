@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { fetchBounds, fetchSavedPrices, resetPrices, saveChangedPrices, validatePrice } from "@/lib/socialBoostResellerPricing";
 import {
   ArrowRight,
   Box,
@@ -112,6 +113,7 @@ export default function SocialBoostPurchasePanel({ walletBalance, ownerType = "u
   const [resellerPrices, setResellerPrices] = useState<Record<number, number>>({});
   const [adminPrices, setAdminPrices] = useState<Record<number, number>>({});
   const [resellerCaps, setResellerCaps] = useState<Record<number, number>>({});
+  const [savedResellerPrices, setSavedResellerPrices] = useState<Record<number, number>>({});
   const [savingPrices, setSavingPrices] = useState(false);
 
   const cancelledHistory = useMemo(() => history.filter((item) => isSocialBoostOrderCancelled(item)), [history]);
@@ -361,11 +363,15 @@ if (storeId && ["agent", "subagent", "subsubagent"].includes(normalizedOwnerType
         pricingUserId = store?.user_id ?? pricingUserId;
       }
       if (!pricingUserId) return;
-      const { data } = await (supabase as any)
-        .from("social_boost_reseller_pricing")
-        .select("service_id,price_per_1000")
-        .eq("user_id", pricingUserId);
-      if (mounted && Array.isArray(data)) setResellerPrices(Object.fromEntries(data.map((row: any) => [row.service_id, Number(row.price_per_1000)])));
+      try {
+        const saved = await fetchSavedPrices(pricingUserId);
+        if (mounted) {
+          setResellerPrices(saved);
+          setSavedResellerPrices(saved);
+        }
+      } catch (error: any) {
+        toast({ title: "Could not load your saved prices", description: error?.message ?? "Please refresh and try again.", variant: "destructive" });
+      }
     })();
     return () => { mounted = false; };
   }, [canSetPrices, ownerType, storeId]);
@@ -522,15 +528,56 @@ if (storeId && ["agent", "subagent", "subsubagent"].includes(normalizedOwnerType
       setSavingPrices(false);
       return toast({ title: "Sign in required", description: "Sign in before saving reseller prices.", variant: "destructive" });
     }
-    const rows = services.map((item) => ({
-      user_id: userId,
-      service_id: item.service,
-      price_per_1000: Math.min(resellerPrices[item.service] ?? price, resellerCaps[item.service] || Number.MAX_SAFE_INTEGER),
-      updated_at: new Date().toISOString(),
-    }));
-    const { error } = await (supabase as any).from("social_boost_reseller_pricing").upsert(rows, { onConflict: "user_id,service_id" });
+    const changed = services.filter((item) => {
+      const entered = resellerPrices[item.service];
+      return entered !== undefined && Math.abs(entered - (savedResellerPrices[item.service] ?? Number.NaN)) > 0.005 || (entered !== undefined && savedResellerPrices[item.service] === undefined);
+    });
+    if (!changed.length) {
+      setSavingPrices(false);
+      return toast({ title: "No changes to save" });
+    }
+    let bounds: Awaited<ReturnType<typeof fetchBounds>>;
+    try {
+      bounds = await fetchBounds(changed.map((item) => item.service));
+    } catch (error: any) {
+      setSavingPrices(false);
+      return toast({ title: "Prices not saved", description: error?.message ?? "Could not check the allowed price range.", variant: "destructive" });
+    }
+    const entries: { service_id: number; price: number }[] = [];
+    for (const item of changed) {
+      const itemBounds = bounds[item.service];
+      const entered = resellerPrices[item.service];
+      const message = itemBounds ? validatePrice(entered, itemBounds, item.name) : "Pricing for this service is not configured.";
+      if (message) {
+        setSavingPrices(false);
+        return toast({ title: "Price outside allowed range", description: message, variant: "destructive" });
+      }
+      entries.push({ service_id: item.service, price: entered });
+    }
+    const result = await saveChangedPrices(userId, entries);
     setSavingPrices(false);
-    toast(error ? { title: "Prices not saved", description: error.message, variant: "destructive" } : { title: "Social Boost prices saved" });
+    setSavedResellerPrices((current) => ({ ...current, ...result.stored }));
+    setResellerPrices((current) => ({ ...current, ...result.stored }));
+    if (result.failed.length) {
+      return toast({ title: `${result.failed.length} price(s) not saved`, description: `Press Save again to retry. ${result.failed[0].error}`, variant: "destructive" });
+    }
+    if (result.mismatched.length) {
+      const first = result.mismatched[0];
+      return toast({ title: "Some prices were adjusted by the server", description: `Requested GHS ${first.requested.toFixed(2)} but GHS ${first.stored.toFixed(2)} is stored.`, variant: "destructive" });
+    }
+    toast({ title: "Social Boost prices saved", description: `${entries.length} price${entries.length === 1 ? "" : "s"} updated and confirmed.` });
+  };
+
+  const resetResellerPrice = async (serviceId: number) => {
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData.user) return;
+    if (savedResellerPrices[serviceId] !== undefined) {
+      const { failed } = await resetPrices(authData.user.id, [serviceId]);
+      if (failed.length) return toast({ title: "Could not reset price", description: failed[0].error, variant: "destructive" });
+      setSavedResellerPrices((current) => { const { [serviceId]: _removed, ...rest } = current; return rest; });
+    }
+    setResellerPrices((current) => { const { [serviceId]: _removed, ...rest } = current; return rest; });
+    toast({ title: "Price reset to default" });
   };
 
 const noteLines = String(service.notes || service.note || "No additional note has been configured for this service.")
@@ -747,6 +794,7 @@ const noteLines = String(service.notes || service.note || "No additional note ha
                   className="mt-1 border-blue-500/70 bg-[#08122b]"
                 />
                 <span className="text-[11px] font-normal text-blue-100/50">Max: {resellerCaps[item.service] ? `${resellerCaps[item.service].toFixed(2)} / 1K` : "Admin default"}</span>
+                <button type="button" className="ml-2 text-[11px] font-normal text-cyan-300 underline" onClick={() => void resetResellerPrice(item.service)}>Reset to default</button>
               </label>
             ))}
           </div>
