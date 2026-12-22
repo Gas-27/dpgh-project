@@ -62,6 +62,7 @@ import AdminPublicProductsManager from "@/components/AdminPublicProductsManager"
 import AdminProductsBoostManager from "@/components/AdminProductsBoostManager";
 import AdminReportedProducts from "@/components/AdminReportedProducts";
 import { Flag, Trophy, Info } from "lucide-react";
+import OrderRetryProgressBar, { type OrderRetryJob } from "@/components/OrderRetryProgressBar";
 import { isSpecialNetwork, getNetworkLabel, getPackageDisplayName, filterAdminPackages, isMashupNetwork, MASHUP_BUNDLE_IDS } from "@/lib/networkConfig";
 import AdminDomainPurchasesPanel from "@/components/AdminDomainPurchasesPanel";
 import AdminDomainRenewalsPanel from "@/components/AdminDomainRenewalsPanel";
@@ -208,7 +209,6 @@ const AdminDashboard = () => {
   const [savingNote, setSavingNote] = useState(false);
   const [newPkg, setNewPkg] = useState({ network: "mtn", size_gb: "", price: "", agent_price: "", api_price: "" });
   const [retryingOrders, setRetryingOrders] = useState<Set<string>>(new Set());
-  const [retryingAllOrders, setRetryingAllOrders] = useState(false);
   const [processingWithdrawals, setProcessingWithdrawals] = useState<Set<string>>(new Set());
 
   const [agentSearchTerm, setAgentSearchTerm] = useState("");
@@ -236,9 +236,10 @@ const AdminDashboard = () => {
   const [failedFulfillmentCount, setFailedFulfillmentCount] = useState(0);
   const [fulfillmentResultsCapped, setFulfillmentResultsCapped] = useState(false);
   const [confirmBulkRetry, setConfirmBulkRetry] = useState(false);
-  const [bulkRetrying, setBulkRetrying] = useState(false);
-  const [bulkRetryProgress, setBulkRetryProgress] = useState({ done: 0, total: 0 });
-  const stopBulkRetryRef = useRef(false);
+  const [retryJob, setRetryJob] = useState<OrderRetryJob | null>(null);
+  const [retryStarting, setRetryStarting] = useState(false);
+  const [retryStopping, setRetryStopping] = useState(false);
+  const retryJobSeenRunningRef = useRef(false);
   const [agentApprovalFilter, setAgentApprovalFilter] = useState<string>("all");
   const [subagentStatusFilter, setSubagentStatusFilter] = useState<string>("all");
 
@@ -1930,91 +1931,103 @@ const AdminDashboard = () => {
   };
 
   const [confirmRetryAll, setConfirmRetryAll] = useState(false);
-  const [retryAllProgress, setRetryAllProgress] = useState({ done: 0, total: 0 });
-  const stopRetryAllRef = useRef(false);
 
   const isRetryableFailedOrder = (o: Order) =>
     !isProcessedOrder(o) &&
     o.fulfillment_status === "failed" &&
     !["UNCERTAIN_PROVIDER_RESULT", "CONFIRMED_RECEIVED"].includes(getProviderMarker(o.api_response) ?? "");
 
-  // Manual only: runs once per admin click, one order at a time. Orders already sent to the provider are skipped by the server.
-  const retryAllFailed = async () => {
-    if (retryingAllOrders) return;
-    const targets = orders.filter(isRetryableFailedOrder);
-    if (targets.length === 0) return;
-    stopRetryAllRef.current = false;
-    setRetryingAllOrders(true);
-    setRetryAllProgress({ done: 0, total: targets.length });
-    let sent = 0;
-    let alreadySent = 0;
-    let failed = 0;
-    let processed = 0;
-    for (const order of targets) {
-      if (stopRetryAllRef.current) break;
-      if (retryingOrderIdsRef.current.has(order.id)) continue;
-      retryingOrderIdsRef.current.add(order.id);
-      setRetryingOrders((prev) => new Set(prev).add(order.id));
-      try {
-        const { data, error } = await supabase.functions.invoke("fulfill-order", { body: { order_id: order.id } });
-        if (error) throw error;
-        if (data?.already_sent) {
-          alreadySent++;
-        } else if (data?.success) {
-          sent++;
-          setOrders((prev) => prev.map((o) => o.id === order.id ? { ...o, fulfillment_status: "completed" } : o));
-          setFilteredOrdersFromDB((prev) => prev.map((o) => o.id === order.id ? { ...o, fulfillment_status: "completed" } : o));
-        } else {
-          failed++;
-        }
-      } catch {
-        failed++;
-      } finally {
-        retryingOrderIdsRef.current.delete(order.id);
-        setRetryingOrders((prev) => { const next = new Set(prev); next.delete(order.id); return next; });
-      }
-      processed++;
-      setRetryAllProgress({ done: processed, total: targets.length });
-      await new Promise((resolve) => setTimeout(resolve, 300));
-    }
-    setRetryingAllOrders(false);
-    const stopped = stopRetryAllRef.current;
-    toast({
-      title: stopped ? "Retry stopped" : "Retry all finished",
-      description: `${sent} sent, ${alreadySent} already sent, ${failed} still failed${stopped ? ` (${targets.length - processed} not attempted)` : ""}.`,
-      variant: failed > 0 && sent === 0 ? "destructive" : undefined,
-    });
-  };
-
   const getSelectedRetryTargets = () =>
     filteredOrders.filter((o) => selectedOrderIds.has(o.id) && isRetryableFailedOrder(o));
 
-  // Manual only: one order at a time with a gap between sends, because the provider rate-limits. Uses the same retryOrder as the per-row Retry button.
-  const retrySelectedFailed = async () => {
-    if (bulkRetrying || retryingAllOrders) return;
-    const targets = getSelectedRetryTargets();
-    if (targets.length === 0) return;
-    stopBulkRetryRef.current = false;
-    setBulkRetrying(true);
-    setBulkRetryProgress({ done: 0, total: targets.length });
-    let processed = 0;
-    for (let i = 0; i < targets.length; i += 1) {
-      if (stopBulkRetryRef.current) break;
-      await retryOrder(targets[i].id);
-      processed += 1;
-      setBulkRetryProgress({ done: processed, total: targets.length });
-      if (i < targets.length - 1 && !stopBulkRetryRef.current) {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-      }
-    }
-    setBulkRetrying(false);
-    setSelectedOrderIds(new Set());
+  const refreshOrdersAfterRetry = () => {
     refreshFailedFulfillmentCount();
-    toast({
-      title: stopBulkRetryRef.current ? "Retry stopped" : "Retry selected finished",
-      description: `${processed} of ${targets.length} order(s) were sent for retry. Check each row for the result.`,
-    });
+    if (orderFulfillmentStatusFilter !== "all") {
+      queryOrdersFromDB(orderNetworkFilter, orderFulfillmentFilter, orderPaymentStatusFilter, orderDeliveryFilter, orderSourceFilter, orderSearchTerm, orderFulfillmentStatusFilter);
+    }
+    fetchRecords("admin_orders", "id, customer_number, network, size_gb, amount, status, fulfillment_status, order_status, api_response, paystack_reference, created_at, agent_store_id, payment_method, subagent_store_id, customer_id, api_user, package_id, refunded_amount, sub_subagent_store_id, fulfillment_provider, provider_attempts, admin_seen, admin_seen_at", { column: "created_at", ascending: false }, 1000)
+      .then((data: any) => { if (data) setOrders(data); })
+      .catch(() => {});
   };
+
+  // Server-side queue state. A summary toast and one list refresh happen when a run we saw running ends.
+  const applyRetryJob = (job: OrderRetryJob | null) => {
+    setRetryJob(job);
+    if (!job) return;
+    if (job.status === "running") {
+      retryJobSeenRunningRef.current = true;
+      return;
+    }
+    if (!retryJobSeenRunningRef.current) return;
+    retryJobSeenRunningRef.current = false;
+    const summary = `${job.sent} sent, ${job.failed} failed, ${job.skipped} skipped.`;
+    toast({
+      title: job.status === "stopped" ? "Retry stopped" : "Retry finished",
+      description: job.failed > 0 && job.last_error ? `${summary} Last error: ${job.last_error}` : summary,
+      variant: job.failed > 0 && job.sent === 0 ? "destructive" : undefined,
+    });
+    refreshOrdersAfterRetry();
+  };
+
+  const applyRetryJobRef = useRef(applyRetryJob);
+  applyRetryJobRef.current = applyRetryJob;
+
+  const pollRetryStatus = async () => {
+    const { data, error } = await (supabase as any).rpc("admin_order_retry_status");
+    if (!error) applyRetryJobRef.current((data as OrderRetryJob | null) ?? null);
+  };
+  const pollRetryStatusRef = useRef(pollRetryStatus);
+  pollRetryStatusRef.current = pollRetryStatus;
+
+  useEffect(() => {
+    pollRetryStatusRef.current();
+  }, []);
+
+  const retryPollActive = retryJob?.status === "running" || (retryJob?.remaining ?? 0) > 0;
+  useEffect(() => {
+    if (!retryPollActive) return;
+    const id = window.setInterval(() => { pollRetryStatusRef.current(); }, 5000);
+    return () => window.clearInterval(id);
+  }, [retryPollActive]);
+
+  // Manual only: hands the ids to the server queue in one call. There is deliberately no browser-side fallback loop.
+  const startServerRetry = async (orderIds: string[]) => {
+    if (retryStarting || orderIds.length === 0) return;
+    setRetryStarting(true);
+    try {
+      let latest: OrderRetryJob | null = null;
+      for (let i = 0; i < orderIds.length; i += 5000) {
+        const { data, error } = await (supabase as any).rpc("admin_start_order_retry", { p_order_ids: orderIds.slice(i, i + 5000) });
+        if (error) throw error;
+        latest = data as OrderRetryJob;
+      }
+      retryJobSeenRunningRef.current = true;
+      applyRetryJob(latest);
+      setSelectedOrderIds(new Set());
+      toast({ title: "Retry started", description: `${orderIds.length} order(s) queued. It keeps running if you leave this page.` });
+    } catch (err: any) {
+      toast({ title: "Could not start retry", description: err?.message || "Unknown error", variant: "destructive" });
+    } finally {
+      setRetryStarting(false);
+    }
+  };
+
+  const stopServerRetry = async () => {
+    if (retryStopping) return;
+    setRetryStopping(true);
+    try {
+      const { data, error } = await (supabase as any).rpc("admin_stop_order_retry");
+      if (error) throw error;
+      applyRetryJob((data as OrderRetryJob | null) ?? null);
+    } catch (err: any) {
+      toast({ title: "Could not stop retry", description: err?.message || "Unknown error", variant: "destructive" });
+    } finally {
+      setRetryStopping(false);
+    }
+  };
+
+  const retryAllFailed = () => startServerRetry(orders.filter(isRetryableFailedOrder).map((o) => o.id));
+  const retrySelectedFailed = () => startServerRetry(getSelectedRetryTargets().map((o) => o.id));
 
   const updateOrderProvider = async (order: Order, provider: string) => {
     const attempts = Array.isArray((order as any).provider_attempts) ? (order as any).provider_attempts : [];
@@ -3287,20 +3300,18 @@ const AdminDashboard = () => {
           {/* ORDERS TAB */}
           {canSee("orders") && (
             <TabsContent value="orders" className="space-y-4">
+              <OrderRetryProgressBar job={retryJob} stopping={retryStopping} onStop={stopServerRetry} />
               {failedCount > 0 && (
                 <div className="flex flex-col gap-3 p-4 rounded-lg border border-destructive/30 bg-destructive/5 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-sm text-foreground"><span className="font-bold text-destructive">{failedCount} failed</span> order(s) — payment received but data not fulfilled. Retry them one by one, or retry all at once.</p>
                   <div className="flex gap-2 shrink-0">
-                    <Button size="sm" variant="destructive" onClick={() => setConfirmRetryAll(true)} disabled={retryingAllOrders || orders.filter(isRetryableFailedOrder).length === 0}>
-                      {retryingAllOrders ? (
-                        <><Loader2 className="h-4 w-4 mr-1 animate-spin" /> {retryAllProgress.done}/{retryAllProgress.total}</>
+                    <Button size="sm" variant="destructive" onClick={() => setConfirmRetryAll(true)} disabled={retryStarting || orders.filter(isRetryableFailedOrder).length === 0}>
+                      {retryStarting ? (
+                        <><Loader2 className="h-4 w-4 mr-1 animate-spin" /> Starting...</>
                       ) : (
                         <><RefreshCw className="h-4 w-4 mr-1" /> Retry all ({orders.filter(isRetryableFailedOrder).length})</>
                       )}
                     </Button>
-                    {retryingAllOrders && (
-                      <Button size="sm" variant="outline" onClick={() => { stopRetryAllRef.current = true; }}>Stop</Button>
-                    )}
                   </div>
                   <AlertDialog open={confirmRetryAll} onOpenChange={setConfirmRetryAll}>
                     <AlertDialogContent>
@@ -3588,16 +3599,9 @@ const AdminDashboard = () => {
                           <p className="text-sm font-medium text-cyan-400">{selectedOrderIds.size} order{selectedOrderIds.size !== 1 ? "s" : ""} selected</p>
                           {orderFulfillmentStatusFilter === "failed" && (
                             <div className="flex items-center gap-2">
-                              {bulkRetrying ? (
-                                <>
-                                  <span className="text-sm text-muted-foreground">Retrying {bulkRetryProgress.done}/{bulkRetryProgress.total}…</span>
-                                  <Button size="sm" variant="outline" onClick={() => { stopBulkRetryRef.current = true; }}>Stop</Button>
-                                </>
-                              ) : (
-                                <Button size="sm" variant="outline" disabled={retryingAllOrders || getSelectedRetryTargets().length === 0} onClick={() => setConfirmBulkRetry(true)}>
-                                  <RefreshCw className="h-4 w-4 mr-1" /> Retry selected ({getSelectedRetryTargets().length})
-                                </Button>
-                              )}
+                              <Button size="sm" variant="outline" disabled={retryStarting || getSelectedRetryTargets().length === 0} onClick={() => setConfirmBulkRetry(true)}>
+                                <RefreshCw className="h-4 w-4 mr-1" /> Retry selected ({getSelectedRetryTargets().length})
+                              </Button>
                             </div>
                           )}
                           <AlertDialog open={confirmBulkRetry} onOpenChange={setConfirmBulkRetry}>
@@ -3605,7 +3609,7 @@ const AdminDashboard = () => {
                               <AlertDialogHeader>
                                 <AlertDialogTitle>Retry {getSelectedRetryTargets().length} selected order(s)?</AlertDialogTitle>
                                 <AlertDialogDescription>
-                                  Orders are sent one at a time with a short gap between them because the provider rate-limits.
+                                  Orders are sent one at a time by the server queue, so it keeps running even if you leave this page.
                                   {getSelectedRetryTargets().some((o) => getProviderMarker(o.api_response) === "NOT_CONFIRMED_BY_PROVIDER") &&
                                     " Some selected orders are marked \"Not confirmed — check provider first\". Make sure they are not already on the provider's dashboard, otherwise the customer may receive the data twice."}
                                   {" "}Orders that are being checked with the provider or already received are skipped.
