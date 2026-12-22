@@ -3609,7 +3609,7 @@ const AdminDashboard = () => {
                               <AlertDialogHeader>
                                 <AlertDialogTitle>Retry {getSelectedRetryTargets().length} selected order(s)?</AlertDialogTitle>
                                 <AlertDialogDescription>
-                                  Orders are sent one at a time by the server queue, so it keeps running even if you leave this page.
+                                  Orders are sent a few at a time by the server, so it keeps running even if you leave this page.
                                   {getSelectedRetryTargets().some((o) => getProviderMarker(o.api_response) === "NOT_CONFIRMED_BY_PROVIDER") &&
                                     " Some selected orders are marked \"Not confirmed — check provider first\". Make sure they are not already on the provider's dashboard, otherwise the customer may receive the data twice."}
                                   {" "}Orders that are being checked with the provider or already received are skipped.
