@@ -42,6 +42,12 @@ function formatRange(from?: string, to?: string): string {
   return start === end ? start : `${start} - ${end}`;
 }
 
+type PromoFreeData = ProfitReport["free_data"] & {
+  revenue?: number;
+  promo_orders?: number;
+  giveaway_orders?: number;
+};
+
 interface Row {
   label: string;
   value: string;
@@ -495,15 +501,18 @@ export default function AdminProfitOverview() {
             </ServiceCard>
 
             <ServiceCard
-              title="Free data given away"
+              title="Promo codes & free data"
               count={`${formatCount(data.free_data.orders)} orders`}
               profit={data.free_data.profit}
               rows={[
                 { label: "GB given", value: formatGb(data.free_data.gb) },
+                { label: "Paid by stores for promo codes", value: formatMoney((data.free_data as PromoFreeData).revenue) },
                 { label: "Cost", value: formatMoney(data.free_data.cost) },
+                { label: "Promo code orders", value: formatCount((data.free_data as PromoFreeData).promo_orders) },
+                { label: "Game Hub & spin wheel orders", value: formatCount((data.free_data as PromoFreeData).giveaway_orders) },
               ]}
             >
-              <p className="pt-1 text-xs text-muted-foreground">Game Hub claims and spin wheel rewards.</p>
+              <p className="pt-1 text-xs text-muted-foreground">Stores pay for promo codes from their wallet, so those earn a profit. Game Hub, spin wheel and admin codes are a cost to you.</p>
             </ServiceCard>
           </div>
 
