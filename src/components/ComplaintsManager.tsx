@@ -144,10 +144,25 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
       const TIER3 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, screenshot_url, status, created_at";
       const TIER4 = "id, complaint_type, order_id, agent_store_id, subagent_store_id, customer_number, complaint_title, complaint_details, status, created_at";
 
-      const buildQuery = (select: string) => {
-        let q = supabase.from("complaints").select(select).order("created_at", { ascending: false });
-        if (isAgent && agentStoreId) q = q.eq("agent_store_id", agentStoreId);
-        return q;
+      // The API returns at most 1000 rows per request, so page through with a stable order
+      // (created_at desc, id desc) to cover every complaint before filters and tab counts run.
+      const COMPLAINT_PAGE_SIZE = 1000;
+      const buildQuery = async (select: string): Promise<{ data: any[] | null; error: any }> => {
+        const rows: any[] = [];
+        for (let from = 0; ; from += COMPLAINT_PAGE_SIZE) {
+          let q = supabase
+            .from("complaints")
+            .select(select)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, from + COMPLAINT_PAGE_SIZE - 1);
+          if (isAgent && agentStoreId) q = q.eq("agent_store_id", agentStoreId);
+          const { data: pageRows, error: pageError } = await q;
+          if (pageError) return { data: null, error: pageError };
+          rows.push(...((pageRows as any[]) ?? []));
+          if (!pageRows || pageRows.length < COMPLAINT_PAGE_SIZE) break;
+        }
+        return { data: rows, error: null };
       };
 
       // 42703 = PostgreSQL "undefined_column"; PGRST204 = PostgREST schema error
@@ -205,12 +220,32 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
         } catch {
           // use direct query below
         }
-        const { data } = await (supabase as any).from("admin_orders").select("id, network, size_gb, package_id, amount, status, order_status, fulfillment_status, created_at, updated_at, agent_store_id, subagent_store_id, customer_id, customer_number").in("id", chunk);
-        return data ?? [];
+        // The admin_orders view exposes fulfillment_provider; the provider filter depends on it.
+        const baseOrderColumns = "id, network, size_gb, package_id, amount, status, order_status, fulfillment_status, created_at, updated_at, agent_store_id, subagent_store_id, customer_id, customer_number, fulfillment_provider";
+        const orderColumnSets = [`${baseOrderColumns}, purchase_provider, provider_attempts`, baseOrderColumns];
+        let lastError: { message?: string } | null = null;
+        for (const columns of orderColumnSets) {
+          const { data, error } = await (supabase as any).from("admin_orders").select(columns).in("id", chunk);
+          if (!error) return data ?? [];
+          lastError = error;
+        }
+        throw new Error(lastError?.message || "Could not load order details");
       };
-      const ordersPromise = orderChunks.length
-        ? Promise.all(orderChunks.map(loadOrderChunk)).then((parts) => ({ orders: parts.flat() }))
-        : Promise.resolve({ orders: [] });
+      // Run a few order-chunk requests at a time instead of all at once.
+      const ORDER_CHUNK_CONCURRENCY = 4;
+      const loadAllOrderChunks = async (): Promise<{ orders: any[] }> => {
+        const parts: any[][] = new Array(orderChunks.length);
+        let next = 0;
+        const worker = async () => {
+          while (next < orderChunks.length) {
+            const index = next++;
+            parts[index] = await loadOrderChunk(orderChunks[index]);
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(ORDER_CHUNK_CONCURRENCY, orderChunks.length) }, worker));
+        return { orders: parts.flat() };
+      };
+      const ordersPromise = orderChunks.length ? loadAllOrderChunks() : Promise.resolve({ orders: [] });
 
       const [ordersResult, agentsResult, subagentsResult] = await Promise.all([
         ordersPromise,
@@ -255,7 +290,8 @@ export const ComplaintsManager = ({ isAgent = false, agentStoreId, readOnly = fa
       })));
     } catch (error) {
       console.error("Error fetching complaints:", error);
-      toast({ title: "Error", description: "Failed to load complaints", variant: "destructive" });
+      const detail = (error as { message?: string })?.message;
+      toast({ title: "Error", description: detail ? `Failed to load complaints: ${detail}` : "Failed to load complaints", variant: "destructive" });
     } finally {
       setLoading(false);
     }
