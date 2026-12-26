@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { hardenResponse, requireAdmin } from './_lib/auth';
+import { hardenResponse, requireAdmin } from './_lib/auth.js';
 
 // "failed" and "refunded" are deliberately not bulk targets: a manual move to failed triggers
 // storefront refunds, which this endpoint does not perform. Use the delivery status tool for those.
