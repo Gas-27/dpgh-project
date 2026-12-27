@@ -54,18 +54,6 @@ export const applySpecialSwitchOver = <T extends PackageLike>(packages: T[] | nu
 
 export type MtnBaseNetwork = "mtn" | "mtn_express";
 
-/** True when at least one normal package of this MTN network is switched on. */
-export const hasActiveBundles = (packages: PackageLike[] | null | undefined, base: MtnBaseNetwork): boolean =>
-  (packages ?? []).some((pkg) => normalizeKey(pkg.network) === base && pkg.active !== false);
-
-/** True when every normal package of this MTN network is switched off. */
-export const areCheapBundlesOff = (packages: PackageLike[] | null | undefined, base: MtnBaseNetwork): boolean =>
-  !hasActiveBundles(packages, base);
-
-/** The tab shows only MTN Instant: cheap bundles are all off and MTN Instant has sellable packages. */
-export const shouldShowOnlyInstant = (packages: PackageLike[] | null | undefined, base: MtnBaseNetwork): boolean =>
-  hasSellableInstant(packages) && areCheapBundlesOff(packages, base);
-
 /**
  * Explicit keys for the "Bundles" sub-tab. The base keys (mtn, mtn_express) mean "default":
  * MTN Instant while it is on sale, the normal bundles otherwise. These keys are page state
@@ -105,7 +93,7 @@ export const isMtnFamilySelection = (selected: string): boolean => {
 /**
  * Maps the selected network to the network whose packages must be listed.
  * - While MTN Instant has a sellable package, the base tab (mtn, mtn_express) defaults to it.
- *   The explicit bundles key lists the normal bundles, unless all of them are off.
+ *   The explicit bundles key always lists the normal bundles, also when every one of them is off.
  * - While MTN Instant has none, everything works as before: the base tab lists the normal bundles.
  * - The special tab keys (mtn_special, mtn_express_special) list whichever special product is on offer.
  */
@@ -114,8 +102,7 @@ export const resolveSelectedNetwork = (selected: string, packages: PackageLike[]
   const base = baseOf(key);
   if (base) {
     if (!hasSellableInstant(packages)) return base;
-    if (key === base) return specialKeyFor(base);
-    return hasActiveBundles(packages, base) ? base : specialKeyFor(base);
+    return key === base ? specialKeyFor(base) : base;
   }
   if (key === MTN_INSTANT_KEY) return "mtn_special";
   return key;
@@ -160,9 +147,8 @@ export const shouldOfferSpecialTab = (packages: PackageLike[] | null | undefined
   return list.some((pkg) => normalizeKey(pkg.network) === MTN_SPECIAL_KEY && pkg.active === true);
 };
 
-/** The Bundles sub-tab: always there as before, but while MTN Instant is on sale only if a normal bundle is on. */
-export const shouldOfferBundlesTab = (packages: PackageLike[] | null | undefined, base: MtnBaseNetwork): boolean =>
-  !hasSellableInstant(packages) || hasActiveBundles(packages, base);
+/** The Bundles sub-tab is always offered for MTN and MTN Express, even when every bundle is switched off. */
+export const shouldOfferBundlesTab = (_packages: PackageLike[] | null | undefined, _base: MtnBaseNetwork): boolean => true;
 
 /**
  * For price and dashboard network lists: MTN Instant is listed only once it has a sellable

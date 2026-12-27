@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   applySpecialSwitchOver,
-  areCheapBundlesOff,
   bulkCheckKey,
   canPayAfterCheck,
   canPayBulkAfterCheck,
@@ -13,7 +12,6 @@ import {
   resolveSelectedNetwork,
   shouldOfferBundlesTab,
   shouldOfferSpecialTab,
-  shouldShowOnlyInstant,
   toPriceNetworkKey,
 } from "@/lib/mtnInstant";
 import { getNetworkFamily, packageMatchesNetwork } from "@/lib/networkConfig";
@@ -63,37 +61,52 @@ describe("switch-over", () => {
   });
 });
 
-describe("cheap bundles off", () => {
-  it("decides MTN and MTN Express separately", () => {
-    const all = [pkg("mtn", 1, false), pkg("mtn_express", 1, true), ...instantOn];
-    expect(areCheapBundlesOff(all, "mtn")).toBe(true);
-    expect(areCheapBundlesOff(all, "mtn_express")).toBe(false);
-    expect(shouldShowOnlyInstant(all, "mtn")).toBe(true);
-    expect(shouldShowOnlyInstant(all, "mtn_express")).toBe(false);
-  });
+describe("Instant and Bundles sub-tabs", () => {
+  const networksOf = (all: ReturnType<typeof pkg>[], selected: string) =>
+    filterPackagesForNetwork(all, selected, packageMatchesNetwork).map((p) => `${p.network}:${p.active}`);
 
-  it("lists only MTN Instant, and still offers the Instant tab even as the only option", () => {
-    const all = [...bundlesOff, ...special, ...instantOn];
-    expect(resolveSelectedNetwork("mtn", all)).toBe("mtn_special");
-    const shown = filterPackagesForNetwork(all, "mtn", packageMatchesNetwork);
-    expect(shown.map((p) => p.network)).toEqual(["mtn_instant"]);
+  it("MTN all off: two sub-tabs, Instant is the default, Bundles lists the switched-off packages", () => {
+    const all = [pkg("mtn", 1, false), pkg("mtn", 2, false), pkg("mtn_express", 1, true), ...special, ...instantOn];
     expect(shouldOfferSpecialTab(all, "mtn")).toBe(true);
-    expect(shouldOfferBundlesTab(all, "mtn")).toBe(false);
+    expect(shouldOfferBundlesTab(all, "mtn")).toBe(true);
+    expect(resolveSelectedNetwork("mtn", all)).toBe("mtn_special");
+    expect(networksOf(all, "mtn")).toEqual(["mtn_instant:true"]);
+    expect(resolveSelectedNetwork("mtn_bundles", all)).toBe("mtn");
+    expect(networksOf(all, "mtn_bundles")).toEqual(["mtn:false", "mtn:false"]);
   });
 
-  it("offers both tabs when a cheap bundle is switched on, and Instant stays the default", () => {
-    const all = [pkg("mtn", 1, true), pkg("mtn", 2, false), ...instantOn];
-    expect(shouldShowOnlyInstant(all, "mtn")).toBe(false);
+  it("MTN Express partly on: Instant is the default and Bundles lists its normal packages", () => {
+    const all = [pkg("mtn", 1, false), pkg("mtn_express", 1, true), pkg("mtn_express", 2, false), ...instantOn];
+    expect(shouldOfferSpecialTab(all, "mtn_express")).toBe(true);
+    expect(shouldOfferBundlesTab(all, "mtn_express")).toBe(true);
+    expect(resolveSelectedNetwork("mtn_express", all)).toBe("mtn_express_special");
+    expect(networksOf(all, "mtn_express")).toEqual(["mtn_instant:true"]);
+    expect(resolveSelectedNetwork("mtn_express_bundles", all)).toBe("mtn_express");
+    expect(networksOf(all, "mtn_express_bundles")).toEqual(["mtn_express:true", "mtn_express:false"]);
+  });
+
+  it("both on: Instant stays the default and Bundles lists the normal packages", () => {
+    const all = [pkg("mtn", 1, true), pkg("mtn", 2, false), pkg("mtn_express", 1, true), ...instantOn];
     expect(resolveSelectedNetwork("mtn", all)).toBe("mtn_special");
     expect(resolveSelectedNetwork("mtn_bundles", all)).toBe("mtn");
-    expect(shouldOfferSpecialTab(all, "mtn")).toBe(true);
+    expect(networksOf(all, "mtn")).toEqual(["mtn_instant:true"]);
+    expect(networksOf(all, "mtn_bundles")).toEqual(["mtn:true", "mtn:false"]);
     expect(shouldOfferBundlesTab(all, "mtn")).toBe(true);
   });
 
-  it("does not hide cheap bundles when MTN Instant has nothing active", () => {
+  it("Instant off: works as before, the base key lists the normal bundles", () => {
     const all = [...bundlesOff, ...instantOff, ...special];
-    expect(shouldShowOnlyInstant(all, "mtn")).toBe(false);
+    expect(shouldOfferBundlesTab(all, "mtn")).toBe(true);
     expect(resolveSelectedNetwork("mtn", all)).toBe("mtn");
+    expect(resolveSelectedNetwork("mtn_bundles", all)).toBe("mtn");
+    expect(networksOf(all, "mtn")).toEqual(["mtn:false"]);
+  });
+
+  it("the bundles keys never become a package network", () => {
+    const all = [pkg("mtn", 1, false), ...instantOn];
+    for (const key of ["mtn_bundles", "mtn_express_bundles"]) {
+      expect(resolveSelectedNetwork(key, all)).not.toMatch(/bundles/);
+    }
   });
 });
 
@@ -153,9 +166,9 @@ describe("MTN Instant is the first and default sub-tab", () => {
     ...instantOn,
   ];
 
-  it("MTN all off: the Instant tab is always offered, the Bundles tab is hidden", () => {
+  it("MTN all off: both the Instant tab and the Bundles tab are offered", () => {
     expect(shouldOfferSpecialTab(partlyOn, "mtn")).toBe(true);
-    expect(shouldOfferBundlesTab(partlyOn, "mtn")).toBe(false);
+    expect(shouldOfferBundlesTab(partlyOn, "mtn")).toBe(true);
   });
 
   it("MTN all off: opening or tapping MTN lists MTN Instant straight away", () => {
@@ -163,9 +176,10 @@ describe("MTN Instant is the first and default sub-tab", () => {
     expect(listed(partlyOn, "mtn_special")).toEqual(["mtn_instant:1"]);
   });
 
-  it("MTN all off: the switched-off bundles are never listed to buyers", () => {
-    expect(listed(partlyOn, "mtn_bundles")).toEqual(["mtn_instant:1"]);
+  it("MTN all off: the default hides the switched-off bundles, the Bundles tab lists them", () => {
     expect(listed(partlyOn, "mtn").some((k) => k.startsWith("mtn:"))).toBe(false);
+    expect(listed(partlyOn, "mtn_bundles")).toEqual(["mtn:1", "mtn:2"]);
+    expect(resolveSelectedNetwork("mtn_bundles", partlyOn)).toBe("mtn");
   });
 
   it("MTN Express partly on: Instant first and default, Bundles second", () => {

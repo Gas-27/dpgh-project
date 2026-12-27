@@ -1477,7 +1477,7 @@ className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
                             </div>
                             <p className="text-4xl md:text-5xl font-bold text-white">{pkg.size_gb_text}</p>
                             <p className="text-base font-medium text-white">GHC {Number(price).toFixed(2)} - Valid forever</p>
-                            <Button variant="secondary" size="lg" className="w-full font-semibold bg-orange-700 hover:bg-orange-800 text-white border-0" onClick={() => setPaymentPkg(pkg)}>Buy Now</Button>
+                            <Button variant="secondary" size="lg" className="w-full font-semibold bg-orange-700 hover:bg-orange-800 text-white border-0" disabled={isInactive} onClick={() => { if (!isInactive) setPaymentPkg(pkg); }}>{isInactive ? "Not Available" : "Buy Now"}</Button>
                           </CardContent>
                         </>
                       ) : (
