@@ -10,7 +10,7 @@ export const NETWORK_TAB_OPTIONS = [
   { key: "telecel", label: "Telecel" },
 ] as const;
 
-export type NetworkTabKey = (typeof NETWORK_TAB_OPTIONS)[number]["key"] | SpecialNetworkKey | "mtn_express_special" | "mtn_bmi";
+export type NetworkTabKey = (typeof NETWORK_TAB_OPTIONS)[number]["key"] | SpecialNetworkKey | "mtn_express_special" | "mtn_bmi" | "mtn_instant";
 
 type PackageLike = { network?: string | null; active?: boolean | null };
 type Props = {

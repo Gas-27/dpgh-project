@@ -14,7 +14,7 @@ const TARGET_STATUSES = STATUSES.filter((s) => s !== "failed");
 const NON_FINAL = ["pending", "processing", "waiting", "in-queue"];
 const NETWORKS = [
   ["all", "All networks"], ["mtn", "MTN"], ["mtn_express", "MTN Express"], ["telecel", "Telecel"],
-  ["airteltigo", "AirtelTigo"], ["mtn_special", "MTN Special"], ["telecel_special", "Telecel Special"],
+  ["airteltigo", "AirtelTigo"], ["mtn_special", "MTN Special"], ["mtn_instant", "MTN Instant"], ["telecel_special", "Telecel Special"],
 ] as const;
 
 type Summary = Record<string, number>;

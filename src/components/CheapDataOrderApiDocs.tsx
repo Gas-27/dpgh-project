@@ -193,6 +193,34 @@ const SPECIAL_ERRORS: Array<{ code: string; body: string; meaning: string }> = [
   { code: "401", body: "-", meaning: "Invalid API key" },
 ];
 
+const INSTANT_PURCHASE_REQUEST = `curl -X POST "${BASE_URL}/purchase" \\
+  -H "Authorization: Bearer YOUR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "network": "mtn_instant",
+    "size_gb": 1,
+    "phone": "024XXXXXXX"
+  }'`;
+
+const INSTANT_ERROR_BODY = `{
+  "success": false,
+  "error": "NOT_ELIGIBLE",
+  "message": "...",
+  "phone": "0240000000",
+  "charged": false
+}`;
+
+const INSTANT_ERRORS: Array<{ code: string; error: string; meaning: string }> = [
+  {
+    code: "422",
+    error: "NOT_ELIGIBLE",
+    meaning: "The number is not verified yet and has been sent for verification. Tell the customer to try again in 2 weeks.",
+  },
+  { code: "422", error: "INVALID_PHONE", meaning: "Not a valid MTN number." },
+  { code: "503", error: "UNAVAILABLE", meaning: "MTN Instant is off for now." },
+  { code: "503", error: "TRY_AGAIN", meaning: "The number could not be checked. Retry after a minute." },
+];
+
 const ORDERS_REQUEST = `# Get your latest orders (default limit 50)
 curl -X GET "${BASE_URL}/get-orders" \\
   -H "Authorization: Bearer YOUR_API_KEY"
@@ -447,11 +475,12 @@ export default function CheapDataOrderApiDocs({ onOpenComplaints }: { onOpenComp
               <li>
                 • <Mono>network</Mono> (required) - <Mono>mtn</Mono>, <Mono>mtn_express</Mono>, <Mono>telecel</Mono>,{" "}
                 <Mono>airteltigo</Mono>, <Mono>mtn_mashup</Mono>, <Mono>mashup</Mono>, <Mono>mtn_special</Mono>,{" "}
-                <Mono>telecel_special</Mono>
+                <Mono>mtn_instant</Mono>, <Mono>telecel_special</Mono>
               </li>
               <li>
                 • <Mono>size_gb</Mono> (required) - Package size in GB. For <Mono>mtn_special</Mono> and{" "}
-                <Mono>telecel_special</Mono>, send <Mono>size_gb_text</Mono> instead (recommended)
+                <Mono>telecel_special</Mono>, send <Mono>size_gb_text</Mono> instead (recommended). For{" "}
+                <Mono>mtn_instant</Mono>, send <Mono>size_gb</Mono> only
               </li>
               <li>
                 • <Mono>phone</Mono> (required) - Recipient phone number, e.g. 0241234567
@@ -548,6 +577,48 @@ export default function CheapDataOrderApiDocs({ onOpenComplaints }: { onOpenComp
                   </tbody>
                 </table>
               </div>
+            </div>
+          </div>
+
+          <div id="cd-purchase-instant" className="scroll-mt-32 space-y-4 rounded-lg border border-cyan-500/30 bg-cyan-500/5 p-4">
+            <p className="text-sm font-semibold">MTN Instant</p>
+            <p className="text-sm text-muted-foreground">
+              For <Mono>mtn_instant</Mono>, send <Mono>size_gb</Mono> as one of the sizes returned by{" "}
+              <Mono>GET /get-packages?network=mtn_instant</Mono> (<Mono>size_gb_text</Mono> is not used). The number is checked
+              before your API wallet is charged. When it does not pass, nothing is charged and no order is created. It accepts MTN
+              numbers only.
+            </p>
+            <div>
+              <p className="mb-2 text-xs text-muted-foreground">Example Request (cURL):</p>
+              <Code>{INSTANT_PURCHASE_REQUEST}</Code>
+            </div>
+            <div>
+              <p className="mb-2 text-sm font-semibold">Number not accepted:</p>
+              <div className="overflow-x-auto rounded-lg border border-border">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-muted text-xs uppercase text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2">error</th>
+                      <th className="px-3 py-2">Meaning</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {INSTANT_ERRORS.map((row) => (
+                      <tr key={`${row.code}-${row.error}`} className="border-t border-border align-top">
+                        <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-red-400">{row.code}</td>
+                        <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted-foreground">{row.error}</td>
+                        <td className="px-3 py-2 text-muted-foreground">{row.meaning}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mb-2 mt-3 text-xs text-muted-foreground">Response body for all four (shown for NOT_ELIGIBLE):</p>
+              <Code>{INSTANT_ERROR_BODY}</Code>
+              <p className="mt-2 text-xs text-muted-foreground">
+                <Mono>charged</Mono> is <Mono>false</Mono>: your wallet was not charged and no order was created.
+              </p>
             </div>
           </div>
         </CardContent>

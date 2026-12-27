@@ -20,7 +20,7 @@ export function chatOrderStatus(order: ChatOrderStatusSource): string {
   const deliveryStatus = orderStatus || fulfillmentStatus || 'pending';
   if (deliveryStatus === 'delivered') return 'delivered';
   if (deliveryStatus === 'completed') {
-    return ['mtn_special', 'telecel_special'].includes(network) ? 'processing' : 'delivered';
+    return ['mtn_special', 'mtn_instant', 'telecel_special'].includes(network) ? 'processing' : 'delivered';
   }
   return deliveryStatus;
 }

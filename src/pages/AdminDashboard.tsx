@@ -1620,8 +1620,24 @@ const AdminDashboard = () => {
       setNoteDialog({ pkgId, label: `${pkg?.size_gb ?? ""}GB`, note: pkg?.inactive_note ?? "", turnOff: true });
       return;
     }
+    const needsPricesFirst = pkg?.network === "mtn_instant"
+      && (!(Number(editedPrices[pkgId]?.price ?? pkg.price) > 0) || !(Number(editedPrices[pkgId]?.agent_price ?? pkg.agent_price) > 0));
+    if (needsPricesFirst) {
+      toast({
+        title: "Set the prices first",
+        description: "MTN Instant cannot be switched on until both the price and the agent price are above 0. Enter them, press save, then switch it on.",
+        variant: "destructive",
+      });
+      return;
+    }
     const { error } = await supabase.from("data_packages").update({ active: true, inactive_note: null }).eq("id", pkgId);
-    if (error) { toast({ title: "Error", description: error.message, variant: "destructive" }); return; }
+    if (error) {
+      const description = pkg?.network === "mtn_instant"
+        ? "MTN Instant could not be switched on. Make sure the price and the agent price are saved and above 0, then try again."
+        : error.message;
+      toast({ title: "Error", description, variant: "destructive" });
+      return;
+    }
     setPackages((prev) => prev.map((p) => (p.id === pkgId ? { ...p, active: true, inactive_note: null } : p)));
     toast({ title: "Package activated" });
   };
@@ -3242,6 +3258,7 @@ const AdminDashboard = () => {
                   {[
                     { key: "mtn", label: "MTN" },
                     { key: "mtn_special", label: "MTN Special" },
+                    { key: "mtn_instant", label: "MTN Instant" },
                     { key: "mtn_bmi", label: "MTN BMI" },
                     { key: "mtn_express", label: "MTN Express" },
                     { key: "airteltigo", label: "AirtelTigo" },
@@ -3489,6 +3506,8 @@ const AdminDashboard = () => {
                     <SelectItem value="airtel">AirtelTigo</SelectItem>
                     <SelectItem value="telecel">Telecel</SelectItem>
                     <SelectItem value="mtn_special">MTN Special</SelectItem>
+                    <SelectItem value="mtn_instant">MTN Instant</SelectItem>
+                    <SelectItem value="mtn_instant">MTN Instant</SelectItem>
                     <SelectItem value="telecel_special">Telecel Special</SelectItem>
                     <SelectItem value="mashup">MTN MashUp</SelectItem>
                   </SelectContent>
@@ -5672,6 +5691,7 @@ const AdminDashboard = () => {
                 {[
                   { key: "mtn", label: "MTN" },
                   { key: "mtn_special", label: "MTN Special" },
+                    { key: "mtn_instant", label: "MTN Instant" },
                     { key: "mtn_bmi", label: "MTN BMI" },
                   { key: "mtn_express", label: "MTN Express" },
                     { key: "airteltigo", label: "AirtelTigo" },

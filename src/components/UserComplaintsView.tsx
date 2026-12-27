@@ -114,7 +114,7 @@ export function UserComplaintsView({ userId }: UserComplaintsViewProps) {
     const map: Record<string, string> = {
       MTN_EXPRESS: "MTN Express", MTN: "MTN", VODAFONE: "Vodafone",
       AIRTELTIGO: "AirtelTigo", TELECEL: "Telecel",
-      MTN_SPECIAL: "MTN Special", TELECEL_SPECIAL: "Telecel Special",
+      MTN_SPECIAL: "MTN Special", MTN_INSTANT: "MTN Instant", TELECEL_SPECIAL: "Telecel Special",
     };
     return map[n] || map[String(n).toUpperCase()] || n;
   };

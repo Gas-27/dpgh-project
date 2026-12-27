@@ -17,7 +17,7 @@ const normalize = (value?: string | null) => String(value || "").trim().toLowerC
  */
 export function isSupplierTrackedNetwork(network?: string | null): boolean {
   const value = normalize(network).replace(/-/g, "_");
-  return value === "mtn_special" || value === "telecel_special";
+  return value === "mtn_special" || value === "mtn_instant" || value === "telecel_special";
 }
 
 function normalizeSupplierTrackedStatus(order: OrderStatusSource): string {

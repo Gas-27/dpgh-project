@@ -78,6 +78,9 @@ import SmsHistory from "@/components/SmsHistory";
 import DeliveryProgressCard from "@/components/DeliveryProgressCard";
 import NetworkTabs from "@/components/NetworkTabs";
 import { getNetworkLabel, getPackageDisplayName, isSpecialNetwork, isMashupNetwork, filterVisiblePackages, MASHUP_MTN_ONLY_MESSAGE, getLockedDownstreamMarkups, getMashupDefaultStorePrice, getMashupMaxStorePrice, roundMoney, getLockedPriceMessage, getLockedProfitDescription, isLockedPricingNetwork, getLockedMaxProfit } from "@/lib/networkConfig";
+import { isMtnInstantNetwork, isSpecialOfferListed } from "@/lib/mtnInstant";
+import { useMtnInstantCheck } from "@/hooks/useMtnInstantCheck";
+import MtnInstantCheckNotice from "@/components/MtnInstantCheckNotice";
 import ScheduleDataPurchase from "@/components/ScheduleDataPurchase";
 import NotificationPopup from "@/components/NotificationPopup";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
@@ -276,6 +279,8 @@ const SubagentDashboard = () => {
   const [buyCustomerNumber, setBuyCustomerNumber] = useState("");
   const [buyLoading, setBuyLoading] = useState(false);
   const [buyStep, setBuyStep] = useState<"phone" | "confirm">("phone");
+  const buyIsInstant = isMtnInstantNetwork(buyingPkg?.network);
+  const buyInstantCheck = useMtnInstantCheck(buyCustomerNumber.trim(), buyingPkg?.size_gb, buyIsInstant);
   const [buySimName, setBuySimName] = useState<string | null>(null);
   const [buySimLookupLoading, setBuySimLookupLoading] = useState(false);
   const [buySimLookupError, setBuySimLookupError] = useState(false);
@@ -1830,11 +1835,14 @@ const handleSaveStore = async () => {
       toast({ title: "Network mismatch", description: `This phone number appears to be ${detected.toUpperCase()}, but you selected ${getNetworkLabel(buyingPkg.network).toUpperCase()} package`, variant: "destructive" });
       return;
     }
+    if (isMtnInstantNetwork(buyingPkg.network) && !buyInstantCheck.canPay) return;
     setBuyStep("confirm");
   };
 
   const handleBuyData = async () => {
     if (!buyingPkg || !buyCustomerNumber || !subagentStore) return;
+    // MTN Instant: nothing is charged and no order is created until the number passed the check.
+    if (isMtnInstantNetwork(buyingPkg.network) && !buyInstantCheck.canPay) return;
     
     // Validate phone number is exactly 10 digits
     if (!isValidPhoneLength(buyCustomerNumber)) {
@@ -2734,13 +2742,14 @@ const fallbackBaseCost = Number(order.agent_base_price ?? order.base_cost ?? (or
   {buySimLookupLoading && <p className="text-xs text-muted-foreground">Checking who this SIM is registered to…</p>}
   {buySimName && <p className="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs">SIM registered to <span className="font-semibold">{buySimName}</span></p>}
   {buySimLookupError && <p className="text-xs text-muted-foreground">SIM registration lookup unavailable. You can still continue.</p>}
+  {buyIsInstant && <MtnInstantCheckNotice state={buyInstantCheck.state} onRetry={buyInstantCheck.retry} />}
   </div>
                     <div className="grid grid-cols-1 gap-3">
                       <Button
                         variant="outline"
                         className="w-full border-green-500 text-green-500 hover:bg-green-500/10"
 onClick={handleBuyContinue}
-                        disabled={buyLoading || !isValidPhoneLength(buyCustomerNumber)}
+                        disabled={buyLoading || !isValidPhoneLength(buyCustomerNumber) || (buyIsInstant && !buyInstantCheck.canPay)}
                       >
                         {buyLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Wallet className="h-4 w-4 mr-2" />}
                         Continue
@@ -2754,7 +2763,7 @@ onClick={handleBuyContinue}
                         <div className="border-t border-border pt-3 flex justify-between text-base font-bold"><span>Agent Price</span><span className="text-cyan-400">GHC {Number(basePrices[buyingPkg.id] || buyingPkg.price || 0).toFixed(2)}</span></div>
                       </div>
                       <div className="rounded-lg border border-red-500/50 bg-red-500/10 p-4 text-sm text-red-400 leading-relaxed"><span className="font-semibold block mb-1">Important Notice</span>Make sure the recipient number has no outstanding airtime, MoMo, or bundle debt. Network providers will not deliver data to numbers with unpaid balances.</div>
-                      <div className="flex gap-3"><Button variant="outline" className="flex-1" onClick={() => setBuyStep("phone")} disabled={buyLoading}>Back</Button><Button variant="hero" className="flex-1" onClick={handleBuyData} disabled={buyLoading || (basePrices[buyingPkg.id] || buyingPkg.price || 0) > availableWalletBalance}>{buyLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-1" />Processing...</> : "Confirm Purchase"}</Button></div>
+                      <div className="flex gap-3"><Button variant="outline" className="flex-1" onClick={() => setBuyStep("phone")} disabled={buyLoading}>Back</Button><Button variant="hero" className="flex-1" onClick={handleBuyData} disabled={buyLoading || (buyIsInstant && !buyInstantCheck.canPay) || (basePrices[buyingPkg.id] || buyingPkg.price || 0) > availableWalletBalance}>{buyLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-1" />Processing...</> : "Confirm Purchase"}</Button></div>
                     </>}
                     <p className="text-xs text-muted-foreground text-center">
                       <span>Wallet Balance: GHC {availableWalletBalance.toFixed(2)}</span>
@@ -3606,9 +3615,10 @@ handleMobileNumberChange(digits);
                       { key: "airteltigo", label: "AirtelTigo" },
                       { key: "telecel", label: "Telecel" },
                       { key: "mtn_special", label: "MTN Special" },
+                      { key: "mtn_instant", label: "MTN Instant" },
                       { key: "telecel_special", label: "Telecel Special" },
                       { key: "mashup", label: "MTN MashUp" },
-                    ].filter(({ key }) => !isSpecialNetwork(key) || packages.some(p => p.network === key)).map(({ key, label }) => (
+                    ].filter(({ key }) => (!isSpecialNetwork(key) || packages.some(p => p.network === key)) && isSpecialOfferListed(key, packages)).map(({ key, label }) => (
                       <Button 
                         key={key} 
                         variant={networkFilter === key ? "hero" : "outline"} 
@@ -4135,9 +4145,10 @@ handleMobileNumberChange(digits);
                       { key: "airteltigo", label: "AirtelTigo" },
                       { key: "telecel", label: "Telecel" },
                       { key: "mtn_special", label: "MTN Special" },
+                      { key: "mtn_instant", label: "MTN Instant" },
                       { key: "telecel_special", label: "Telecel Special" },
                       { key: "mashup", label: "MTN MashUp" },
-                    ].filter(({ key }) => !isSpecialNetwork(key) || packages.some(p => p.network === key)).map(({ key, label }) => (
+                    ].filter(({ key }) => (!isSpecialNetwork(key) || packages.some(p => p.network === key)) && isSpecialOfferListed(key, packages)).map(({ key, label }) => (
                       <Button 
                         key={key} 
                         variant={subSubagentNetworkFilterForSubsub === key ? "hero" : "outline"} 

@@ -36,6 +36,7 @@ import PackageStatusIndicator, { PackageStatus } from "@/components/PackageStatu
   import DeliveryProgressCard from "@/components/DeliveryProgressCard";
 import NetworkSubTabs from "@/components/NetworkSubTabs";
 import { getNetworkFamily, getNetworkLabel, getPackageDisplayName, isSpecialNetwork, isMashupNetwork, filterVisiblePackages, packageMatchesNetwork, MASHUP_MTN_ONLY_MESSAGE, getMashupDefaultStorePrice, getMashupMaxStorePrice } from "@/lib/networkConfig";
+import { filterPackagesForNetwork } from "@/lib/mtnInstant";
   import NotificationPopup from "@/components/NotificationPopup";
 import AnnouncementTicker from "@/components/AnnouncementTicker";
 import SmsComposer from "@/components/SmsComposer";
@@ -887,7 +888,7 @@ const searchOrders = useCallback(async (input?: string) => {
   };
 
   // Helpers
-  const filteredPackages = packages.filter((p) => packageMatchesNetwork(p.network, networkFilter));
+  const filteredPackages = filterPackagesForNetwork(packages, networkFilter, packageMatchesNetwork);
   const getPrice = (pkg: DataPackage) => subagentPrices[pkg.id] ?? pkg.price;
   const selectedPaymentPrice = paymentPkg ? getPrice(paymentPkg) : 0;
 

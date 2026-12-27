@@ -99,7 +99,7 @@ export const phoneMatchesNetwork = (phone: string, expectedNetwork: string): boo
   }
   
   // MTN numbers work for both MTN and MTN Express
-  if (normalizedExpected === "mtn_express" || normalizedExpected === "mtn_special" || normalizedExpected === "mashup" || normalizedExpected === "mtn_mashup") {
+  if (normalizedExpected === "mtn_express" || normalizedExpected === "mtn_special" || normalizedExpected === "mtn_instant" || normalizedExpected === "mashup" || normalizedExpected === "mtn_mashup") {
   return detectedNetwork === "mtn";
   }
 
