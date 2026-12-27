@@ -72,7 +72,8 @@ import SmsHistory from "@/components/SmsHistory";
 import DeliveryProgressCard from "@/components/DeliveryProgressCard";
 import NetworkTabs from "@/components/NetworkTabs";
 import { getNetworkLabel, getPackageDisplayName, isSpecialNetwork, isMashupNetwork, filterVisiblePackages, MASHUP_MTN_ONLY_MESSAGE, getLockedDownstreamMarkups, getMashupDefaultStorePrice, getMashupMaxStorePrice, getLockedMaxProfit } from "@/lib/networkConfig";
-import { isMtnInstantNetwork, isSpecialOfferListed } from "@/lib/mtnInstant";
+import { filterPackagesForNetwork, isMtnFamilySelection, isMtnInstantNetwork, isSpecialOfferListed, toPriceNetworkKey } from "@/lib/mtnInstant";
+import { packageMatchesNetwork } from "@/lib/networkConfig";
 import { useMtnInstantCheck } from "@/hooks/useMtnInstantCheck";
 import MtnInstantCheckNotice from "@/components/MtnInstantCheckNotice";
 import ScheduleDataPurchase from "@/components/ScheduleDataPurchase";
@@ -268,6 +269,7 @@ const SubSubagentDashboard = () => {
   const [editedPrices, setEditedPrices] = useState<Record<string, number | string>>({});
   const [markupPercent, setMarkupPercent] = useState("");
   const [networkFilter, setNetworkFilter] = useState("mtn");
+  const priceNetworkFilter = toPriceNetworkKey(networkFilter, packages);
  const [telecelPackageType, setTelecelPackageType] = useState<"cheap" | "special">("cheap");
   const [savingPrices, setSavingPrices] = useState(false);
   // Wallet top-up (Paystack) state
@@ -1188,9 +1190,13 @@ const handleSaveStore = async () => {
       return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
     }
     const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : priceNetworkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
   });
+
+  const buyPackages = isMtnFamilySelection(networkFilter)
+    ? filterPackagesForNetwork(packages, networkFilter, packageMatchesNetwork)
+    : filteredPackages;
 
 
 
@@ -1223,7 +1229,7 @@ const handleSaveStore = async () => {
     }
 
     const markup = parseFloat(markupPercent) / 100;
-    const networkName = networkFilter === "mtn" ? "MTN" : networkFilter === "mtn_express" ? "MTN Express" : networkFilter === "airteltigo" ? "AirtelTigo" : networkFilter === "telecel" && telecelPackageType === "special" ? "Telecel Special" : "Telecel";
+    const networkName = priceNetworkFilter === "mtn" ? "MTN" : priceNetworkFilter === "mtn_express" ? "MTN Express" : networkFilter === "airteltigo" ? "AirtelTigo" : networkFilter === "telecel" && telecelPackageType === "special" ? "Telecel Special" : "Telecel";
     
     filteredPackages.forEach(pkg => {
       const basePrice = basePrices[pkg.id] || pkg.price || 0;
@@ -2155,7 +2161,7 @@ return (
   <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} packages={packages} />
   <ScheduleDataPurchase ownerType="subsubagent" ownerId={subagentStore?.id} variant="bar" />
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-              {filteredPackages.map(pkg => {
+              {buyPackages.map(pkg => {
                 const basePrice = basePrices[pkg.id] || pkg.price || 0;
                 const isInactive = pkg.active === false;
                 return (
@@ -2652,7 +2658,7 @@ handleMobileNumberChange(digits);
                     ].filter(({ key }) => (!isSpecialNetwork(key) || packages.some(p => p.network === key)) && isSpecialOfferListed(key, packages)).map(({ key, label }) => (
                       <Button 
                         key={key} 
-                        variant={networkFilter === key ? "hero" : "outline"} 
+                        variant={priceNetworkFilter === key ? "hero" : "outline"} 
                         size="sm" 
                         onClick={() => setNetworkFilter(key)}
                       >

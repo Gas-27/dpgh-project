@@ -64,7 +64,7 @@ import { filterPackagesForNetwork } from "@/lib/mtnInstant";
 import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
 // ──────────────────────────────────────────────────────────── Types ─────
-type Network = "mtn" | "mtn_express" | "airteltigo" | "telecel" | "mtn_special" | "mtn_bmi" | "telecel_special" | "mashup" | "mtn_express_special" | "mtn_instant";
+type Network = "mtn" | "mtn_express" | "airteltigo" | "telecel" | "mtn_special" | "mtn_bmi" | "telecel_special" | "mashup" | "mtn_express_special" | "mtn_instant" | "mtn_bundles" | "mtn_express_bundles";
 
 interface DataPackage {
   id: string;
@@ -126,6 +126,8 @@ const networkConfig: Record<Network, { label: string; color: string }> = {
   mashup: { label: "MTN MashUp", color: "text-orange-400" },
   mtn_express_special: { label: "MTN Special", color: "text-yellow-400" },
   mtn_instant: { label: "MTN Instant", color: "text-yellow-400" },
+  mtn_bundles: { label: "MTN", color: "text-yellow-400" },
+  mtn_express_bundles: { label: "MTN Express", color: "text-amber-500" },
 };
 
 const SPIN_COOLDOWN_MS = 8 * 60 * 60 * 1000;
@@ -1235,7 +1237,7 @@ const Packages = () => {
   const [showAgentPrice, setShowAgentPrice] = useState(true);
   const [selectedNetwork, setSelectedNetwork] = useState<Network>(() => {
     const n = searchParams.get("network");
-    return n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "mtn_bmi" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special" || n === "mtn_instant" ? n : "mtn";
+    return n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "mtn_bmi" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special" || n === "mtn_instant" || n === "mtn_bundles" || n === "mtn_express_bundles" ? n : "mtn";
   });
   const [telecelPackageTab, setTelecelPackageTab] = useState<"cheap" | "special">("cheap");
   const [loading, setLoading] = useState(true);
@@ -1446,7 +1448,7 @@ const Packages = () => {
   // Fetch Special MTN Mashup pricing
   useEffect(() => {
     const n = searchParams.get("network");
-    if (n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "mtn_bmi" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special" || n === "mtn_instant") setSelectedNetwork(n as Network);
+    if (n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "mtn_bmi" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special" || n === "mtn_instant" || n === "mtn_bundles" || n === "mtn_express_bundles") setSelectedNetwork(n as Network);
   }, [searchParams]);
 
   useEffect(() => {

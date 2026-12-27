@@ -11,6 +11,9 @@ export type SpecialNetworkKey = (typeof SPECIAL_NETWORK_KEYS)[number];
 export const NETWORK_LABELS: Record<string, string> = {
   mtn: "MTN",
   mtn_express: "MTN Express",
+  mtn_bundles: "MTN",
+  mtn_express_bundles: "MTN Express",
+  mtn_express_special: "MTN Special",
   airteltigo: "AirtelTigo",
   telecel: "Telecel",
   mtn_special: "MTN Special",
@@ -156,7 +159,8 @@ export const getNetworkLabel = (value?: string | null): string => {
 export const getNetworkFamily = (value?: string | null): string => {
   const key = normalizeKey(value);
   if (key === "mtn_special" || key === "mtn_instant" || key === "mtn_bmi") return "mtn";
-  if (key === "mtn_express_special") return "mtn_express";
+  if (key === "mtn_bundles") return "mtn";
+  if (key === "mtn_express_special" || key === "mtn_express_bundles") return "mtn_express";
   if (key === "mtn_mashup") return MASHUP_NETWORK_KEY;
   if (key === "telecel_special") return "telecel";
   return key;
@@ -165,6 +169,8 @@ export const getNetworkFamily = (value?: string | null): string => {
 export const packageMatchesNetwork = (pkgNetwork?: string | null, selectedNetwork?: string | null): boolean => {
   const pkg = normalizeKey(pkgNetwork);
   const selected = normalizeKey(selectedNetwork);
+  if (selected === "mtn_bundles") return pkg === "mtn";
+  if (selected === "mtn_express_bundles") return pkg === "mtn_express";
   if (selected === "mtn_express_special") return pkg === "mtn_special" || pkg === "mtn_instant";
   if (selected === "mtn_special") return pkg === "mtn_special" || pkg === "mtn_instant";
   if (selected === "mashup" || selected === "mtn_mashup") return pkg === "mashup" || pkg === "mtn_mashup";

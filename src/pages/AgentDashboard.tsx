@@ -102,7 +102,8 @@ import DeliveryProgressCard from "@/components/DeliveryProgressCard";
 import NetworkTabs from "@/components/NetworkTabs";
 import { getOrderProfit } from "@/lib/orderProfit";
 import { getNetworkLabel, getPackageDisplayName, isSpecialNetwork, isMashupNetwork, filterVisiblePackages, MASHUP_MTN_ONLY_MESSAGE, getMashupDefaultStorePrice, getMashupMaxStorePrice, isLockedPricingNetwork, getLockedMaxProfit } from "@/lib/networkConfig";
-import { isMtnInstantNetwork, isSpecialOfferListed } from "@/lib/mtnInstant";
+import { filterPackagesForNetwork, isMtnFamilySelection, isMtnInstantNetwork, isSpecialOfferListed, toPriceNetworkKey } from "@/lib/mtnInstant";
+import { packageMatchesNetwork } from "@/lib/networkConfig";
 import { useMtnInstantCheck } from "@/hooks/useMtnInstantCheck";
 import MtnInstantCheckNotice from "@/components/MtnInstantCheckNotice";
 import { useMtnBmiEnabled, isMtnBmiNetwork } from "@/lib/mtnBmi";
@@ -429,6 +430,7 @@ const AgentDashboard = () => {
   const subagentProfitForAgent = subagentProfitData?.total ?? 0;
   const [loading, setLoading] = useState(true);
   const [networkFilter, setNetworkFilter] = useState("mtn");
+  const priceNetworkFilter = toPriceNetworkKey(networkFilter, packages);
  const [telecelPackageType, setTelecelPackageType] = useState<"cheap" | "special">("cheap");
   const [savingPrices, setSavingPrices] = useState(false);
   const [editingStore, setEditingStore] = useState(false);
@@ -1603,7 +1605,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
                   return p.network === "mtn_mashup" || p.network === "mashup";
       }
       const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : priceNetworkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
     });
     let appliedCount = 0;
@@ -2247,7 +2249,7 @@ const response = await fetch("https://api.dataplug.store/functions/v1/create-pay
       return p.network === "airteltigo" || p.network === "atbigtime";
     }
     const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : priceNetworkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
   });
   const storeSlug = store ? store.store_name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") : "";
@@ -2779,7 +2781,8 @@ return (
   <NetworkTabs value={networkFilter as any} onChange={setNetworkFilter} packages={packages} />
   <ScheduleDataPurchase ownerType="agent" ownerId={store?.id} variant="bar" />
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-              {packages.filter(p => {
+              {(isMtnFamilySelection(networkFilter) ? filterPackagesForNetwork(packages, networkFilter, packageMatchesNetwork) : packages).filter(p => {
+                if (isMtnFamilySelection(networkFilter)) return true;
                 if (networkFilter === "mtn_mashup") {
                   return p.network === "mtn_mashup" || p.network === "mashup";
                 }
@@ -2787,7 +2790,7 @@ return (
         return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
       }
       const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : priceNetworkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
               }).map((pkg) => {
                 const price = Number(pkg.agent_price || pkg.price);
@@ -2884,7 +2887,7 @@ return (
                 ].filter(({ key }) => (bmiEnabled || !isMtnBmiNetwork(key)) && (!isSpecialNetwork(key) || packages.some(p => p.network === key)) && isSpecialOfferListed(key, packages)).map(({ key, label }) => (
                   <Button 
                     key={key} 
-                    variant={networkFilter === key ? "hero" : "outline"} 
+                    variant={priceNetworkFilter === key ? "hero" : "outline"} 
                     size="sm" 
                     onClick={() => setNetworkFilter(key)}
                   >
@@ -4111,7 +4114,7 @@ handleMobileNumberChange(digits);
                   ].filter(({ key }) => (bmiEnabled || !isMtnBmiNetwork(key)) && (!isSpecialNetwork(key) || packages.some(p => p.network === key)) && isSpecialOfferListed(key, packages)).map(({ key, label }) => (
                     <Button 
                       key={key} 
-                      variant={networkFilter === key ? "hero" : "outline"} 
+                      variant={priceNetworkFilter === key ? "hero" : "outline"} 
                       size="sm" 
                       onClick={() => setNetworkFilter(key)}
                     >
@@ -4134,7 +4137,7 @@ handleMobileNumberChange(digits);
                         return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
                       }
                       const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : priceNetworkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
                     }).map((pkg) => {
                       const apiPrice = Number(pkg.api_price || pkg.agent_price || pkg.price);
@@ -4154,7 +4157,7 @@ handleMobileNumberChange(digits);
                       return p.network === "airteltigo" || p.network === "atbigtime" || p.network === "atbigshare";
                     }
                     const packageNetwork = String(p.network || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : networkFilter.replace(/[^a-z0-9]/g, "");
+    const selectedNetwork = networkFilter === "telecel" && telecelPackageType === "special" ? "telecelspecial" : priceNetworkFilter.replace(/[^a-z0-9]/g, "");
     return packageNetwork === selectedNetwork;
                   }).length === 0 && (
                     <div className="col-span-full text-center py-8 text-muted-foreground">
