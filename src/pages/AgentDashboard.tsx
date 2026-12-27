@@ -9,7 +9,8 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useWalletSync } from "@/hooks/useWalletSync";
 import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
-  import { getWithdrawalPauseMessage } from "@/lib/withdrawalControls";
+  import { fetchWithdrawalLimits, getWithdrawalPauseMessage, validateWithdrawalAmount } from "@/lib/withdrawalControls";
+import WithdrawalLimitsNotice from "@/components/WithdrawalLimitsNotice";
   import { debitOwnWallet, refundFailedOrder, transferToChild, newOrderId } from "@/lib/wallet";
 import SocialBoostApiCatalog from "@/components/SocialBoostApiCatalog";
 import PartnerServicesApiDocs from "@/components/PartnerServicesApiDocs";
@@ -285,7 +286,7 @@ Sharing:
   {
     icon: "i", title: "Withdraw", content: `Cash out your wallet balance to your MoMo account.
 
-• Minimum: GHC 20.00.
+• The minimum and maximum for one withdrawal are shown under the amount box.
 • Processed within 24 hours.
 • Only one pending withdrawal at a time.
 • Your MoMo details are shown for confirmation before submitting.
@@ -1869,7 +1870,8 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     if (hasPendingWithdrawal) { toast({ title: "Pending withdrawal exists", variant: "destructive" }); return; }
     
     const amt = parseFloat(withdrawAmount);
-    if (!amt || amt < 20) { toast({ title: "Minimum withdrawal is GHC 20.00", variant: "destructive" }); return; }
+    const limitMessage = validateWithdrawalAmount(amt, await fetchWithdrawalLimits("agent"));
+    if (limitMessage) { toast({ title: limitMessage, variant: "destructive" }); return; }
     
     const availableBalance = Number(store.wallet_balance ?? 0);
     
@@ -3586,6 +3588,7 @@ handleMobileNumberChange(digits);
                             className="text-lg"
                             disabled={!!cooldownTimeRemaining}
                           />
+                          <WithdrawalLimitsNotice role="agent" />
                         </div>
                         <Button 
                           variant="hero" 
@@ -3648,7 +3651,7 @@ handleMobileNumberChange(digits);
                         <p className="text-xs text-red-300 mt-1">Once a withdrawal is sent, it CANNOT be reversed. Please double-check the recipient details before confirming. You are responsible for any funds sent to the wrong account.</p>
                       </div>
 
-                      <p className="text-xs text-muted-foreground text-center">Minimum: GHC 20.00 | Processed Instantly</p>
+                      <p className="text-xs text-muted-foreground text-center">Processed Instantly</p>
                     </div>
                   </>
                 )}

@@ -121,6 +121,18 @@ export async function getPayoutHistory(requesterType: string, requesterId: strin
   return data || [];
 }
 
+// The "try a lower amount" hint is for provider balance problems. The admin's own minimum/maximum
+// messages already say exactly what to do, so they are shown as the server sent them.
+function shouldSuggestLowerAmount(normalizedReason: string): boolean {
+  if (normalizedReason.includes("minimum") || normalizedReason.includes("maximum")) return false;
+  return (
+    normalizedReason.includes("balance") ||
+    normalizedReason.includes("insufficient") ||
+    normalizedReason.includes("limit") ||
+    normalizedReason.includes("fund")
+  );
+}
+
 // Create payout request
 export async function createPayoutRequest(
   token: string,
@@ -166,7 +178,7 @@ export async function createPayoutRequest(
     if (!response.ok) {
       const apiReason = result.error || result.message || result.data?.message || result.data?.error || `Payout request failed (${response.status})`;
       const normalizedReason = String(apiReason).toLowerCase();
-      if (normalizedReason.includes("balance") || normalizedReason.includes("insufficient") || normalizedReason.includes("limit") || normalizedReason.includes("fund")) {
+      if (shouldSuggestLowerAmount(normalizedReason)) {
         throw new Error(`${apiReason}. Please try a lower amount. If it still fails, try again tomorrow because the Paystack transfer limit may have been reached.`);
       }
       throw new Error(String(apiReason));
@@ -175,7 +187,7 @@ export async function createPayoutRequest(
     if (result.success === false) {
       const apiReason = result.error || result.message || result.data?.message || result.data?.error || "Payout request failed";
       const normalizedReason = String(apiReason).toLowerCase();
-      if (normalizedReason.includes("balance") || normalizedReason.includes("insufficient") || normalizedReason.includes("limit") || normalizedReason.includes("fund")) {
+      if (shouldSuggestLowerAmount(normalizedReason)) {
         throw new Error(`${apiReason}. Please try a lower amount. If it still fails, try again tomorrow because the Paystack transfer limit may have been reached.`);
       }
       throw new Error(String(apiReason));

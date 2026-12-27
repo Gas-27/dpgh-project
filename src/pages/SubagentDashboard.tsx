@@ -9,7 +9,8 @@ import { useState, useEffect, useRef } from "react";
 import { useWalletSync } from "@/hooks/useWalletSync";
 import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
-  import { getWithdrawalPauseMessage } from "@/lib/withdrawalControls";
+  import { fetchWithdrawalLimits, getWithdrawalPauseMessage, validateWithdrawalAmount } from "@/lib/withdrawalControls";
+import WithdrawalLimitsNotice from "@/components/WithdrawalLimitsNotice";
  import { debitOwnWallet, refundFailedOrder, transferToChild, creditUpline, newOrderId } from "@/lib/wallet";
   import PromoCodesPanel from "@/components/PromoCodesPanel";
 import { cachedQuery } from "@/lib/cachedQuery";
@@ -1343,9 +1344,10 @@ const handleSaveStore = async () => {
     
     const amount = parseFloat(withdrawAmount);
     
-    // Validate minimum withdrawal
-    if (amount < 20) {
-      toast({ title: "Error", description: "Minimum withdrawal is GHC 20.00", variant: "destructive" });
+    // Validate against the limits the admin has set
+    const limitMessage = validateWithdrawalAmount(amount, await fetchWithdrawalLimits("subagent"));
+    if (limitMessage) {
+      toast({ title: "Error", description: limitMessage, variant: "destructive" });
       return;
     }
     
@@ -3104,11 +3106,12 @@ handleMobileNumberChange(digits);
                     id="amount"
                     type="number"
                     step="0.01"
-                    placeholder="e.g. 20.00"
+                    placeholder="Enter amount"
                     value={withdrawAmount}
                     onChange={e => setWithdrawAmount(e.target.value)}
                     disabled={hasPendingWithdrawal || !!cooldownTimeRemaining}
                   />
+                  <WithdrawalLimitsNotice role="subagent" />
                 </div>
 
                 <div className="flex gap-2">
@@ -3191,7 +3194,7 @@ handleMobileNumberChange(digits);
                   </p>
                 </div>
 
-                <p className="text-xs text-muted-foreground text-center">Minimum: GHC 20.00 | Processed Instantly</p>
+                <p className="text-xs text-muted-foreground text-center">Processed Instantly</p>
               </div>
             )}
           </CardContent>
