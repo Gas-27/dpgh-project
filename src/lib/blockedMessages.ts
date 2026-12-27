@@ -1,12 +1,14 @@
 export const BLOCKED_NUMBER_MESSAGE =
-  "This number has been associated with fraudulent activity across our networks and cannot make purchases on our system.";
+  "This number is blocked from our system from making or receiving any purchase.";
 export const BANNED_ACCOUNT_MESSAGE =
   "This account has been suspended because it is linked to suspicious or fraudulent activity on site. Please contact support if you believe this is a mistake.";
 export const WALLET_FROZEN_MESSAGE = "This wallet has been frozen. Please contact support.";
 
 const KNOWN_MESSAGES = new Set([BLOCKED_NUMBER_MESSAGE, BANNED_ACCOUNT_MESSAGE, WALLET_FROZEN_MESSAGE]);
 
-const BLOCKED_PATTERN = /fraudulent activity|blocked from using this service|NUMBER_BLOCKED/i;
+// Matches the new wording and every older wording the server may still return.
+const BLOCKED_PATTERN =
+  /fraudulent activity|blocked from using this service|not allowed to make purchases|blocked from our system from making or receiving any purchase|NUMBER_BLOCKED/i;
 const WALLET_HOLD_PATTERN = /wallet is on hold/i;
 const BANNED_PATTERN = /user is banned|\bbanned\b/i;
 
@@ -39,6 +41,15 @@ export function getFriendlyAuthMessage(input: unknown): string | null {
   if (!text || KNOWN_MESSAGES.has(text)) return null;
   if (BANNED_PATTERN.test(text)) return BANNED_ACCOUNT_MESSAGE;
   return getFriendlyBlockedMessage(input);
+}
+
+/** True when a server response body says the phone number is on the blocklist. */
+export function isBlockedNumberBody(body: unknown): boolean {
+  if (!body || typeof body !== "object") return false;
+  const value = body as { blocked?: unknown; error?: unknown; message?: unknown };
+  if (value.blocked === true) return true;
+  const text = [value.error, value.message].filter((part): part is string => typeof part === "string").join(" ");
+  return !!text && !KNOWN_MESSAGES.has(text) && BLOCKED_PATTERN.test(text);
 }
 
 export function friendlyOr(input: unknown, fallback: string): string {
