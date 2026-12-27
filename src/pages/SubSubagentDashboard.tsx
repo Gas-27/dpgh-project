@@ -10,7 +10,8 @@ import { useState, useEffect, useRef } from "react";
 import { useWalletSync } from "@/hooks/useWalletSync";
 import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
-  import { getWithdrawalPauseMessage } from "@/lib/withdrawalControls";
+  import { fetchWithdrawalLimits, getWithdrawalPauseMessage, validateWithdrawalAmount } from "@/lib/withdrawalControls";
+import WithdrawalLimitsNotice from "@/components/WithdrawalLimitsNotice";
 import { debitOwnWallet, refundFailedOrder, creditUpline, newOrderId } from "@/lib/wallet";
    import PromoCodesPanel from "@/components/PromoCodesPanel";
 import { verifyHubtelMsisdn } from "@/services/hubtelService";
@@ -1069,7 +1070,8 @@ const handleSaveStore = async () => {
     }
     const amount = parseFloat(withdrawAmount);
 
-    if (amount < 20) { toast({ title: "Error", description: "Minimum withdrawal is GHC 20.00", variant: "destructive" }); return; }
+    const limitMessage = validateWithdrawalAmount(amount, await fetchWithdrawalLimits("sub_subagent"));
+    if (limitMessage) { toast({ title: "Error", description: limitMessage, variant: "destructive" }); return; }
     if (hasPendingWithdrawal) { toast({ title: "Error", description: "You have a withdrawal in progress. Wait until it completes.", variant: "destructive" }); return; }
     if (amount > availableWalletBalance) { toast({ title: "Error", description: "Insufficient wallet balance", variant: "destructive" }); return; }
     if (!createNewRecipient && !selectedRecipient) { toast({ title: "Select a recipient", variant: "destructive" }); return; }
@@ -2524,7 +2526,8 @@ handleMobileNumberChange(digits);
                   <div className="space-y-3">
                     <div className="space-y-1">
                       <Label>Amount (GHC)</Label>
-                      <Input type="number" step="0.01" placeholder="e.g. 20.00" value={withdrawAmount} onChange={e => setWithdrawAmount(e.target.value)} disabled={hasPendingWithdrawal || !!cooldownTimeRemaining} />
+                      <Input type="number" step="0.01" placeholder="Enter amount" value={withdrawAmount} onChange={e => setWithdrawAmount(e.target.value)} disabled={hasPendingWithdrawal || !!cooldownTimeRemaining} />
+                      <WithdrawalLimitsNotice role="sub_subagent" />
                     </div>
 
                     <div className="flex gap-2">
@@ -2580,7 +2583,7 @@ handleMobileNumberChange(digits);
                       <p className="text-xs text-red-400 font-semibold mb-1">IMPORTANT WARNING</p>
                       <p className="text-xs text-red-300">Once a withdrawal is sent, it CANNOT be reversed. Please double-check the recipient details before confirming.</p>
                     </div>
-                    <p className="text-xs text-muted-foreground text-center">Minimum: GHC 20.00 | Processed Instantly</p>
+                    <p className="text-xs text-muted-foreground text-center">Processed Instantly</p>
                   </div>
                 )}
               </CardContent>

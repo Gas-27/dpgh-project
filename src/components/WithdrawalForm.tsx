@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { getTransferRecipients, getAgentBalance, getSubagentBalance, createPayoutRequest, TransferRecipient, Balance } from "@/lib/withdrawal";
 import { getFriendlyBlockedMessage } from "@/lib/blockedMessages";
-import { getWithdrawalPauseMessage } from "@/lib/withdrawalControls";
+import { fetchWithdrawalLimits, getWithdrawalPauseMessage, validateWithdrawalAmount } from "@/lib/withdrawalControls";
+import WithdrawalLimitsNotice from "@/components/WithdrawalLimitsNotice";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -93,6 +94,11 @@ export default function WithdrawalForm({
       const amountNum = Number(amount);
       if (isNaN(amountNum) || amountNum <= 0) {
         throw new Error("Please enter a valid amount");
+      }
+
+      const limitMessage = validateWithdrawalAmount(amountNum, await fetchWithdrawalLimits(userRole === "agent" ? "agent" : "subagent"));
+      if (limitMessage) {
+        throw new Error(limitMessage);
       }
 
       const availableBalance = balance?.wallet_balance || 0;
@@ -207,6 +213,7 @@ export default function WithdrawalForm({
             <p className="text-xs text-slate-600">
               Available: <span className="font-semibold text-slate-700">GHS {availableBalance.toFixed(2)}</span>
             </p>
+            <WithdrawalLimitsNotice role={userRole === "agent" ? "agent" : "subagent"} className="text-xs text-slate-600" />
           </div>
 
           {error && (
