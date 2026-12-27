@@ -89,7 +89,7 @@ export default function NetworkSubTabs({ value, onChange, packages, className = 
             role="tab"
             aria-selected={selected}
             onClick={() => onChange(option.key)}
-            className={`network-subtab h-8 flex-1 whitespace-nowrap rounded-full border px-3 text-xs font-bold shadow-none transition-colors sm:flex-none sm:px-5 sm:text-sm ${selected ? "network-subtab-active" : "network-tab-inactive"}`}
+            className={`network-subtab h-8 min-w-0 flex-1 whitespace-nowrap rounded-full border px-2 text-[11px] font-bold shadow-none transition-colors min-[400px]:px-3 min-[400px]:text-xs sm:flex-none sm:px-5 sm:text-sm ${selected ? "network-subtab-active" : "network-tab-inactive"}`}
             style={selected ? option.active : undefined}
           >
             {option.label}
