@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { hardenResponse, requireAdmin } from './_lib/auth';
+import { hardenResponse, requireAdmin } from './_lib/auth.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   hardenResponse(res);
