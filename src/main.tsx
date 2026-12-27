@@ -2,6 +2,9 @@ import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
 import { isChunkLoadError, recoverFromStaleBundle } from "@/lib/chunkRecovery";
+import { installBlockedNumberMessage } from "@/lib/blockedInvoke";
+
+installBlockedNumberMessage();
 
 // After a new deployment, an old cached bundle can request chunk files that no
 // longer exist. Safari reports this as "Importing a module script failed.".
