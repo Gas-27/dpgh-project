@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
+import { AdminUssdNetworkVisibility } from "@/components/AdminUssdNetworkVisibility";
 import { USSD_CODES_QUERY_KEY, USSD_PAGE_KEYS, accessMode, dialString, type AccessCodeDisplay } from "@/hooks/useUssdCodes";
 
 const CODE_PATTERN = /^\*[0-9*]+#$/;
@@ -220,6 +221,8 @@ export function AdminUssdControl() {
         </div>
         <Button onClick={addRow}><Plus className="mr-2 h-4 w-4" /> Add USSD code</Button>
       </div>
+
+      <AdminUssdNetworkVisibility />
 
       {rows.map((row, index) => {
         const busy = busyId === row.id;
