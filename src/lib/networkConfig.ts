@@ -14,6 +14,7 @@ export const NETWORK_LABELS: Record<string, string> = {
   airteltigo: "AirtelTigo",
   telecel: "Telecel",
   mtn_special: "MTN Special",
+  mtn_instant: "MTN Instant",
   mtn_bmi: "MTN BMI",
   telecel_special: "Telecel Special",
   mashup: "MTN MashUp",
@@ -97,7 +98,7 @@ export const SPECIAL_STORE_MAX_PROFIT = 2.5;
 /** MTN Special and Telecel Special have locked downstream prices (MashUp has its own tiered rule). */
 export const isPriceLockedSpecialNetwork = (value?: string | null): boolean => {
   const key = normalizeKey(value);
-  return key === "mtn_special" || key === "telecel_special";
+  return key === "mtn_special" || key === "mtn_instant" || key === "telecel_special";
 };
 
 /** True for every network whose subagent / sub-subagent base prices are fixed by default. */
@@ -154,7 +155,7 @@ export const getNetworkLabel = (value?: string | null): string => {
 /** The main tab a network key belongs to (special networks live inside MTN / Telecel). */
 export const getNetworkFamily = (value?: string | null): string => {
   const key = normalizeKey(value);
-  if (key === "mtn_special" || key === "mtn_bmi") return "mtn";
+  if (key === "mtn_special" || key === "mtn_instant" || key === "mtn_bmi") return "mtn";
   if (key === "mtn_express_special") return "mtn_express";
   if (key === "mtn_mashup") return MASHUP_NETWORK_KEY;
   if (key === "telecel_special") return "telecel";
@@ -164,7 +165,8 @@ export const getNetworkFamily = (value?: string | null): string => {
 export const packageMatchesNetwork = (pkgNetwork?: string | null, selectedNetwork?: string | null): boolean => {
   const pkg = normalizeKey(pkgNetwork);
   const selected = normalizeKey(selectedNetwork);
-  if (selected === "mtn_express_special") return pkg === "mtn_special";
+  if (selected === "mtn_express_special") return pkg === "mtn_special" || pkg === "mtn_instant";
+  if (selected === "mtn_special") return pkg === "mtn_special" || pkg === "mtn_instant";
   if (selected === "mashup" || selected === "mtn_mashup") return pkg === "mashup" || pkg === "mtn_mashup";
   if (selected === "airteltigo") return ["airteltigo", "atbigtime", "atbigshare"].includes(pkg);
   return pkg === selected;

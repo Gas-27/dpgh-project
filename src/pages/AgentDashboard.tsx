@@ -102,6 +102,9 @@ import DeliveryProgressCard from "@/components/DeliveryProgressCard";
 import NetworkTabs from "@/components/NetworkTabs";
 import { getOrderProfit } from "@/lib/orderProfit";
 import { getNetworkLabel, getPackageDisplayName, isSpecialNetwork, isMashupNetwork, filterVisiblePackages, MASHUP_MTN_ONLY_MESSAGE, getMashupDefaultStorePrice, getMashupMaxStorePrice, isLockedPricingNetwork, getLockedMaxProfit } from "@/lib/networkConfig";
+import { isMtnInstantNetwork, isSpecialOfferListed } from "@/lib/mtnInstant";
+import { useMtnInstantCheck } from "@/hooks/useMtnInstantCheck";
+import MtnInstantCheckNotice from "@/components/MtnInstantCheckNotice";
 import { useMtnBmiEnabled, isMtnBmiNetwork } from "@/lib/mtnBmi";
 import { isMtnNumber } from "@/lib/phoneUtils";
 import ScheduleDataPurchase from "@/components/ScheduleDataPurchase";
@@ -443,6 +446,8 @@ const AgentDashboard = () => {
   const [buyPkg, setBuyPkg] = useState<DataPackage | null>(null);
   const [buyPhone, setBuyPhone] = useState("");
   const [buyStep, setBuyStep] = useState<"phone" | "confirm">("phone");
+  const buyIsInstant = isMtnInstantNetwork(buyPkg?.network);
+  const buyInstantCheck = useMtnInstantCheck(buyPhone.trim(), buyPkg?.size_gb, buyIsInstant && buyDialogOpen);
   const [showNewNumberWarning, setShowNewNumberWarning] = useState(false);
   const [buyPaymentMethod, setBuyPaymentMethod] = useState<"paystack" | "wallet">("wallet");
   const [buyLoading, setBuyLoading] = useState(false);
@@ -1656,6 +1661,8 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
 
   const handleBuyConfirm = async () => {
     if (!store || !buyPkg) return;
+    // MTN Instant: nothing is charged and no order is created until the number passed the check.
+    if (buyIsInstant && !buyInstantCheck.canPay) return;
     if (isMashupNetwork(buyPkg.network) && !isMtnNumber(buyPhone)) {
       toast({ title: "MTN numbers only", description: MASHUP_MTN_ONLY_MESSAGE, variant: "destructive" });
       return;
@@ -2870,10 +2877,11 @@ return (
                   { key: "airteltigo", label: "AirtelTigo" },
                   { key: "telecel", label: "Telecel" },
                   { key: "mtn_special", label: "MTN Special" },
+                  { key: "mtn_instant", label: "MTN Instant" },
 { key: "mtn_bmi", label: "MTN BMI" },
                   { key: "telecel_special", label: "Telecel Special" },
                   { key: "mashup", label: "MTN MashUp" },
-                ].filter(({ key }) => (bmiEnabled || !isMtnBmiNetwork(key)) && (!isSpecialNetwork(key) || packages.some(p => p.network === key))).map(({ key, label }) => (
+                ].filter(({ key }) => (bmiEnabled || !isMtnBmiNetwork(key)) && (!isSpecialNetwork(key) || packages.some(p => p.network === key)) && isSpecialOfferListed(key, packages)).map(({ key, label }) => (
                   <Button 
                     key={key} 
                     variant={networkFilter === key ? "hero" : "outline"} 
@@ -4095,11 +4103,12 @@ handleMobileNumberChange(digits);
                     { key: "airteltigo", label: "AirtelTigo" },
                     { key: "telecel", label: "Telecel" },
                     { key: "mtn_special", label: "MTN Special" },
+                  { key: "mtn_instant", label: "MTN Instant" },
 { key: "mtn_bmi", label: "MTN BMI" },
                     { key: "telecel_special", label: "Telecel Special" },
                     { key: "mashup", label: "MTN MashUp" },
                     { key: "afa", label: "AFA Registration" },
-                  ].filter(({ key }) => (bmiEnabled || !isMtnBmiNetwork(key)) && (!isSpecialNetwork(key) || packages.some(p => p.network === key))).map(({ key, label }) => (
+                  ].filter(({ key }) => (bmiEnabled || !isMtnBmiNetwork(key)) && (!isSpecialNetwork(key) || packages.some(p => p.network === key)) && isSpecialOfferListed(key, packages)).map(({ key, label }) => (
                     <Button 
                       key={key} 
                       variant={networkFilter === key ? "hero" : "outline"} 
@@ -4787,7 +4796,7 @@ handleMobileNumberChange(digits);
         <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto border-border bg-card">
           <DialogHeader><DialogTitle className="font-display text-xl">{buyPkg?.network === "special-mtn" ? `Buy ${(buyPkg as any).mins || 0} mins + ${buyPkg?.size_gb}GB` : isSpecialNetwork(buyPkg?.network) ? `Buy ${getPackageDisplayName(buyPkg)} ${getNetworkLabel(buyPkg?.network)}` : `Buy ${buyPkg?.size_gb}GB ${buyPkg?.network.toUpperCase()}`}</DialogTitle><DialogDescription>Purchase {buyPkg?.network === "special-mtn" ? "minutes + data" : "data"} at agent price</DialogDescription></DialogHeader>
           {buyStep === "phone" ? (
-            <div className="space-y-4 pt-2"><div className="space-y-2"><Label>Recipient Phone Number (exactly 10 digits)</Label><div><Input type="tel" placeholder="0XX XXX XXXX" maxLength={10} value={buyPhone} onChange={e => setBuyPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} className={`${buyPhone.length > 0 && buyPhone.length < 10 ? "border-red-500 focus-visible:ring-red-500" : ""}`} autoFocus />{buySimLookupLoading && <p className="mt-1 text-xs text-muted-foreground">Checking who this SIM is registered to…</p>}{buySimName && <p className="mt-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs">SIM registered to <span className="font-semibold">{buySimName}</span></p>}{buySimLookupError && <p className="mt-1 text-xs text-muted-foreground">SIM registration lookup unavailable. You can still continue.</p>}</div>{buyPhone.length > 0 && buyPhone.length < 10 && (<p className="text-xs text-red-500">{10 - buyPhone.length} digit{10 - buyPhone.length !== 1 ? "s" : ""} remaining</p>)}<NetworkIndicator phone={buyPhone} /></div><WhatsAppChannelCard /><Button variant="hero" className="w-full" onClick={async () => { if (!isValidPhoneLength(buyPhone)) { toast({ title: "Phone number must be exactly 10 digits", variant: "destructive" }); return; } const detected = detectNetwork(buyPhone); if ((buyPkg?.network === "mtn_mashup" || buyPkg?.network === "mashup") && detected !== "mtn") { toast({ title: "MTN Only", description: `This package is only available for MTN numbers. This appears to be ${detected.toUpperCase()}.`, variant: "destructive" }); return; } if (buyPkg?.network && buyPkg.network !== "mtn_mashup" && buyPkg.network !== "mashup" && !phoneMatchesNetwork(buyPhone, buyPkg?.network || "")) { toast({ title: "Network mismatch", description: `This phone number appears to be ${detected.toUpperCase()}, but you selected ${buyPkg?.network.toUpperCase()} package`, variant: "destructive" }); return; } const isMTNPackage = buyPkg?.network === "mtn" || buyPkg?.network === "mtn_express"; if (isMTNPackage) { const { count } = await supabase.from("orders").select("id", { count: "exact", head: true }).eq("customer_number", buyPhone.trim()); if ((count ?? 0) === 0 && !(await isNumberSubmittedForApproval(buyPhone))) { setShowNewNumberWarning(true); return; } } setBuyStep("confirm"); }}>Continue</Button></div>
+            <div className="space-y-4 pt-2"><div className="space-y-2"><Label>Recipient Phone Number (exactly 10 digits)</Label><div><Input type="tel" placeholder="0XX XXX XXXX" maxLength={10} value={buyPhone} onChange={e => setBuyPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} className={`${buyPhone.length > 0 && buyPhone.length < 10 ? "border-red-500 focus-visible:ring-red-500" : ""}`} autoFocus />{buySimLookupLoading && <p className="mt-1 text-xs text-muted-foreground">Checking who this SIM is registered to…</p>}{buySimName && <p className="mt-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs">SIM registered to <span className="font-semibold">{buySimName}</span></p>}{buySimLookupError && <p className="mt-1 text-xs text-muted-foreground">SIM registration lookup unavailable. You can still continue.</p>}{buyIsInstant && <MtnInstantCheckNotice state={buyInstantCheck.state} onRetry={buyInstantCheck.retry} />}</div>{buyPhone.length > 0 && buyPhone.length < 10 && (<p className="text-xs text-red-500">{10 - buyPhone.length} digit{10 - buyPhone.length !== 1 ? "s" : ""} remaining</p>)}<NetworkIndicator phone={buyPhone} /></div><WhatsAppChannelCard /><Button variant="hero" className="w-full" onClick={async () => { if (!isValidPhoneLength(buyPhone)) { toast({ title: "Phone number must be exactly 10 digits", variant: "destructive" }); return; } const detected = detectNetwork(buyPhone); if ((buyPkg?.network === "mtn_mashup" || buyPkg?.network === "mashup") && detected !== "mtn") { toast({ title: "MTN Only", description: `This package is only available for MTN numbers. This appears to be ${detected.toUpperCase()}.`, variant: "destructive" }); return; } if (buyPkg?.network && buyPkg.network !== "mtn_mashup" && buyPkg.network !== "mashup" && !phoneMatchesNetwork(buyPhone, buyPkg?.network || "")) { toast({ title: "Network mismatch", description: `This phone number appears to be ${detected.toUpperCase()}, but you selected ${buyPkg?.network.toUpperCase()} package`, variant: "destructive" }); return; } const isMTNPackage = buyPkg?.network === "mtn" || buyPkg?.network === "mtn_express"; if (isMTNPackage) { const { count } = await supabase.from("orders").select("id", { count: "exact", head: true }).eq("customer_number", buyPhone.trim()); if ((count ?? 0) === 0 && !(await isNumberSubmittedForApproval(buyPhone))) { setShowNewNumberWarning(true); return; } } setBuyStep("confirm"); }} disabled={buyIsInstant && !buyInstantCheck.canPay}>Continue</Button></div>
           ) : (
             <div className="space-y-4 pt-2"><div className="rounded-xl border border-border bg-secondary/50 p-4 space-y-3">
               <>
@@ -4803,7 +4812,7 @@ handleMobileNumberChange(digits);
                     >
                       Add Fund
                     </button>
-                  </div></div></div><WhatsAppChannelCard buttonLabel="Join Now" /><div className="flex gap-3"><Button variant="outline" className="flex-1" onClick={() => setBuyStep("phone")} disabled={buyLoading}>Back</Button><Button variant="hero" className="flex-1" onClick={handleBuyConfirm} disabled={buyLoading}>{buyLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-1" />Processing...</> : "Confirm Purchase"}</Button></div></div>
+                  </div></div></div><WhatsAppChannelCard buttonLabel="Join Now" /><div className="flex gap-3"><Button variant="outline" className="flex-1" onClick={() => setBuyStep("phone")} disabled={buyLoading}>Back</Button><Button variant="hero" className="flex-1" onClick={handleBuyConfirm} disabled={buyLoading || (buyIsInstant && !buyInstantCheck.canPay)}>{buyLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-1" />Processing...</> : "Confirm Purchase"}</Button></div></div>
           )}
         </DialogContent>
       </Dialog>

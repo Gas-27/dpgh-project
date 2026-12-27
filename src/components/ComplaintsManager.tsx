@@ -82,6 +82,7 @@ const orderPackageLabel = (order?: Complaint["orders"]) => {
 const networkName = (network?: string) => {
   switch ((network || "").toLowerCase()) {
     case "mtn_special": return getNetworkLabel("mtn_special");
+    case "mtn_instant": return getNetworkLabel("mtn_instant");
     case "telecel_special": return getNetworkLabel("telecel_special");
     case "mtn": return "MTN";
     case "mtn_express": return "MTN Express";
@@ -1029,6 +1030,7 @@ function ComplaintsTable({
             <option value="airteltigo">AirtelTigo</option>
             <option value="atbigtime">AT BigTime</option>
             <option value="mtn_special">MTN Special</option>
+            <option value="mtn_instant">MTN Instant</option>
             <option value="telecel_special">Telecel Special</option>
           </select>
         </div>

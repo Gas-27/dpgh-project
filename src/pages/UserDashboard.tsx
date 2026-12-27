@@ -91,6 +91,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SHOW_USSD } from "@/lib/ussdVisibility";
 import { UssdCodesBlock } from "@/components/UssdCodesBlock";
 import { getNetworkLabel, getPackageDisplayName, getOrderPackageName, isSpecialNetwork, packageMatchesNetwork } from "@/lib/networkConfig";
+import { filterPackagesForNetwork, isMtnInstantNetwork } from "@/lib/mtnInstant";
+import { useMtnInstantCheck } from "@/hooks/useMtnInstantCheck";
+import MtnInstantCheckNotice from "@/components/MtnInstantCheckNotice";
 import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
 interface DataPackage {
@@ -212,6 +215,8 @@ const UserDashboard = () => {
   const [buySimName, setBuySimName] = useState<string | null>(null);
   const [buySimLookupLoading, setBuySimLookupLoading] = useState(false);
   const [buySimLookupError, setBuySimLookupError] = useState(false);
+  const buyIsInstant = isMtnInstantNetwork(buyPkg?.network);
+  const buyInstantCheck = useMtnInstantCheck(buyPhone.trim(), buyPkg?.size_gb, buyIsInstant && buyDialogOpen);
   const [topupReference, setTopupReference] = useState<string>("");
   const [apiTopupReference, setApiTopupReference] = useState<string>("");
   const [showApiWalletTopup, setShowApiWalletTopup] = useState(false);
@@ -915,6 +920,8 @@ const UserDashboard = () => {
 
   const handleBuyConfirm = async () => {
     if (!buyPkg || !effectiveUserId) return;
+    // MTN Instant: nothing is charged and no order is created until the number passed the check.
+    if (buyIsInstant && !buyInstantCheck.canPay) return;
     setBuyLoading(true);
     try {
       await assertNumbersNotBlocked([buyPhone]);
@@ -1595,8 +1602,7 @@ case "api-key":
 
           {/* Packages Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-6">
-            {packages
-              .filter((pkg) => packageMatchesNetwork(pkg.network, networkFilter))
+            {filterPackagesForNetwork(packages, networkFilter, packageMatchesNetwork)
               .map(pkg => (
                 <Card key={pkg.id} className={`border-0 bg-[#2f176d] text-white shadow-none ${pkg.active ? "" : "opacity-50"}`}>
                   <CardContent className="flex flex-col items-center gap-2 px-4 py-5 text-center">
@@ -2273,7 +2279,7 @@ case "api-key":
                 </CardContent>
               </Card>
             ) : (
-              packages.filter((pkg) => packageMatchesNetwork(pkg.network, networkFilter)).map((pkg) => {
+              filterPackagesForNetwork(packages, networkFilter, packageMatchesNetwork).map((pkg) => {
                 const apiPrice = Number(pkg.api_price || pkg.agent_price || pkg.price);
                 return (
                   <Card key={pkg.id} className="border-slate-700/50 bg-slate-900/5 hover:border-slate-600/50 transition-all">
@@ -2286,7 +2292,7 @@ case "api-key":
                 );
               })
             )}
-            {networkFilter !== "afa" && packages.filter((pkg) => packageMatchesNetwork(pkg.network, networkFilter)).length === 0 && (
+            {networkFilter !== "afa" && filterPackagesForNetwork(packages, networkFilter, packageMatchesNetwork).length === 0 && (
               <div className="col-span-full text-center py-8 text-muted-foreground">
                 No packages available for {networkFilter === "airteltigo" ? "AirtelTigo" : networkFilter === "mtn" ? "MTN" : "Telecel"}.
               </div>
@@ -3183,6 +3189,7 @@ return (
                 {buySimLookupLoading && <p className="text-xs text-muted-foreground mt-1">Checking who this SIM is registered to…</p>}
                 {buySimName && <p className="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs mt-2">SIM registered to <span className="font-semibold">{buySimName}</span></p>}
                 {buySimLookupError && <p className="text-xs text-muted-foreground mt-1">SIM registration lookup unavailable. You can still continue.</p>}
+                {buyIsInstant && <MtnInstantCheckNotice state={buyInstantCheck.state} onRetry={buyInstantCheck.retry} />}
               </div>
 
               {/* Network provider debt warning — shown before payment selection */}
@@ -3257,6 +3264,7 @@ return (
                   }
                   setBuyStep("confirm");
                 }}
+                disabled={buyIsInstant && !buyInstantCheck.canPay}
                 className="w-full"
               >
                 Continue
@@ -3286,7 +3294,7 @@ return (
                 </Button>
                 <Button
                   onClick={handleBuyConfirm}
-                  disabled={buyLoading}
+                  disabled={buyLoading || (buyIsInstant && !buyInstantCheck.canPay)}
                   className="flex-1"
                 >
                   {buyLoading ? "Processing..." : "Confirm Purchase"}

@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { useMtnBmiEnabled } from "@/lib/mtnBmi";
 import { getActiveSpecialNetworks, getNetworkFamily } from "@/lib/networkConfig";
+import { getSpecialOfferLabel, resolveSelectedNetwork, shouldOfferSpecialTab, shouldShowOnlyInstant } from "@/lib/mtnInstant";
 
 type PackageLike = { network?: string | null; active?: boolean | null };
 
@@ -51,10 +52,19 @@ export default function NetworkSubTabs({ value, onChange, packages, className = 
   if (!config) return null;
 
   const activeSpecials: string[] = getActiveSpecialNetworks(packages).filter((key) => key !== "mtn_bmi" || bmiEnabled);
-  const options = config.filter((option) => !option.requires || activeSpecials.includes(option.requires));
+  const isMtnBase = family === "mtn" || family === "mtn_express";
+  const options = config
+    .filter((option) => {
+      if (isMtnBase) {
+        if (option.key === family) return !shouldShowOnlyInstant(packages, family);
+        if (option.requires === "mtn_special") return shouldOfferSpecialTab(packages, family);
+      }
+      return !option.requires || activeSpecials.includes(option.requires);
+    })
+    .map((option) => (isMtnBase && option.requires === "mtn_special" ? { ...option, label: getSpecialOfferLabel(packages) } : option));
   if (options.length < 2) return null;
 
-  const currentKey = value === "mtn_mashup" ? "mashup" : value;
+  const currentKey = resolveSelectedNetwork(value === "mtn_mashup" ? "mashup" : value, packages);
 
   return (
     <div className={`flex w-full items-center justify-center gap-2 ${className}`} role="tablist" aria-label={options.map((o) => o.label).join(", ")}>

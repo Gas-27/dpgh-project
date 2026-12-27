@@ -60,10 +60,11 @@ import { Label } from "@/components/ui/label";
 import { normalizeOrderStatus, orderStatusLabel } from "@/utils/orderStatus";
 import { useOrderStatusRefresh } from "@/hooks/useOrderStatusRefresh";
 import { filterVisiblePackages, getNetworkFamily, getNetworkLabel, getPackageDisplayName, isSpecialNetwork, packageMatchesNetwork } from "@/lib/networkConfig";
+import { filterPackagesForNetwork } from "@/lib/mtnInstant";
 import { scrubProviderNames } from "@/lib/scrubProviderNames";
 
 // ──────────────────────────────────────────────────────────── Types ─────
-type Network = "mtn" | "mtn_express" | "airteltigo" | "telecel" | "mtn_special" | "mtn_bmi" | "telecel_special" | "mashup" | "mtn_express_special";
+type Network = "mtn" | "mtn_express" | "airteltigo" | "telecel" | "mtn_special" | "mtn_bmi" | "telecel_special" | "mashup" | "mtn_express_special" | "mtn_instant";
 
 interface DataPackage {
   id: string;
@@ -124,6 +125,7 @@ const networkConfig: Record<Network, { label: string; color: string }> = {
   telecel_special: { label: "Telecel Special", color: "text-red-400" },
   mashup: { label: "MTN MashUp", color: "text-orange-400" },
   mtn_express_special: { label: "MTN Special", color: "text-yellow-400" },
+  mtn_instant: { label: "MTN Instant", color: "text-yellow-400" },
 };
 
 const SPIN_COOLDOWN_MS = 8 * 60 * 60 * 1000;
@@ -245,7 +247,7 @@ const OrderTrackingCard = ({ order, toast, onReportClick }: { order: Order; toas
     note = order.network === "mtn" ? "Check your MTNUP2U and MTN messages."
       : order.network === "airteltigo" ? "Check your AirtelTigo iShare and BigTime messages."
         : order.network === "telecel" || order.network === "telecel_special" ? "Check your Telecel messages."
-          : order.network === "mtn_special" ? "Check your MTN messages." : "Check your messages.";
+          : (order.network === "mtn_special" || order.network === "mtn_instant") ? "Check your MTN messages." : "Check your messages.";
   } else if ((orderStatus === "waiting" || orderStatus === "in-queue")) {
     const net = (order.network || "").toLowerCase();
     const isNonMtn = net === "telecel" || net === "telecel_special" || net === "airteltigo" || net === "at-bigtime" || net === "at bigtime" || net === "atbigtime";
@@ -1233,7 +1235,7 @@ const Packages = () => {
   const [showAgentPrice, setShowAgentPrice] = useState(true);
   const [selectedNetwork, setSelectedNetwork] = useState<Network>(() => {
     const n = searchParams.get("network");
-    return n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "mtn_bmi" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special" ? n : "mtn";
+    return n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "mtn_bmi" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special" || n === "mtn_instant" ? n : "mtn";
   });
   const [telecelPackageTab, setTelecelPackageTab] = useState<"cheap" | "special">("cheap");
   const [loading, setLoading] = useState(true);
@@ -1444,14 +1446,14 @@ const Packages = () => {
   // Fetch Special MTN Mashup pricing
   useEffect(() => {
     const n = searchParams.get("network");
-    if (n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "mtn_bmi" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special") setSelectedNetwork(n as Network);
+    if (n === "mtn" || n === "mtn_express" || n === "airteltigo" || n === "telecel" || n === "mtn_special" || n === "mtn_bmi" || n === "telecel_special" || n === "mashup" || n === "mtn_express_special" || n === "mtn_instant") setSelectedNetwork(n as Network);
   }, [searchParams]);
 
   useEffect(() => {
     if (!bmiEnabled && selectedNetwork === "mtn_bmi") setSelectedNetwork("mtn");
   }, [bmiEnabled, selectedNetwork]);
 
-  const filtered = useMemo(() => filterMtnBmi(packages, bmiEnabled).filter((pkg) => packageMatchesNetwork(pkg.network, selectedNetwork)), [packages, selectedNetwork, bmiEnabled]);
+  const filtered = useMemo(() => filterPackagesForNetwork(filterMtnBmi(packages, bmiEnabled), selectedNetwork, packageMatchesNetwork), [packages, selectedNetwork, bmiEnabled]);
 
 const searchOrders = async (input?: string) => {
   const searchTerm = input ?? searchQuery;

@@ -21,6 +21,9 @@ import { detectNetwork, isMtnNumber, phoneMatchesNetwork } from "@/lib/phoneUtil
 import { getNetworkLabel, isMashupNetwork, isSpecialNetwork, MASHUP_MTN_ONLY_MESSAGE } from "@/lib/networkConfig";
 import { isNumberSubmittedForApproval } from "@/lib/numberApprovalCheck";
 import { verifyHubtelMsisdn } from "@/services/hubtelService";
+import { isMtnInstantNetwork } from "@/lib/mtnInstant";
+import { useMtnInstantCheck } from "@/hooks/useMtnInstantCheck";
+import MtnInstantCheckNotice from "@/components/MtnInstantCheckNotice";
 
 interface PaymentDialogProps {
   open?: boolean;
@@ -105,7 +108,8 @@ const PaymentDialog = ({
   const actualPackageId = packageId || pkg?.id || "";
   const actualStoreId = agentStoreId || storeId || "";
 
-
+  const isInstantPackage = isMtnInstantNetwork(network);
+  const instantCheck = useMtnInstantCheck(phone, packageInfo?.size_gb, isInstantPackage && isDialogOpen);
 
   const continueButtonRef = useRef<HTMLButtonElement>(null);
   const phoneInputRef = useRef<HTMLInputElement>(null);
@@ -300,6 +304,9 @@ const PaymentDialog = ({
   const handlePay = async () => {
     // Clear any previous errors
     setPaymentError(null);
+
+    // MTN Instant: payment may start only after the number passed the check for this exact package.
+    if (isInstantPackage && !instantCheck.canPay) return;
     
     // Validate package ID before proceeding
     if (!actualPackageId) {
@@ -495,7 +502,7 @@ const PaymentDialog = ({
     onOpenChange(val);
   };
 
-  const isContinueDisabled = checking || !isPhoneValid(phone);
+  const isContinueDisabled = checking || !isPhoneValid(phone) || (isInstantPackage && !instantCheck.canPay);
 
   useEffect(() => {
     if (open && step === "phone") {
@@ -664,6 +671,7 @@ const PaymentDialog = ({
                     </p>
                   )}
                   <NetworkIndicator phone={phone} />
+                  {isInstantPackage && <MtnInstantCheckNotice state={instantCheck.state} onRetry={instantCheck.retry} />}
                 </div>
 
                 <Button
@@ -777,7 +785,7 @@ const PaymentDialog = ({
                     variant="hero"
                     className="flex-1"
                     onClick={handlePay}
-                    disabled={loading}
+                    disabled={loading || (isInstantPackage && !instantCheck.canPay)}
                   >
                     {loading ? (
                       <>
