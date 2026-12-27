@@ -9,11 +9,14 @@ import {
   getSpecialOfferKey,
   instantCheckKey,
   interpretInstantCheck,
+  isMtnFamilySelection,
   resolveSelectedNetwork,
+  shouldOfferBundlesTab,
   shouldOfferSpecialTab,
   shouldShowOnlyInstant,
+  toPriceNetworkKey,
 } from "@/lib/mtnInstant";
-import { packageMatchesNetwork } from "@/lib/networkConfig";
+import { getNetworkFamily, packageMatchesNetwork } from "@/lib/networkConfig";
 
 const pkg = (network: string, size_gb: number, active: boolean, price = 5) => ({ network, size_gb, active, price });
 
@@ -69,19 +72,22 @@ describe("cheap bundles off", () => {
     expect(shouldShowOnlyInstant(all, "mtn_express")).toBe(false);
   });
 
-  it("shows only MTN Instant on the tab and hides the choice", () => {
+  it("lists only MTN Instant, and still offers the Instant tab even as the only option", () => {
     const all = [...bundlesOff, ...special, ...instantOn];
     expect(resolveSelectedNetwork("mtn", all)).toBe("mtn_special");
     const shown = filterPackagesForNetwork(all, "mtn", packageMatchesNetwork);
     expect(shown.map((p) => p.network)).toEqual(["mtn_instant"]);
-    expect(shouldOfferSpecialTab(all, "mtn")).toBe(false);
+    expect(shouldOfferSpecialTab(all, "mtn")).toBe(true);
+    expect(shouldOfferBundlesTab(all, "mtn")).toBe(false);
   });
 
-  it("shows both again when a cheap bundle is switched on", () => {
+  it("offers both tabs when a cheap bundle is switched on, and Instant stays the default", () => {
     const all = [pkg("mtn", 1, true), pkg("mtn", 2, false), ...instantOn];
     expect(shouldShowOnlyInstant(all, "mtn")).toBe(false);
-    expect(resolveSelectedNetwork("mtn", all)).toBe("mtn");
+    expect(resolveSelectedNetwork("mtn", all)).toBe("mtn_special");
+    expect(resolveSelectedNetwork("mtn_bundles", all)).toBe("mtn");
     expect(shouldOfferSpecialTab(all, "mtn")).toBe(true);
+    expect(shouldOfferBundlesTab(all, "mtn")).toBe(true);
   });
 
   it("does not hide cheap bundles when MTN Instant has nothing active", () => {
@@ -131,5 +137,99 @@ describe("pay is disabled unless can_buy is true", () => {
     expect(canPayBulkAfterCheck(interpretInstantCheck(key2, { can_buy: false, code: "NOT_ELIGIBLE", numbers: ["0241111111"] }), list)).toBe(false);
     expect(canPayBulkAfterCheck(interpretInstantCheck(key2, { can_buy: true }), [list[0]])).toBe(false);
     expect(canPayBulkAfterCheck(interpretInstantCheck(key2, { can_buy: true }), [])).toBe(false);
+  });
+});
+
+const listed = (all: ReturnType<typeof pkg>[], key: string) =>
+  filterPackagesForNetwork(all, key, packageMatchesNetwork).map((p) => `${p.network}:${p.size_gb}`);
+
+describe("MTN Instant is the first and default sub-tab", () => {
+  // MTN: every normal bundle off. MTN Express: one bundle on, one off.
+  const partlyOn = [
+    pkg("mtn", 1, false),
+    pkg("mtn", 2, false),
+    pkg("mtn_express", 1, true),
+    pkg("mtn_express", 2, false),
+    ...instantOn,
+  ];
+
+  it("MTN all off: the Instant tab is always offered, the Bundles tab is hidden", () => {
+    expect(shouldOfferSpecialTab(partlyOn, "mtn")).toBe(true);
+    expect(shouldOfferBundlesTab(partlyOn, "mtn")).toBe(false);
+  });
+
+  it("MTN all off: opening or tapping MTN lists MTN Instant straight away", () => {
+    expect(listed(partlyOn, "mtn")).toEqual(["mtn_instant:1"]);
+    expect(listed(partlyOn, "mtn_special")).toEqual(["mtn_instant:1"]);
+  });
+
+  it("MTN all off: the switched-off bundles are never listed to buyers", () => {
+    expect(listed(partlyOn, "mtn_bundles")).toEqual(["mtn_instant:1"]);
+    expect(listed(partlyOn, "mtn").some((k) => k.startsWith("mtn:"))).toBe(false);
+  });
+
+  it("MTN Express partly on: Instant first and default, Bundles second", () => {
+    expect(shouldOfferSpecialTab(partlyOn, "mtn_express")).toBe(true);
+    expect(shouldOfferBundlesTab(partlyOn, "mtn_express")).toBe(true);
+    expect(listed(partlyOn, "mtn_express")).toEqual(["mtn_instant:1"]);
+  });
+
+  it("MTN Express partly on: tapping Bundles lists the normal bundles and stays there", () => {
+    const shown = listed(partlyOn, "mtn_express_bundles");
+    expect(shown).toEqual(["mtn_express:1", "mtn_express:2"]);
+    expect(resolveSelectedNetwork("mtn_express_bundles", partlyOn)).toBe("mtn_express");
+  });
+
+  it("both on: Instant is the default and Bundles lists the normal bundles", () => {
+    expect(shouldOfferBundlesTab(bundlesOn, "mtn")).toBe(true);
+    const all = [...bundlesOn, ...instantOn];
+    expect(listed(all, "mtn")).toEqual(["mtn_instant:1"]);
+    expect(listed(all, "mtn_express")).toEqual(["mtn_instant:1"]);
+    expect(listed(all, "mtn_bundles")).toEqual(["mtn:1"]);
+    expect(listed(all, "mtn_express_bundles")).toEqual(["mtn_express:1"]);
+  });
+
+  it("MTN Instant off: everything works as before", () => {
+    const all = [...bundlesOn, ...special, ...instantOff];
+    expect(resolveSelectedNetwork("mtn", all)).toBe("mtn");
+    expect(listed(all, "mtn")).toEqual(["mtn:1"]);
+    expect(listed(all, "mtn_bundles")).toEqual(["mtn:1"]);
+    expect(listed(all, "mtn_express")).toEqual(["mtn_express:1"]);
+    expect(shouldOfferBundlesTab(all, "mtn")).toBe(true);
+    expect(shouldOfferBundlesTab([...bundlesOff, ...instantOff], "mtn")).toBe(true);
+    expect(shouldOfferSpecialTab(bundlesOn, "mtn")).toBe(false);
+    expect(listed([...bundlesOff, ...instantOff], "mtn").every((k) => !k.startsWith("mtn_instant"))).toBe(true);
+  });
+});
+
+describe("bundles keys are page state only", () => {
+  it("map to their network family", () => {
+    expect(getNetworkFamily("mtn_bundles")).toBe("mtn");
+    expect(getNetworkFamily("mtn_express_bundles")).toBe("mtn_express");
+    expect(isMtnFamilySelection("mtn_bundles")).toBe(true);
+    expect(isMtnFamilySelection("mtn_express_bundles")).toBe(true);
+  });
+
+  it("match only the packages of their own network", () => {
+    expect(packageMatchesNetwork("mtn", "mtn_bundles")).toBe(true);
+    expect(packageMatchesNetwork("mtn_express", "mtn_bundles")).toBe(false);
+    expect(packageMatchesNetwork("mtn_express", "mtn_express_bundles")).toBe(true);
+    expect(packageMatchesNetwork("mtn", "mtn_express_bundles")).toBe(false);
+  });
+
+  it("never become a package network: listed packages keep their own network", () => {
+    const all = [...bundlesOn, ...instantOn];
+    for (const key of ["mtn", "mtn_bundles", "mtn_express", "mtn_express_bundles", "mtn_special"]) {
+      for (const p of filterPackagesForNetwork(all, key, packageMatchesNetwork)) {
+        expect(["mtn", "mtn_express", "mtn_instant"]).toContain(p.network);
+      }
+    }
+  });
+
+  it("price lists use the real network, and MTN Instant while it is on sale", () => {
+    expect(toPriceNetworkKey("mtn_bundles", instantOn)).toBe("mtn");
+    expect(toPriceNetworkKey("mtn_express_bundles", instantOn)).toBe("mtn_express");
+    expect(toPriceNetworkKey("mtn_special", instantOn)).toBe("mtn_instant");
+    expect(toPriceNetworkKey("mtn_special", instantOff)).toBe("mtn_special");
   });
 });

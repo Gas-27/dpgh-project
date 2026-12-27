@@ -21,7 +21,7 @@ import { detectNetwork, isMtnNumber, phoneMatchesNetwork } from "@/lib/phoneUtil
 import { getNetworkLabel, isMashupNetwork, isSpecialNetwork, MASHUP_MTN_ONLY_MESSAGE } from "@/lib/networkConfig";
 import { isNumberSubmittedForApproval } from "@/lib/numberApprovalCheck";
 import { verifyHubtelMsisdn } from "@/services/hubtelService";
-import { isMtnInstantNetwork } from "@/lib/mtnInstant";
+import { isMtnFamilySelection, isMtnInstantNetwork } from "@/lib/mtnInstant";
 import { useMtnInstantCheck } from "@/hooks/useMtnInstantCheck";
 import MtnInstantCheckNotice from "@/components/MtnInstantCheckNotice";
 
@@ -104,7 +104,8 @@ const PaymentDialog = ({
   const bundleCategory = pkg?.bundle_category || (bundleIdLower.includes("midnight") ? "Midnight Bundle" : bundleIdLower.includes("kokrokoo") ? "Kokrokoo Bundle" : bundleIdLower.includes("social") ? "Social Media Bundle" : bundleIdLower.includes("video") ? "Video Bundle" : bundleIdLower.includes("idd") ? "IDD Bundle" : "Data Bundle");
   const displayPackageName = packageName || pkg?.bundle_api_name || pkg?.bundle_name || pkg?.package_name || pkg?.name || pkg?.title || (pkg ? ((pkg.network === "mtn_mashup" || isSpecialNetwork(pkg.network)) && pkg.size_gb_text ? pkg.size_gb_text : `${pkg.size_gb}GB`) : "");
   const packageInfo = pkg;
-  const network = networkProp || pkg?.network || "";
+  // A page tab key (mtn, mtn_bundles, mtn_express_bundles, ...) is never a real network: the package's own network wins.
+  const network = (pkg?.network && (!networkProp || isMtnFamilySelection(networkProp)) ? pkg.network : networkProp) || pkg?.network || "";
   const actualPackageId = packageId || pkg?.id || "";
   const actualStoreId = agentStoreId || storeId || "";
 

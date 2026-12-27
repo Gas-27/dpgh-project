@@ -192,8 +192,8 @@ interface Notification {
 // HELPERS
 // ──────────────────���──────────────────────────────────────────────────────────
 const formatNetworkName = (network: string) => {
-  if (network === "mtn") return "MTN";
-  if (network === "mtn_express") return "MTN Express";
+  if (network === "mtn" || network === "mtn_bundles") return "MTN";
+  if (network === "mtn_express" || network === "mtn_express_bundles") return "MTN Express";
   if (network === "mtn_mashup") return "MTN Special Mashup";
   if (network === "airteltigo") return "AirtelTigo";
   if (network === "telecel") return "Telecel";
@@ -213,7 +213,7 @@ const copyToClipboard = async (text: string, toast: any) => {
 // Note: getStoreNameFromSubdomain and slugify are now imported from @/utils/storeUtils
 
 const getNetworkLabelColor = (network: string) => {
-  const colors: Record<string, string> = { mtn: "#fbbf24", mtn_express: "#f59e0b", airteltigo: "#60a5fa", telecel: "#f87171", mtn_special: "#fbbf24", telecel_special: "#f87171", mashup: "#fb923c" };
+  const colors: Record<string, string> = { mtn: "#fbbf24", mtn_bundles: "#fbbf24", mtn_express: "#f59e0b", mtn_express_bundles: "#f59e0b", mtn_instant: "#fbbf24", mtn_express_special: "#fbbf24", airteltigo: "#60a5fa", telecel: "#f87171", mtn_special: "#fbbf24", telecel_special: "#f87171", mashup: "#fb923c" };
   return colors[network] || "#ffffff";
 };
 
