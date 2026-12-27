@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
+import { BLOCKED_NUMBER_MESSAGE } from "@/lib/blockedMessages";
 
-export const BLOCKED_NUMBER_MESSAGE =
-  "This number has been associated with fraudulent activity across our networks and cannot make purchases on our system.";
+export { BLOCKED_NUMBER_MESSAGE };
 
 export async function assertNumbersNotBlocked(phones: (string | null | undefined)[]): Promise<void> {
   const cleaned = Array.from(
