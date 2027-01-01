@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useWalletSync } from "@/hooks/useWalletSync";
 import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
+import { checkWalletPurchase } from "@/lib/walletCheck";
 import { openGameHubIfAvailable } from "@/lib/tabControls";
 import { debitOwnWallet, refundFailedOrder, newOrderId } from "@/lib/wallet";
 import SocialBoostApiCatalog from "@/components/SocialBoostApiCatalog";
@@ -946,8 +947,9 @@ const UserDashboard = () => {
       }
 
       if (buyPaymentMethod === "wallet") {
-        if (normalWallet < price) {
-          toast({ title: "Insufficient balance", variant: "destructive" });
+        const walletCheck = checkWalletPurchase({ balance: normalWallet, price });
+        if (!walletCheck.ok) {
+          toast({ title: walletCheck.title, description: walletCheck.description, variant: "destructive" });
           setBuyLoading(false);
           return;
         }
