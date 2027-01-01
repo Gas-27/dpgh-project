@@ -90,19 +90,27 @@ export const isMtnFamilySelection = (selected: string): boolean => {
   return baseOf(key) !== null || key === "mtn_special" || key === "mtn_express_special" || key === MTN_INSTANT_KEY || key === "mtn_bmi";
 };
 
+/** True when the network has at least one normal bundle switched on. Empty while packages are loading. */
+export const hasActiveBundles = (packages: PackageLike[] | null | undefined, base: MtnBaseNetwork): boolean =>
+  (packages ?? []).some((pkg) => normalizeKey(pkg.network) === base && pkg.active === true);
+
 /**
  * Maps the selected network to the network whose packages must be listed.
- * - While MTN Instant has a sellable package, the base tab (mtn, mtn_express) defaults to it.
- *   The explicit bundles key always lists the normal bundles, also when every one of them is off.
- * - While MTN Instant has none, everything works as before: the base tab lists the normal bundles.
- * - The special tab keys (mtn_special, mtn_express_special) list whichever special product is on offer.
+ * - The base tab (mtn, mtn_express) defaults to the normal bundles while the network has an active one.
+ *   When every bundle is off it falls back to MTN Instant, if that has a sellable package, so the buyer
+ *   never lands on an empty tab. With neither, it lists the normal bundles as before.
+ * - The decision is made from the packages on every render and is never stored, so it cannot be
+ *   fixed wrongly while the packages are still loading.
+ * - The explicit bundles key always lists the normal bundles, also when every one of them is off.
+ * - The special tab keys (mtn_special, mtn_express_special) and mtn_instant list whichever special product is on offer.
  */
 export const resolveSelectedNetwork = (selected: string, packages: PackageLike[] | null | undefined): string => {
   const key = normalizeKey(selected);
   const base = baseOf(key);
   if (base) {
-    if (!hasSellableInstant(packages)) return base;
-    return key === base ? specialKeyFor(base) : base;
+    if (key !== base) return base;
+    if (hasActiveBundles(packages, base)) return base;
+    return hasSellableInstant(packages) ? specialKeyFor(base) : base;
   }
   if (key === MTN_INSTANT_KEY) return "mtn_special";
   return key;
