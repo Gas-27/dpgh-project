@@ -24,6 +24,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
+import { checkWalletPurchase } from "@/lib/walletCheck";
 import { getFriendlyBlockedMessage } from "@/lib/blockedMessages";
 
 type Mode = "instant" | "services";
@@ -587,10 +588,11 @@ const lookupNumber = isEcg ? (isValidEcgMeter ? trimmedAccount : trimmedEcgPhone
       if (!balanceError && freshStore)
         currentWalletBalance = Number(freshStore.wallet_balance ?? 0);
     }
-    if (walletOnly && Number(purchaseAmount) > currentWalletBalance) {
+    const walletCheck = checkWalletPurchase({ balance: currentWalletBalance, price: purchaseAmount });
+    if (walletOnly && !walletCheck.ok) {
       toast({
-        title: "Insufficient wallet balance",
-        description: `Your wallet has GHC ${currentWalletBalance.toFixed(2)} available.`,
+        title: walletCheck.title,
+        description: walletCheck.description,
         variant: "destructive",
       });
       return;

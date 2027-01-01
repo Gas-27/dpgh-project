@@ -10,6 +10,7 @@ import { useState, useEffect, useRef } from "react";
 import { useWalletSync } from "@/hooks/useWalletSync";
 import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
+import { checkWalletPurchase } from "@/lib/walletCheck";
   import { fetchWithdrawalLimits, getWithdrawalPauseMessage, validateWithdrawalAmount } from "@/lib/withdrawalControls";
 import WithdrawalLimitsNotice from "@/components/WithdrawalLimitsNotice";
 import { debitOwnWallet, refundFailedOrder, creditUpline, newOrderId } from "@/lib/wallet";
@@ -1427,8 +1428,9 @@ const handleSaveStore = async () => {
     }
   const price = basePrices[buyingPkg.id] || buyingPkg.price || 0;
     
-    if (price > getAvailableBalance()) {
-      toast({ title: "Error", description: "Insufficient wallet balance", variant: "destructive" });
+    const walletCheck = checkWalletPurchase({ balance: getAvailableBalance(), price });
+    if (!walletCheck.ok) {
+      toast({ title: walletCheck.title, description: walletCheck.description, variant: "destructive" });
       return;
     }
 
@@ -1451,8 +1453,9 @@ const handleSaveStore = async () => {
       
       const currentBalance = freshBalance || 0;
       
-      if (price > currentBalance) {
-        toast({ title: "Error", description: "Insufficient wallet balance", variant: "destructive" });
+      const freshCheck = checkWalletPurchase({ balance: currentBalance, price });
+      if (!freshCheck.ok) {
+        toast({ title: freshCheck.title, description: freshCheck.description, variant: "destructive" });
         setBuyLoading(false);
         return;
       }

@@ -9,6 +9,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useWalletSync } from "@/hooks/useWalletSync";
 import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
+import { checkWalletPurchase, toPesewas, walletCovers } from "@/lib/walletCheck";
   import { fetchWithdrawalLimits, getWithdrawalPauseMessage, validateWithdrawalAmount } from "@/lib/withdrawalControls";
 import WithdrawalLimitsNotice from "@/components/WithdrawalLimitsNotice";
   import { debitOwnWallet, refundFailedOrder, transferToChild, newOrderId } from "@/lib/wallet";
@@ -1679,9 +1680,9 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     }
     if (buyPaymentMethod === "wallet") {
       const ap = Number(buyPkg.agent_price);
-      const balanceAfterBuy = Number(store.wallet_balance) - ap;
-      if (balanceAfterBuy < pendingWithdrawalAmount) {
-        toast({ title: "Purchase blocked", description: `Pending withdrawal of GHC ${pendingWithdrawalAmount.toFixed(2)} would leave balance too low.`, variant: "destructive" });
+      const walletCheck = checkWalletPurchase({ balance: store.wallet_balance, price: ap, pendingWithdrawal: pendingWithdrawalAmount });
+      if (!walletCheck.ok) {
+        toast({ title: walletCheck.title, description: walletCheck.description, variant: "destructive" });
         setBuyLoading(false); return;
       }
     }
@@ -1690,7 +1691,7 @@ totalRevenue: Number(rpcResult.data?.total_revenue ?? 0) + apiOrders.reduce((sum
     if (ro && ro.length > 0) { const el = Math.floor((Date.now() - new Date(ro[0].created_at).getTime()) / 60000); toast({ title: "Rate limit", description: `Wait ${Math.max(1, 10 - el)} more minute(s).`, variant: "destructive" }); setBuyLoading(false); return; }
     const ap = Number(buyPkg.agent_price);
     if (buyPaymentMethod === "wallet") {
-      if (Number(store.wallet_balance) < ap) { toast({ title: "Insufficient balance", variant: "destructive" }); setBuyLoading(false); return; }
+      if (!walletCovers(store.wallet_balance, ap)) { toast({ title: "Insufficient wallet balance", description: `Your wallet balance is GHC ${Number(store.wallet_balance).toFixed(2)} and this purchase costs GHC ${ap.toFixed(2)}. Please add funds to continue.`, variant: "destructive" }); setBuyLoading(false); return; }
       const walletOrderId = newOrderId();
       let debit;
       try {
@@ -2794,7 +2795,7 @@ return (
     return packageNetwork === selectedNetwork;
               }).map((pkg) => {
                 const price = Number(pkg.agent_price || pkg.price);
-                const wouldUnderflow = hasPendingWithdrawal && (Number(store?.wallet_balance ?? 0) - price) < pendingWithdrawalAmount;
+                const wouldUnderflow = hasPendingWithdrawal && (toPesewas(store?.wallet_balance) - toPesewas(price)) < toPesewas(pendingWithdrawalAmount);
                 const isInactive = pkg.active === false;
                 return (
                   <Card key={pkg.id} className={`relative border-slate-700/50 bg-slate-900/5 transition-all ${isInactive ? "" : "hover:border-slate-600/50"}`}>
@@ -3162,12 +3163,12 @@ return (
                             <p className="text-xs text-muted-foreground">Total Cost</p>
                           </div>
                           <div className="text-center p-3 bg-secondary/50 rounded-lg">
-                            <p className={`text-2xl font-bold ${walletBalance >= totalCost ? "text-green-500" : "text-red-500"}`}>GHC {walletBalance.toFixed(2)}</p>
+                            <p className={`text-2xl font-bold ${walletCovers(walletBalance, totalCost) ? "text-green-500" : "text-red-500"}`}>GHC {walletBalance.toFixed(2)}</p>
                             <p className="text-xs text-muted-foreground">Wallet Balance</p>
                           </div>
                         </div>
                         
-                        {walletBalance < totalCost && parsed.length > 0 && (
+                        {!walletCovers(walletBalance, totalCost) && parsed.length > 0 && (
                           <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-3 text-red-500 text-sm">
                             Insufficient wallet balance. You need GH��� {(totalCost - walletBalance).toFixed(2)} more.
                           </div>
@@ -3177,7 +3178,7 @@ return (
                           <Button
                             variant="hero"
                             className="flex-1"
-                            disabled={bulkProcessing || parsed.length === 0 || walletBalance < totalCost}
+                            disabled={bulkProcessing || parsed.length === 0 || !walletCovers(walletBalance, totalCost)}
                             onClick={async () => {
                               if (!store) return;
                               setBulkProcessing(true);

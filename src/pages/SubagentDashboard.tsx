@@ -9,6 +9,7 @@ import { useState, useEffect, useRef } from "react";
 import { useWalletSync } from "@/hooks/useWalletSync";
 import { usePollingRefresh } from "@/hooks/usePollingRefresh";
 import { assertNumbersNotBlocked } from "@/lib/assertNumbersNotBlocked";
+import { checkWalletPurchase, walletCovers } from "@/lib/walletCheck";
   import { fetchWithdrawalLimits, getWithdrawalPauseMessage, validateWithdrawalAmount } from "@/lib/withdrawalControls";
 import WithdrawalLimitsNotice from "@/components/WithdrawalLimitsNotice";
  import { debitOwnWallet, refundFailedOrder, transferToChild, creditUpline, newOrderId } from "@/lib/wallet";
@@ -1880,8 +1881,9 @@ const handleSaveStore = async () => {
     }
   const price = basePrices[buyingPkg.id] || buyingPkg.price || 0;
     
-    if (price > getAvailableBalance()) {
-      toast({ title: "Error", description: "Insufficient wallet balance", variant: "destructive" });
+    const walletCheck = checkWalletPurchase({ balance: getAvailableBalance(), price });
+    if (!walletCheck.ok) {
+      toast({ title: walletCheck.title, description: walletCheck.description, variant: "destructive" });
       return;
     }
 
@@ -1904,8 +1906,9 @@ const handleSaveStore = async () => {
       
       const currentBalance = freshBalance || 0;
       
-      if (price > currentBalance) {
-        toast({ title: "Error", description: "Insufficient wallet balance", variant: "destructive" });
+      const freshCheck = checkWalletPurchase({ balance: currentBalance, price });
+      if (!freshCheck.ok) {
+        toast({ title: freshCheck.title, description: freshCheck.description, variant: "destructive" });
         setBuyLoading(false);
         return;
       }
@@ -3451,12 +3454,12 @@ handleMobileNumberChange(digits);
                             <p className="text-xs text-muted-foreground">Total Cost</p>
                           </div>
                           <div className="text-center p-3 bg-secondary/50 rounded-lg">
-                            <p className={`text-2xl font-bold ${walletBalance >= totalCost ? "text-green-500" : "text-red-500"}`}>GHC {walletBalance.toFixed(2)}</p>
+                            <p className={`text-2xl font-bold ${walletCovers(walletBalance, totalCost) ? "text-green-500" : "text-red-500"}`}>GHC {walletBalance.toFixed(2)}</p>
                             <p className="text-xs text-muted-foreground">Wallet Balance</p>
                           </div>
                         </div>
                         
-                        {walletBalance < totalCost && parsed.length > 0 && (
+                        {!walletCovers(walletBalance, totalCost) && parsed.length > 0 && (
                           <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-3 text-red-500 text-sm">
                             Insufficient wallet balance. You need GHC {(totalCost - walletBalance).toFixed(2)} more.
                           </div>
@@ -3466,7 +3469,7 @@ handleMobileNumberChange(digits);
                           <Button
                             variant="hero"
                             className="flex-1"
-                            disabled={bulkProcessing || parsed.length === 0 || walletBalance < totalCost}
+                            disabled={bulkProcessing || parsed.length === 0 || !walletCovers(walletBalance, totalCost)}
                             onClick={async () => {
                               if (!subagentStore) return;
                               setBulkProcessing(true);
@@ -3489,8 +3492,9 @@ handleMobileNumberChange(digits);
                               const currentBalance = freshBulkBalance || 0;
                               
                               // Check if we have enough balance
-                              if (currentBalance < totalCost) {
-                                toast({ title: "Error", description: "Insufficient wallet balance", variant: "destructive" });
+                              const bulkCheck = checkWalletPurchase({ balance: currentBalance, price: totalCost });
+                              if (!bulkCheck.ok) {
+                                toast({ title: bulkCheck.title, description: bulkCheck.description, variant: "destructive" });
                                 setBulkProcessing(false);
                                 return;
                               }
